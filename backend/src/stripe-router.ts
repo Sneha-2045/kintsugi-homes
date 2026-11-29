@@ -14,6 +14,8 @@ const plans = {
 type PlanId = keyof typeof plans;
 
 class StripeRouteError extends Error {
+  readonly expose = true;
+
   constructor(
     readonly status: number,
     message: string,
@@ -72,31 +74,6 @@ async function updateMembership(payment: {
   );
 }
 
-async function sendPaymentConfirmation(paymentId: string) {
-  const apiKey = process.env["RESEND_API_KEY"];
-  const from = process.env["ALERT_FROM_EMAIL"];
-  if (!apiKey || !from) return;
-  const payment = await Payment.findById(paymentId);
-  if (!payment) return;
-  const user = await User.findById(payment.userId).select("email displayName");
-  if (!user) return;
-  const amount = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: payment.currency,
-  }).format(payment.amount / 100);
-  await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from,
-      to: [user.email],
-      subject: "Your Rylestate membership payment is confirmed",
-      html: `<p>Thanks${user.displayName ? `, ${user.displayName}` : ""}. Your ${payment.plan} membership payment of ${amount} is confirmed.</p>`,
-    }),
-    signal: AbortSignal.timeout(15000),
-  });
-}
-
 async function markSucceeded(
   paymentId: string,
   values: {
@@ -142,9 +119,6 @@ async function markSucceeded(
       _id: unknown;
       stripeSubscriptionId?: string;
     },
-  );
-  void sendPaymentConfirmation(String(payment._id)).catch((error) =>
-    console.error("[stripe] payment confirmation email failed", error),
   );
 }
 

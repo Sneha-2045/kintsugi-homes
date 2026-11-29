@@ -22,7 +22,6 @@ function SignupPage() {
   });
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const strength =
     form.password.length >= 12
@@ -36,7 +35,6 @@ function SignupPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    setMessage(null);
     if (form.password !== form.confirm) {
       setError("Passwords do not match.");
       return;
@@ -47,16 +45,15 @@ function SignupPage() {
     }
     setBusy(true);
     try {
-      setMessage(
-        await signup({
-          displayName: form.displayName,
-          email: form.email,
-          phone: form.phone,
-          password: form.password,
-          accountType: form.accountType,
-          termsAccepted: true,
-        }),
-      );
+      await signup({
+        displayName: form.displayName,
+        email: form.email,
+        phone: form.phone,
+        password: form.password,
+        accountType: form.accountType,
+        termsAccepted: true,
+      });
+      await navigate({ to: "/dashboard" });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to create your account.");
     } finally {
@@ -171,18 +168,6 @@ function SignupPage() {
             >
               {error}
             </p>
-          ) : null}
-          {message ? (
-            <div className="rounded-lg bg-success/10 p-3 text-sm text-success sm:col-span-2">
-              <p>{message}</p>
-              <Button
-                variant="outline"
-                className="mt-3"
-                onClick={() => void navigate({ to: "/login" })}
-              >
-                Go to sign in
-              </Button>
-            </div>
           ) : null}
           <Button className="w-full sm:col-span-2" size="lg" disabled={busy}>
             {busy ? "Creating account…" : "Create account"}

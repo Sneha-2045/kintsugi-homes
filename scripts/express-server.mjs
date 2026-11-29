@@ -99,8 +99,9 @@ app.use((error, request, response, next) => {
       : error?.name === "ZodError"
         ? 400
         : 500;
+  const exposeMessage = error && typeof error === "object" && error.expose === true;
   response.status(status).json({
-    error: status < 500 ? error.message : "Request failed. Please try again.",
+    error: status < 500 || exposeMessage ? error.message : "Request failed. Please try again.",
   });
 });
 

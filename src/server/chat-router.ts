@@ -285,6 +285,8 @@ export function apiErrorHandler(
   const databaseUnavailable = isMongoConnectivityError(error);
   const errorStatus =
     error && typeof error === "object" && "status" in error ? error.status : undefined;
+  const exposeMessage =
+    error && typeof error === "object" && "expose" in error && error.expose === true;
   const status = databaseUnavailable
     ? 503
     : typeof errorStatus === "number" && Number.isInteger(errorStatus)
@@ -303,7 +305,7 @@ export function apiErrorHandler(
   return response.status(status).json({
     error: databaseUnavailable
       ? "The database is temporarily unavailable. Please retry shortly."
-      : status >= 500
+      : status >= 500 && !exposeMessage
         ? "The service is temporarily unavailable."
         : error instanceof Error
           ? error.message
