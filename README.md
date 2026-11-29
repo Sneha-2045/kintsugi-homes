@@ -19,7 +19,6 @@ Set these as secure Render environment variables. Never add secrets to `.env`, `
 - `APP_BASE_URL=https://rylestate.com` — site origin for authentication links and CSRF origin checks.
 - `GEMINI_MODEL` — optional; defaults to `gemini-2.5-flash`.
 - `RENTCAST_API_KEY` and `REPLIERS_API_KEY` — retain these if the deployed TanStack pages need their existing server APIs.
-- `RESEND_API_KEY` and `ALERT_FROM_EMAIL` — required for account verification/password reset email.
 
 If the existing frontend remains on its current host and the Node service is on Render, point the frontend build variable `VITE_API_BASE_URL` to a custom API domain such as `https://api.rylestate.com`. Set `CLIENT_URL` and `APP_BASE_URL` to the exact production website origin. Configure the API domain in Render and DNS before enabling cross-origin requests. A custom domain under `rylestate.com` keeps the API and site on the same site for secure cookies.
 

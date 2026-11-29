@@ -1,4 +1,10 @@
-const apiBase = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+// Keep this aligned with the existing AI client, which already uses
+// VITE_API_BASE_URL in deployed environments. VITE_API_URL remains supported
+// for deployments created during the auth/Stripe rollout.
+const apiBase = (import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? "").replace(
+  /\/$/,
+  "",
+);
 const accessTokenKey = "rylestate_access_token";
 
 let accessToken =
@@ -36,7 +42,7 @@ export async function api<T>(path: string, init: RequestInit = {}) {
     const apiLocation = apiBase || "this site";
     throw new ApiError(
       0,
-      `Unable to reach the payment server at ${apiLocation}. Verify VITE_API_URL and the backend deployment.`,
+      `Unable to reach the payment server at ${apiLocation}. Verify VITE_API_BASE_URL and the backend deployment.`,
     );
   }
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };

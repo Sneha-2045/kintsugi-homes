@@ -8,6 +8,6 @@ This is the separately deployable Express and MongoDB API. It must be deployed a
 2. Use `npm install` for the build command and `npm start` for the start command.
 3. Copy `.env.example` values into your deployment environment. Set `CLIENT_URL` to the deployed frontend URL.
 4. Configure Stripe webhooks to `https://YOUR_API_DOMAIN/api/stripe/webhook`.
-5. Point the frontend API base URL to the new service domain before routing browser requests there.
+5. Set `VITE_API_BASE_URL=https://YOUR_API_DOMAIN` in the frontend build environment, then rebuild the frontend.
 
 The API exposes `/__health` for deployment health checks.
