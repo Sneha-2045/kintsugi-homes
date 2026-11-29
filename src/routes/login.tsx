@@ -1,123 +1,96 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/common/Button";
-import { supabase } from "@/integrations/supabase/client";
 
-export const Route = createFileRoute("/login")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex,follow" },
-      { title: "Log in — Real Estate" },
-      { name: "description", content: "Sign in to your Real Estate account to manage property listings." },
-      { property: "og:title", content: "Log in — Real Estate" },
-      {
-        property: "og:description",
-        content: "Sign in to your Real Estate account to manage property listings.",
-      },
-    ],
-  }),
-  component: LoginPage,
-});
-
-const inputClass =
-  "h-12 w-full rounded-lg border border-border bg-elevated px-4 text-foreground placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-primary";
+export const Route = createFileRoute("/login")({ component: LoginPage });
+const input =
+  "mt-2 h-12 w-full rounded-xl border border-border bg-elevated px-4 text-foreground outline-none focus:ring-2 focus:ring-primary";
 
 function LoginPage() {
+  const { login } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
     setBusy(true);
-    setMessage(null);
-    if (mode === "signup") {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: window.location.origin },
-      });
+    setError(null);
+    try {
+      await login(email, password);
+      await navigate({ to: "/dashboard" });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to sign in.");
+    } finally {
       setBusy(false);
-      setMessage(error ? error.message : "Check your email to confirm your account.");
-      return;
     }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setBusy(false);
-    if (error) {
-      setMessage(error.message);
-      return;
-    }
-    void navigate({ to: "/admin" });
-  };
-
+  }
   return (
-    <div className="grid min-h-[70vh] place-items-center bg-background px-4 py-16">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8">
-        <h1 className="text-2xl font-bold text-foreground">
-          {mode === "signin" ? "Log in" : "Create account"}
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Sign in to manage your property listings.
+    <main className="grid min-h-[75vh] place-items-center bg-background px-4 py-16">
+      <section className="w-full max-w-md rounded-3xl border border-border bg-card p-7 shadow-elevated sm:p-9">
+        <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/15 text-primary-light">
+          <LockKeyhole className="h-5 w-5" />
+        </div>
+        <p className="mt-5 text-xs font-bold uppercase tracking-[.18em] text-primary-light">
+          Welcome back
         </p>
-
-        <form onSubmit={(e) => void onSubmit(e)} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="login-email" className="mb-2 block text-sm font-medium text-foreground">
-              Email
-            </label>
+        <h1 className="mt-2 text-3xl font-bold text-foreground">Sign in to Rylestate</h1>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
+          Access your saved homes, bookings, and member tools.
+        </p>
+        <form onSubmit={(event) => void submit(event)} className="mt-7 space-y-5">
+          <label className="block text-sm font-semibold text-foreground">
+            Email address
             <input
-              id="login-email"
+              className={input}
               type="email"
-              required
+              autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={inputClass}
-              placeholder="you@example.com"
-            />
-          </div>
-          <div>
-            <label htmlFor="login-password" className="mb-2 block text-sm font-medium text-foreground">
-              Password
-            </label>
-            <input
-              id="login-password"
-              type="password"
+              onChange={(event) => setEmail(event.target.value)}
               required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={inputClass}
-              placeholder="••••••••"
             />
-          </div>
-          <Button type="submit" className="w-full" size="lg" disabled={busy}>
-            {mode === "signin" ? "Log in" : "Sign up"}
+          </label>
+          <label className="block text-sm font-semibold text-foreground">
+            Password
+            <span className="relative block">
+              <input
+                className={`${input} pr-12`}
+                type={show ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShow(!show)}
+                className="absolute bottom-3 right-3 text-muted-foreground"
+                aria-label={show ? "Hide password" : "Show password"}
+              >
+                {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+              </button>
+            </span>
+          </label>
+          {error ? (
+            <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <Button className="w-full" size="lg" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
           </Button>
         </form>
-
-        {message ? (
-          <p role="status" className="mt-4 text-sm text-warning">
-            {message}
-          </p>
-        ) : null}
-
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          {mode === "signin" ? "No account?" : "Already registered?"}{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "signin" ? "signup" : "signin");
-              setMessage(null);
-            }}
-            className="text-primary-light underline underline-offset-4"
-          >
-            {mode === "signin" ? "Create one" : "Log in"}
-          </button>
-        </p>
-      </div>
-    </div>
+        <div className="mt-6 flex items-center justify-between text-sm">
+          <Link to="/signup" className="font-semibold text-primary-light hover:underline">
+            Create an account
+          </Link>
+          <span className="text-muted-foreground">Forgot password? Contact support</span>
+        </div>
+      </section>
+    </main>
   );
 }

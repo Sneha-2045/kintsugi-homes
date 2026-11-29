@@ -1,0 +1,91 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { api } from "@/lib/api";
+
+export type AccountType = "buyer" | "seller" | "tenant" | "landlord";
+export type AuthUser = {
+  id: string;
+  email: string;
+  displayName?: string;
+  roles: string[];
+  accountType?: AccountType;
+  phone?: string;
+};
+type SignupInput = {
+  displayName: string;
+  email: string;
+  phone: string;
+  password: string;
+  accountType: AccountType;
+  termsAccepted: true;
+};
+type AuthContextValue = {
+  user: AuthUser | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<AuthUser>;
+  signup: (input: SignupInput) => Promise<string>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+};
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const refresh = useCallback(async () => {
+    try {
+      setUser((await api<{ user: AuthUser }>("/api/auth/me")).user);
+    } catch {
+      try {
+        setUser((await api<{ user: AuthUser }>("/api/auth/refresh", { method: "POST" })).user);
+      } catch {
+        setUser(null);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      loading,
+      refresh,
+      login: async (email, password) => {
+        const result = await api<{ user: AuthUser }>("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        setUser(result.user);
+        return result.user;
+      },
+      signup: async (input) =>
+        (
+          await api<{ message: string }>("/api/auth/signup", {
+            method: "POST",
+            body: JSON.stringify(input),
+          })
+        ).message,
+      logout: async () => {
+        await api("/api/auth/logout", { method: "POST" });
+        setUser(null);
+      },
+    }),
+    [user, loading, refresh],
+  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used inside AuthProvider.");
+  return context;
+}

@@ -15,18 +15,21 @@ import { Route as ArticlesRouteImport } from './routes/articles'
 import { Route as CareersRouteImport } from './routes/careers'
 import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ConsultRouteImport } from './routes/consult'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as FindAnAgentRouteImport } from './routes/find-an-agent'
 import { Route as JapanPropertiesRouteImport } from './routes/japan-properties'
 import { Route as LiveIntelligenceRouteImport } from './routes/live-intelligence'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as PropertiesRouteImport } from './routes/properties'
 import { Route as PropertyIntelligenceRouteImport } from './routes/property-intelligence'
 import { Route as RentRewardsRouteImport } from './routes/rent-rewards'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SavedPropertiesRouteImport } from './routes/saved-properties'
 import { Route as SearchRouteImport } from './routes/search'
+import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SitemapRouteImport } from './routes/sitemap'
 import { Route as UsPropertiesRouteImport } from './routes/us-properties'
 import { Route as AuthenticatedRewardsRouteImport } from './routes/_authenticated/rewards'
@@ -89,6 +92,11 @@ const ConsultRoute = ConsultRouteImport.update({
   path: '/consult',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FindAnAgentRoute = FindAnAgentRouteImport.update({
   id: '/find-an-agent',
   path: '/find-an-agent',
@@ -119,6 +127,11 @@ const PricingRoute = PricingRouteImport.update({
   path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PropertiesRoute = PropertiesRouteImport.update({
   id: '/properties',
   path: '/properties',
@@ -147,6 +160,11 @@ const SavedPropertiesRoute = SavedPropertiesRouteImport.update({
 const SearchRoute = SearchRouteImport.update({
   id: '/search',
   path: '/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapRoute = SitemapRouteImport.update({
@@ -317,18 +335,21 @@ export interface FileRoutesByFullPath {
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
   '/consult': typeof ConsultRoute
+  '/dashboard': typeof DashboardRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
   '/pricing': typeof PricingRoute
+  '/profile': typeof ProfileRoute
   '/properties': typeof PropertiesRouteWithChildren
   '/property-intelligence': typeof PropertyIntelligenceRouteWithChildren
   '/rent-rewards': typeof RentRewardsRoute
   '/saved': typeof SavedRoute
   '/saved-properties': typeof SavedPropertiesRoute
   '/search': typeof SearchRoute
+  '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
@@ -368,18 +389,21 @@ export interface FileRoutesByTo {
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
   '/consult': typeof ConsultRoute
+  '/dashboard': typeof DashboardRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
   '/pricing': typeof PricingRoute
+  '/profile': typeof ProfileRoute
   '/properties': typeof PropertiesRouteWithChildren
   '/property-intelligence': typeof PropertyIntelligenceRouteWithChildren
   '/rent-rewards': typeof RentRewardsRoute
   '/saved': typeof SavedRoute
   '/saved-properties': typeof SavedPropertiesRoute
   '/search': typeof SearchRoute
+  '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
@@ -421,18 +445,21 @@ export interface FileRoutesById {
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
   '/consult': typeof ConsultRoute
+  '/dashboard': typeof DashboardRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
   '/pricing': typeof PricingRoute
+  '/profile': typeof ProfileRoute
   '/properties': typeof PropertiesRouteWithChildren
   '/property-intelligence': typeof PropertyIntelligenceRouteWithChildren
   '/rent-rewards': typeof RentRewardsRoute
   '/saved': typeof SavedRoute
   '/saved-properties': typeof SavedPropertiesRoute
   '/search': typeof SearchRoute
+  '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
   '/us-properties': typeof UsPropertiesRoute
   '/_authenticated/rewards': typeof AuthenticatedRewardsRoute
@@ -474,18 +501,21 @@ export interface FileRouteTypes {
     | '/careers'
     | '/compare'
     | '/consult'
+    | '/dashboard'
     | '/find-an-agent'
     | '/japan-properties'
     | '/live-intelligence'
     | '/login'
     | '/map'
     | '/pricing'
+    | '/profile'
     | '/properties'
     | '/property-intelligence'
     | '/rent-rewards'
     | '/saved'
     | '/saved-properties'
     | '/search'
+    | '/signup'
     | '/sitemap'
     | '/us-properties'
     | '/rewards'
@@ -525,18 +555,21 @@ export interface FileRouteTypes {
     | '/careers'
     | '/compare'
     | '/consult'
+    | '/dashboard'
     | '/find-an-agent'
     | '/japan-properties'
     | '/live-intelligence'
     | '/login'
     | '/map'
     | '/pricing'
+    | '/profile'
     | '/properties'
     | '/property-intelligence'
     | '/rent-rewards'
     | '/saved'
     | '/saved-properties'
     | '/search'
+    | '/signup'
     | '/sitemap'
     | '/us-properties'
     | '/rewards'
@@ -577,18 +610,21 @@ export interface FileRouteTypes {
     | '/careers'
     | '/compare'
     | '/consult'
+    | '/dashboard'
     | '/find-an-agent'
     | '/japan-properties'
     | '/live-intelligence'
     | '/login'
     | '/map'
     | '/pricing'
+    | '/profile'
     | '/properties'
     | '/property-intelligence'
     | '/rent-rewards'
     | '/saved'
     | '/saved-properties'
     | '/search'
+    | '/signup'
     | '/sitemap'
     | '/us-properties'
     | '/_authenticated/rewards'
@@ -630,18 +666,21 @@ export interface RootRouteChildren {
   CareersRoute: typeof CareersRoute
   CompareRoute: typeof CompareRoute
   ConsultRoute: typeof ConsultRoute
+  DashboardRoute: typeof DashboardRoute
   FindAnAgentRoute: typeof FindAnAgentRoute
   JapanPropertiesRoute: typeof JapanPropertiesRoute
   LiveIntelligenceRoute: typeof LiveIntelligenceRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
   PricingRoute: typeof PricingRoute
+  ProfileRoute: typeof ProfileRoute
   PropertiesRoute: typeof PropertiesRouteWithChildren
   PropertyIntelligenceRoute: typeof PropertyIntelligenceRouteWithChildren
   RentRewardsRoute: typeof RentRewardsRoute
   SavedRoute: typeof SavedRoute
   SavedPropertiesRoute: typeof SavedPropertiesRoute
   SearchRoute: typeof SearchRoute
+  SignupRoute: typeof SignupRoute
   SitemapRoute: typeof SitemapRoute
   UsPropertiesRoute: typeof UsPropertiesRoute
   ApiAgentsRoute: typeof ApiAgentsRouteWithChildren
@@ -706,6 +745,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsultRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/find-an-agent': {
       id: '/find-an-agent'
       path: '/find-an-agent'
@@ -748,6 +794,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/properties': {
       id: '/properties'
       path: '/properties'
@@ -788,6 +841,13 @@ declare module '@tanstack/react-router' {
       path: '/search'
       fullPath: '/search'
       preLoaderRoute: typeof SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap': {
@@ -1131,18 +1191,21 @@ const rootRouteChildren: RootRouteChildren = {
   CareersRoute: CareersRoute,
   CompareRoute: CompareRoute,
   ConsultRoute: ConsultRoute,
+  DashboardRoute: DashboardRoute,
   FindAnAgentRoute: FindAnAgentRoute,
   JapanPropertiesRoute: JapanPropertiesRoute,
   LiveIntelligenceRoute: LiveIntelligenceRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,
   PricingRoute: PricingRoute,
+  ProfileRoute: ProfileRoute,
   PropertiesRoute: PropertiesRouteWithChildren,
   PropertyIntelligenceRoute: PropertyIntelligenceRouteWithChildren,
   RentRewardsRoute: RentRewardsRoute,
   SavedRoute: SavedRoute,
   SavedPropertiesRoute: SavedPropertiesRoute,
   SearchRoute: SearchRoute,
+  SignupRoute: SignupRoute,
   SitemapRoute: SitemapRoute,
   UsPropertiesRoute: UsPropertiesRoute,
   ApiAgentsRoute: ApiAgentsRouteWithChildren,

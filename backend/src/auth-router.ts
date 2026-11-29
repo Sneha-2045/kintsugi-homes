@@ -14,10 +14,24 @@ const RESET_TTL_MS = 30 * 60 * 1000;
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type AuthenticatedRequest = Request & {
-  authUser?: { id: string; email: string; roles: string[] };
+  authUser?: {
+    id: string;
+    email: string;
+    displayName?: string;
+    phone?: string;
+    accountType?: string;
+    roles: string[];
+  };
 };
 
-type SafeUser = { id: string; email: string; displayName?: string; roles: string[] };
+type SafeUser = {
+  id: string;
+  email: string;
+  displayName?: string;
+  phone?: string;
+  accountType?: string;
+  roles: string[];
+};
 
 class AuthError extends Error {
   constructor(
@@ -44,7 +58,7 @@ function accessSecret() {
 }
 
 function baseUrl() {
-  const value = process.env["APP_BASE_URL"];
+  const value = process.env["APP_BASE_URL"] ?? process.env["CLIENT_URL"];
   if (!value) throw new AuthError(503, "Authentication email is not configured on this server.");
   try {
     const parsed = new URL(value);
@@ -60,12 +74,16 @@ function safeUser(user: {
   _id: unknown;
   email: string;
   displayName?: string;
+  phone?: string;
+  accountType?: string;
   roles?: string[];
 }): SafeUser {
   return {
     id: String(user._id),
     email: user.email,
     ...(user.displayName ? { displayName: user.displayName } : {}),
+    ...(user.phone ? { phone: user.phone } : {}),
+    ...(user.accountType ? { accountType: user.accountType } : {}),
     roles: user.roles ?? ["user"],
   };
 }
@@ -178,18 +196,25 @@ router.use((request, _response, next) => {
   return next();
 });
 
-router.post("/register", async (request, response) => {
+async function signup(request: Request, response: Response) {
   await connectMongo();
   const email =
     typeof request.body?.email === "string" ? request.body.email.trim().toLowerCase() : "";
   const password = typeof request.body?.password === "string" ? request.body.password : "";
   const displayName =
     typeof request.body?.displayName === "string" ? request.body.displayName.trim() : "";
+  const phone = typeof request.body?.phone === "string" ? request.body.phone.trim() : "";
+  const accountType = request.body?.accountType;
+  const termsAccepted = request.body?.termsAccepted === true;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
     throw new AuthError(400, "Enter a valid email address.");
   if (password.length < 8 || password.length > 128)
     throw new AuthError(400, "Password must be at least 8 characters.");
   if (displayName.length > 160) throw new AuthError(400, "Name is too long.");
+  if (!/^[+0-9().\-\s]{7,40}$/.test(phone)) throw new AuthError(400, "Enter a valid phone number.");
+  if (!["buyer", "seller", "tenant", "landlord"].includes(accountType))
+    throw new AuthError(400, "Choose a valid account type.");
+  if (!termsAccepted) throw new AuthError(400, "Accept the terms and privacy policy to continue.");
 
   const existing = await User.findOne({ email }).select("+passwordHash");
   if (existing?.emailVerifiedAt)
@@ -203,11 +228,17 @@ router.post("/register", async (request, response) => {
       email,
       passwordHash: await bcrypt.hash(password, 12),
       displayName: displayName || undefined,
+      phone,
+      accountType,
+      termsAcceptedAt: new Date(),
       roles: ["user"],
     });
   if (existing) {
     existing.passwordHash = await bcrypt.hash(password, 12);
     if (displayName) existing.displayName = displayName;
+    existing.phone = phone;
+    existing.accountType = accountType;
+    existing.termsAcceptedAt = new Date();
   }
   await user.save();
 
@@ -224,7 +255,9 @@ router.post("/register", async (request, response) => {
     `<p>Confirm your email to finish creating your account.</p><p><a href="${baseUrl()}/api/auth/verify?token=${encodeURIComponent(rawToken)}">Confirm email</a></p>`,
   );
   return response.status(202).json({ message: "Check your email to confirm your account." });
-});
+}
+router.post("/register", signup);
+router.post("/signup", signup);
 
 router.get("/verify", async (request, response) => {
   await connectMongo();
@@ -369,11 +402,16 @@ export async function resolveAuthUser(request: AuthLookupRequest) {
     audience: "rylestate-web",
   });
   if (typeof claims === "string" || typeof claims.sub !== "string") return undefined;
-  const user = await User.findById(claims.sub).select("email roles disabledAt");
+  const user = await User.findById(claims.sub).select(
+    "email displayName phone accountType roles disabledAt",
+  );
   if (!user || user.disabledAt) return undefined;
   return {
     id: String(user._id),
     email: user.email,
+    ...(user.displayName ? { displayName: user.displayName } : {}),
+    ...(user.phone ? { phone: user.phone } : {}),
+    ...(user.accountType ? { accountType: user.accountType } : {}),
     roles: user.roles ?? ["user"],
   };
 }

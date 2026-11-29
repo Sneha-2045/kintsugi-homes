@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { Menu, Phone, X } from "lucide-react";
+import { LogOut, Menu, Phone, UserRound, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/common/Button";
 import { BrandMark } from "@/components/common/BrandMark";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { useAuth } from "@/components/auth/AuthProvider";
 
 const navItems = [
   { label: "US Properties", to: "/us-properties", icon: "🇺🇸" },
@@ -48,6 +49,7 @@ function Brand() {
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
+  const { user, logout } = useAuth();
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-surface/95 backdrop-blur">
@@ -96,15 +98,37 @@ export function Navbar() {
             Call (888) 693-3908
           </a>
           <ThemeToggle />
-          <Link
-            to="/login"
-            className="px-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Log in
-          </Link>
-          <Button asChild size="md">
-            <Link to="/pricing">Start Free Trial</Link>
-          </Button>
+          {user ? (
+            <>
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-2 px-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <UserRound className="h-4 w-4" />
+                {user.displayName ?? "Dashboard"}
+              </Link>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="inline-flex items-center gap-2 px-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                <LogOut className="h-4 w-4" />
+                Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="px-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Log in
+              </Link>
+              <Button asChild size="md">
+                <Link to="/signup">Start Free Trial</Link>
+              </Button>
+            </>
+          )}
         </div>
 
         <div className="ml-auto flex items-center gap-2 2xl:hidden">
@@ -119,7 +143,7 @@ export function Navbar() {
             <span className="hidden md:inline">(888) 693-3908</span>
           </a>
           <Button asChild size="sm" className="hidden sm:inline-flex">
-            <Link to="/pricing">Free Trial</Link>
+            <Link to={user ? "/dashboard" : "/signup"}>{user ? "Dashboard" : "Free Trial"}</Link>
           </Button>
           <button
             type="button"
@@ -136,7 +160,18 @@ export function Navbar() {
       {open ? (
         <div className="border-t border-border bg-surface 2xl:hidden">
           <ul className="container-page flex flex-col py-3">
-            {[...navItems, { label: "Log in", to: "/login" as const }].map((item) => (
+            {[
+              ...navItems,
+              ...(user
+                ? [
+                    { label: "My Dashboard", to: "/dashboard" as const },
+                    { label: "Profile Settings", to: "/profile" as const },
+                  ]
+                : [
+                    { label: "Log in", to: "/login" as const },
+                    { label: "Sign up", to: "/signup" as const },
+                  ]),
+            ].map((item) => (
               <li key={item.to}>
                 <Link
                   to={item.to}
