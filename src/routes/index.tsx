@@ -13,7 +13,6 @@ import { MembershipComparison } from "@/components/home/MembershipComparison";
 import { AudioArticles } from "@/components/home/AudioArticles";
 import { AkiyaInfo } from "@/components/home/AkiyaInfo";
 import { FAQSection } from "@/components/home/FAQSection";
-import { PropertyTypes } from "@/components/home/PropertyTypes";
 import { RegionGrid } from "@/components/home/RegionGrid";
 import { faqs } from "@/data/faq";
 import { canonicalLink } from "@/lib/seo";
@@ -57,7 +56,6 @@ function Home() {
       <RentalListings />
       <AgentSpotlight />
       <OpportunityCategories />
-      <PropertyTypes />
       <HomeDiscovery />
       <MemberPromo />
       <RentRewardsPromo />
