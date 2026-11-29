@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Bookmark, CalendarDays, CreditCard, UserRound } from "lucide-react";
+import { Bookmark, CalendarDays, CreditCard, LogOut, UserRound } from "lucide-react";
 import { useEffect } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/common/Button";
@@ -23,7 +23,7 @@ const items = [
   },
 ] as const;
 function DashboardPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
   useEffect(() => {
     if (!loading && !user) void navigate({ to: "/login" });
@@ -47,6 +47,18 @@ function DashboardPage() {
           </Link>
         ))}
       </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-6"
+        onClick={() => {
+          void logout();
+          void navigate({ to: "/" });
+        }}
+      >
+        <LogOut className="h-4 w-4" />
+        Log out
+      </Button>
     </PageShell>
   );
 }
