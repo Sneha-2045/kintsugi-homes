@@ -3,6 +3,7 @@ import { CheckCircle2, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
+import { api } from "@/lib/api";
 
 type PaymentStatus = "loading" | "succeeded" | "pending" | "failed" | "error";
 
@@ -19,15 +20,10 @@ function PaymentSuccessPage() {
       setMessage("We could not find a payment reference.");
       return;
     }
-    void fetch(`/api/stripe/payment-status/${encodeURIComponent(sessionId)}`, {
-      credentials: "include",
-    })
-      .then(async (response) => {
-        const data = (await response.json()) as {
-          payment?: { status?: PaymentStatus };
-          error?: string;
-        };
-        if (!response.ok) throw new Error(data.error ?? "Unable to verify payment.");
+    void api<{ payment?: { status?: PaymentStatus } }>(
+      `/api/stripe/payment-status/${encodeURIComponent(sessionId)}`,
+    )
+      .then((data) => {
         const paymentStatus = data.payment?.status ?? "pending";
         setStatus(paymentStatus);
         setMessage(

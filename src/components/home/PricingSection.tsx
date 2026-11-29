@@ -5,6 +5,8 @@ import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { SectionHeader } from "@/components/common/SectionHeader";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { ApiError, api } from "@/lib/api";
 
 const plans = [
   {
@@ -35,25 +37,31 @@ export function PricingSection() {
   const [checkout, setCheckout] = useState<{ plan: string; method: string } | null>(null);
   const [stripePlan, setStripePlan] = useState<(typeof plans)[number] | null>(null);
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
+  const { user, loading } = useAuth();
 
   async function startStripeCheckout(plan: (typeof plans)[number]) {
+    if (loading) return;
+    if (!user) {
+      setStripePlan(null);
+      setCheckout({
+        plan: plan.name,
+        method: "Sign in to your account before starting secure checkout.",
+      });
+      return;
+    }
     setStartingPlan(plan.id);
     try {
-      const response = await fetch("/api/stripe/create-checkout-session", {
+      const payload = await api<{ url: string }>("/api/stripe/create-checkout-session", {
         method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan: plan.id }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!response.ok || !payload.url)
-        throw new Error(payload.error ?? "Unable to start checkout.");
       window.location.assign(payload.url);
     } catch (error) {
+      setStripePlan(null);
       setCheckout({
         plan: plan.name,
         method:
-          error instanceof Error && error.message === "Sign in to continue."
+          error instanceof ApiError && error.status === 401
             ? "Please sign in before starting checkout."
             : error instanceof Error
               ? error.message
@@ -99,7 +107,13 @@ export function PricingSection() {
                 <Button
                   variant={plan.cardVariant}
                   size="lg"
-                  onClick={() => setStripePlan(plan)}
+                  onClick={() => {
+                    if (!user) {
+                      void startStripeCheckout(plan);
+                      return;
+                    }
+                    setStripePlan(plan);
+                  }}
                   disabled={startingPlan !== null}
                 >
                   <CreditCard className="h-4 w-4" />

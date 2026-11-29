@@ -5,6 +5,8 @@ import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { Modal } from "@/components/common/Modal";
 import { PageShell } from "@/components/layout/PageShell";
+import { ApiError, api } from "@/lib/api";
+import { useAuth } from "@/components/auth/AuthProvider";
 
 export const Route = createFileRoute("/pricing")({
   head: () => ({
@@ -67,23 +69,30 @@ const tiers = [
 function PricingPage() {
   const [plan, setPlan] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const { user, loading } = useAuth();
 
   async function startStripeCheckout() {
     if (plan !== "Member") return;
+    if (loading) return;
+    if (!user) {
+      setPlan("Sign in to your account before starting secure checkout.");
+      return;
+    }
     setStarting(true);
     try {
-      const response = await fetch("/api/stripe/create-checkout-session", {
+      const payload = await api<{ url: string }>("/api/stripe/create-checkout-session", {
         method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan: "monthly" }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!response.ok || !payload.url)
-        throw new Error(payload.error ?? "Unable to start checkout.");
       window.location.assign(payload.url);
     } catch (error) {
-      setPlan(error instanceof Error ? error.message : "Unable to start checkout.");
+      setPlan(
+        error instanceof ApiError && error.status === 401
+          ? "Please sign in before starting checkout."
+          : error instanceof Error
+            ? error.message
+            : "Unable to start checkout.",
+      );
       setStarting(false);
     }
   }
