@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CreditCard } from "lucide-react";
+import { BadgeCheck, CreditCard, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
@@ -33,6 +33,35 @@ const plans = [
 
 export function PricingSection() {
   const [checkout, setCheckout] = useState<{ plan: string; method: string } | null>(null);
+  const [stripePlan, setStripePlan] = useState<(typeof plans)[number] | null>(null);
+  const [startingPlan, setStartingPlan] = useState<string | null>(null);
+
+  async function startStripeCheckout(plan: (typeof plans)[number]) {
+    setStartingPlan(plan.id);
+    try {
+      const response = await fetch("/api/stripe/create-checkout-session", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: plan.id }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!response.ok || !payload.url)
+        throw new Error(payload.error ?? "Unable to start checkout.");
+      window.location.assign(payload.url);
+    } catch (error) {
+      setCheckout({
+        plan: plan.name,
+        method:
+          error instanceof Error && error.message === "Sign in to continue."
+            ? "Please sign in before starting checkout."
+            : error instanceof Error
+              ? error.message
+              : "Unable to start checkout.",
+      });
+      setStartingPlan(null);
+    }
+  }
 
   return (
     <section className="bg-surface py-16 md:py-24" aria-labelledby="pricing-title">
@@ -70,10 +99,13 @@ export function PricingSection() {
                 <Button
                   variant={plan.cardVariant}
                   size="lg"
-                  onClick={() => setCheckout({ plan: plan.name, method: "Card" })}
+                  onClick={() => setStripePlan(plan)}
+                  disabled={startingPlan !== null}
                 >
                   <CreditCard className="h-4 w-4" />
-                  Start with Card
+                  {startingPlan === plan.id
+                    ? "Opening secure checkout…"
+                    : "Pay securely with Stripe"}
                 </Button>
                 <Button
                   variant="paypal"
@@ -87,6 +119,10 @@ export function PricingSection() {
           ))}
         </div>
 
+        <p className="mt-5 text-center text-xs font-medium text-muted-foreground">
+          Secure payments powered by <span className="font-bold text-foreground">stripe</span>
+        </p>
+
         <p className="mt-8 text-center text-sm text-muted-foreground">
           Compare free and member plans on the{" "}
           <Link to="/pricing" className="text-primary-light underline underline-offset-4">
@@ -96,9 +132,11 @@ export function PricingSection() {
         </p>
       </div>
 
-      <Modal open={!!checkout} onClose={() => setCheckout(null)} title="Mock checkout">
+      <Modal open={!!checkout} onClose={() => setCheckout(null)} title="Checkout">
         <p>
-          This is a front-end demo. No payment provider is connected, and nothing has been charged.
+          {checkout?.method === "PayPal"
+            ? "PayPal is not connected yet. Choose Stripe for secure card, wallet, Link, and eligible local payment methods."
+            : checkout?.method}
         </p>
         <dl className="mt-4 space-y-2 rounded-lg border border-border bg-elevated p-4 text-sm">
           <div className="flex justify-between">
@@ -107,12 +145,83 @@ export function PricingSection() {
           </div>
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Method</dt>
-            <dd className="font-semibold text-foreground">{checkout?.method}</dd>
+            <dd className="font-semibold text-foreground">
+              {checkout?.method === "PayPal" ? "PayPal" : "Stripe"}
+            </dd>
           </div>
         </dl>
         <Button className="mt-5 w-full" onClick={() => setCheckout(null)}>
           Got it
         </Button>
+      </Modal>
+
+      <Modal
+        open={!!stripePlan}
+        onClose={() => (startingPlan ? undefined : setStripePlan(null))}
+        title="Secure checkout"
+      >
+        <div className="-mx-1 space-y-5">
+          <div className="rounded-xl border border-primary/30 bg-primary/10 p-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="font-semibold text-foreground">Rylestate Member</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {stripePlan?.name} membership · cancel anytime
+                </p>
+              </div>
+              <span className="text-lg font-bold text-foreground">{stripePlan?.price}</span>
+            </div>
+            <dl className="mt-4 space-y-2 border-t border-primary/20 pt-3 text-xs">
+              <div className="flex justify-between">
+                <dt>Membership</dt>
+                <dd>
+                  {stripePlan?.price}
+                  {stripePlan?.period}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt>Taxes and fees</dt>
+                <dd>Calculated by Stripe</dd>
+              </div>
+              <div className="flex justify-between text-sm font-bold text-foreground">
+                <dt>Total due today</dt>
+                <dd>{stripePlan?.price}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-foreground">Pay with Stripe</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              Stripe securely displays the payment methods available for your location.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2" aria-label="Supported payment methods">
+              {["Visa", "Mastercard", "Amex", "Apple Pay", "Google Pay", "Link"].map((method) => (
+                <span
+                  key={method}
+                  className="rounded-md border border-border bg-elevated px-2.5 py-1 text-[11px] font-bold text-foreground"
+                >
+                  {method}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <LockKeyhole className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+            Your payment details are entered only on Stripe’s secure checkout page.
+          </div>
+
+          <Button
+            className="w-full"
+            size="lg"
+            disabled={!stripePlan || startingPlan !== null}
+            onClick={() => stripePlan && void startStripeCheckout(stripePlan)}
+          >
+            <BadgeCheck className="h-4 w-4" />
+            {startingPlan ? "Opening secure checkout…" : "Continue to Stripe"}
+          </Button>
+        </div>
       </Modal>
     </section>
   );

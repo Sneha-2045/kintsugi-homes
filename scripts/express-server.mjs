@@ -4,6 +4,9 @@ import { authRouter } from "../src/server/auth-router.ts";
 import { chatRouter, mongoRateLimit } from "../src/server/chat-router.ts";
 import { propertyRouter } from "../src/server/property-router.ts";
 import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
+import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
+import { bookingRouter } from "../src/server/booking-router.ts";
+import { userRouter } from "../src/server/user-router.ts";
 import { initializeMongo, isMongoConnectivityError, safeMongoError } from "../src/server/mongo.ts";
 import { seedKnowledgeBase } from "../src/server/knowledge-base.ts";
 import { configuredAgentLocations, syncAgentsForLocation } from "../src/server/agent-service.ts";
@@ -50,11 +53,15 @@ app.get("/__health", (_request, response) => {
   const ok = mongoose.connection.readyState === 1;
   return response.status(ok ? 200 : 503).json({ ok });
 });
+app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), stripeWebhook);
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);
 app.use("/api/admin/agents", express.json({ limit: "32kb" }), mongoRateLimit, adminAgentRouter);
+app.use("/api/stripe", express.json({ limit: "32kb" }), mongoRateLimit, stripeRouter);
+app.use("/api/bookings", express.json({ limit: "32kb" }), mongoRateLimit, bookingRouter);
+app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRouter);
 
 const agentSyncDays = Number(process.env["AGENT_SYNC_INTERVAL_DAYS"] ?? 7);
 if (Number.isFinite(agentSyncDays) && agentSyncDays >= 1) {

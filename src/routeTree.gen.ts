@@ -36,6 +36,8 @@ import { Route as ApiPropertiesRouteImport } from './routes/api.properties'
 import { Route as ApiPropertyIntelligenceRouteImport } from './routes/api.property-intelligence'
 import { Route as ApiRentalsRouteImport } from './routes/api.rentals'
 import { Route as CategorySlugRouteImport } from './routes/category.$slug'
+import { Route as PaymentCancelledRouteImport } from './routes/payment.cancelled'
+import { Route as PaymentSuccessRouteImport } from './routes/payment.success'
 import { Route as PrefectureSlugRouteImport } from './routes/prefecture.$slug'
 import { Route as PropertiesIdRouteImport } from './routes/properties.$id'
 import { Route as PropertiesSearchRouteImport } from './routes/properties.search'
@@ -192,6 +194,16 @@ const CategorySlugRoute = CategorySlugRouteImport.update({
   path: '/category/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PaymentCancelledRoute = PaymentCancelledRouteImport.update({
+  id: '/payment/cancelled',
+  path: '/payment/cancelled',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentSuccessRoute = PaymentSuccessRouteImport.update({
+  id: '/payment/success',
+  path: '/payment/success',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrefectureSlugRoute = PrefectureSlugRouteImport.update({
   id: '/prefecture/$slug',
   path: '/prefecture/$slug',
@@ -326,6 +338,8 @@ export interface FileRoutesByFullPath {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/payment/cancelled': typeof PaymentCancelledRoute
+  '/payment/success': typeof PaymentSuccessRoute
   '/prefecture/$slug': typeof PrefectureSlugRoute
   '/properties/$id': typeof PropertiesIdRoute
   '/properties/search': typeof PropertiesSearchRoute
@@ -375,6 +389,8 @@ export interface FileRoutesByTo {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/payment/cancelled': typeof PaymentCancelledRoute
+  '/payment/success': typeof PaymentSuccessRoute
   '/prefecture/$slug': typeof PrefectureSlugRoute
   '/properties/$id': typeof PropertiesIdRoute
   '/properties/search': typeof PropertiesSearchRoute
@@ -426,6 +442,8 @@ export interface FileRoutesById {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/payment/cancelled': typeof PaymentCancelledRoute
+  '/payment/success': typeof PaymentSuccessRoute
   '/prefecture/$slug': typeof PrefectureSlugRoute
   '/properties/$id': typeof PropertiesIdRoute
   '/properties/search': typeof PropertiesSearchRoute
@@ -477,6 +495,8 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/payment/cancelled'
+    | '/payment/success'
     | '/prefecture/$slug'
     | '/properties/$id'
     | '/properties/search'
@@ -526,6 +546,8 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/payment/cancelled'
+    | '/payment/success'
     | '/prefecture/$slug'
     | '/properties/$id'
     | '/properties/search'
@@ -576,6 +598,8 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/payment/cancelled'
+    | '/payment/success'
     | '/prefecture/$slug'
     | '/properties/$id'
     | '/properties/search'
@@ -626,6 +650,8 @@ export interface RootRouteChildren {
   ApiPropertyIntelligenceRoute: typeof ApiPropertyIntelligenceRouteWithChildren
   ApiRentalsRoute: typeof ApiRentalsRouteWithChildren
   CategorySlugRoute: typeof CategorySlugRoute
+  PaymentCancelledRoute: typeof PaymentCancelledRoute
+  PaymentSuccessRoute: typeof PaymentSuccessRoute
   PrefectureSlugRoute: typeof PrefectureSlugRoute
   PropertyIdRoute: typeof PropertyIdRoute
   RegionSlugRoute: typeof RegionSlugRoute
@@ -825,6 +851,20 @@ declare module '@tanstack/react-router' {
       path: '/category/$slug'
       fullPath: '/category/$slug'
       preLoaderRoute: typeof CategorySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payment/cancelled': {
+      id: '/payment/cancelled'
+      path: '/payment/cancelled'
+      fullPath: '/payment/cancelled'
+      preLoaderRoute: typeof PaymentCancelledRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payment/success': {
+      id: '/payment/success'
+      path: '/payment/success'
+      fullPath: '/payment/success'
+      preLoaderRoute: typeof PaymentSuccessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prefecture/$slug': {
@@ -1111,6 +1151,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPropertyIntelligenceRoute: ApiPropertyIntelligenceRouteWithChildren,
   ApiRentalsRoute: ApiRentalsRouteWithChildren,
   CategorySlugRoute: CategorySlugRoute,
+  PaymentCancelledRoute: PaymentCancelledRoute,
+  PaymentSuccessRoute: PaymentSuccessRoute,
   PrefectureSlugRoute: PrefectureSlugRoute,
   PropertyIdRoute: PropertyIdRoute,
   RegionSlugRoute: RegionSlugRoute,

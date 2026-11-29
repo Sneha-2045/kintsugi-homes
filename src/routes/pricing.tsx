@@ -66,6 +66,27 @@ const tiers = [
 
 function PricingPage() {
   const [plan, setPlan] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  async function startStripeCheckout() {
+    if (plan !== "Member") return;
+    setStarting(true);
+    try {
+      const response = await fetch("/api/stripe/create-checkout-session", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: "monthly" }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!response.ok || !payload.url)
+        throw new Error(payload.error ?? "Unable to start checkout.");
+      window.location.assign(payload.url);
+    } catch (error) {
+      setPlan(error instanceof Error ? error.message : "Unable to start checkout.");
+      setStarting(false);
+    }
+  }
 
   return (
     <PageShell
@@ -109,14 +130,25 @@ function PricingPage() {
         ))}
       </ul>
 
-      <Modal open={!!plan} onClose={() => setPlan(null)} title="Mock checkout">
+      <Modal open={!!plan} onClose={() => setPlan(null)} title="Checkout">
         <p>
-          No payment provider is connected in this demo. Selecting <strong>{plan}</strong> would
-          normally open a secure checkout.
+          {plan === "Member"
+            ? "Continue to Stripe’s secure checkout. Stripe shows cards, wallets, Link, and eligible local payment methods for the customer’s location."
+            : plan}
         </p>
-        <Button className="mt-5 w-full" onClick={() => setPlan(null)}>
-          Close
-        </Button>
+        {plan === "Member" ? (
+          <Button
+            className="mt-5 w-full"
+            onClick={() => void startStripeCheckout()}
+            disabled={starting}
+          >
+            {starting ? "Opening secure checkout…" : "Continue with Stripe"}
+          </Button>
+        ) : (
+          <Button className="mt-5 w-full" onClick={() => setPlan(null)}>
+            Close
+          </Button>
+        )}
       </Modal>
     </PageShell>
   );

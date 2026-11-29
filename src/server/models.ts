@@ -111,8 +111,16 @@ const userSchema = new Schema(
   {
     legacyAuthId: { type: String, unique: true, sparse: true, index: true },
     email: { type: String, required: true, lowercase: true, trim: true, maxlength: 254 },
+    phone: { type: String, trim: true, maxlength: 40 },
     passwordHash: { type: String, select: false },
     displayName: { type: String, trim: true, maxlength: 160 },
+    accountType: {
+      type: String,
+      enum: ["buyer", "seller", "tenant", "landlord"],
+      default: "buyer",
+    },
+    profileImage: { type: String, trim: true, maxlength: 2000 },
+    termsAcceptedAt: { type: Date },
     roles: { type: [String], enum: ["admin", "moderator", "user"], default: ["user"] },
     emailVerifiedAt: { type: Date },
     disabledAt: { type: Date },
@@ -359,6 +367,80 @@ const newsletterSchema = new Schema(
 );
 newsletterSchema.index({ email: 1 }, { unique: true });
 
+const paymentSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    bookingId: { type: ObjectId, ref: "Booking", index: true },
+    kind: { type: String, enum: ["membership", "booking"], default: "membership", index: true },
+    plan: { type: String, enum: ["monthly", "yearly"], required: true },
+    amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, required: true, uppercase: true, maxlength: 3 },
+    status: {
+      type: String,
+      enum: ["pending", "processing", "succeeded", "failed", "cancelled", "refunded"],
+      default: "pending",
+      index: true,
+    },
+    stripePaymentIntentId: { type: String, unique: true, sparse: true, index: true },
+    stripeCheckoutSessionId: { type: String, unique: true, sparse: true, index: true },
+    stripeSubscriptionId: { type: String, sparse: true, index: true },
+    transactionId: { type: String, sparse: true },
+    failureMessage: { type: String, maxlength: 1000 },
+    paidAt: { type: Date },
+    refundedAt: { type: Date },
+  },
+  { timestamps: true, collection: "payments", strict: true },
+);
+paymentSchema.index({ userId: 1, createdAt: -1 });
+
+const bookingSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    propertyId: { type: ObjectId, ref: "Property", required: true, index: true },
+    bookingType: { type: String, enum: ["viewing", "consultation"], required: true },
+    bookingDate: { type: Date, required: true, index: true },
+    amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, required: true, default: "USD", uppercase: true, maxlength: 3 },
+    paymentStatus: {
+      type: String,
+      enum: ["not_required", "pending", "paid", "failed", "refunded"],
+      default: "not_required",
+    },
+    bookingStatus: {
+      type: String,
+      enum: ["requested", "confirmed", "cancelled"],
+      default: "requested",
+      index: true,
+    },
+    stripePaymentIntentId: { type: String, sparse: true, index: true },
+    stripeCheckoutSessionId: { type: String, sparse: true, index: true },
+    note: { type: String, trim: true, maxlength: 2000 },
+  },
+  { timestamps: true, collection: "bookings", strict: true },
+);
+bookingSchema.index({ userId: 1, bookingDate: -1 });
+
+const membershipSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, unique: true, index: true },
+    plan: { type: String, enum: ["monthly", "yearly"], required: true },
+    status: { type: String, enum: ["active", "cancelled", "past_due"], required: true },
+    stripeSubscriptionId: { type: String, sparse: true, index: true },
+    activatedAt: { type: Date, required: true },
+    lastPaymentId: { type: ObjectId, ref: "Payment" },
+  },
+  { timestamps: true, collection: "memberships", strict: true },
+);
+
+const stripeWebhookEventSchema = new Schema(
+  {
+    stripeEventId: { type: String, required: true, unique: true },
+    type: { type: String, required: true },
+    processedAt: { type: Date, required: true, default: Date.now },
+  },
+  { timestamps: true, collection: "stripeWebhookEvents", versionKey: false },
+);
+
 const syncLogSchema = new Schema(
   {
     source: { type: String, required: true, index: true },
@@ -489,6 +571,10 @@ export const ApiRateLimit = model("ApiRateLimit", apiRateLimitSchema);
 export const SearchCache = model("SearchCache", searchCacheSchema);
 export const ContactInquiry = model("ContactInquiry", contactInquirySchema);
 export const NewsletterSubscription = model("NewsletterSubscription", newsletterSchema);
+export const Payment = model("Payment", paymentSchema);
+export const Booking = model("Booking", bookingSchema);
+export const Membership = model("Membership", membershipSchema);
+export const StripeWebhookEvent = model("StripeWebhookEvent", stripeWebhookEventSchema);
 export const PropertySyncLog = model("PropertySyncLog", syncLogSchema);
 export const StorageObject = model("StorageObject", storageObjectSchema);
 export const JobLease = model("JobLease", monitorLeaseSchema);
@@ -517,6 +603,10 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   SearchCache,
   ContactInquiry,
   NewsletterSubscription,
+  Payment,
+  Booking,
+  Membership,
+  StripeWebhookEvent,
   PropertySyncLog,
   StorageObject,
   JobLease,
