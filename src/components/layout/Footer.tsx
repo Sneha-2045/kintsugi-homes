@@ -38,6 +38,7 @@ const popularSearches = [
 ];
 
 const linkClass = "text-sm text-muted-foreground transition-colors hover:text-primary-light";
+const businessAddress = "2438 Industrial Blvd #590, Abilene, TX 79605";
 
 function ColumnTitle({ children }: { children: string }) {
   return (
@@ -150,6 +151,7 @@ export function Footer() {
           <div>
             <ColumnTitle>Contact Details</ColumnTitle>
             <div className="flex flex-col items-start gap-2 text-sm sm:flex-row sm:gap-5">
+              <address className="not-italic text-muted-foreground">{businessAddress}</address>
               <a href="mailto:support@rylestate.com" className={linkClass}>
                 support@rylestate.com
               </a>

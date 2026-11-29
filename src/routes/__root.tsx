@@ -139,6 +139,14 @@ const organizationLd = {
       url: "https://rylestate.com",
       description:
         "Search US foreclosure properties and upcoming auctions, with Japanese property listings also available.",
+      address: {
+        "@type": "PostalAddress",
+        streetAddress: "2438 Industrial Blvd #590",
+        addressLocality: "Abilene",
+        addressRegion: "TX",
+        postalCode: "79605",
+        addressCountry: "US",
+      },
     },
     {
       "@type": "WebSite",
