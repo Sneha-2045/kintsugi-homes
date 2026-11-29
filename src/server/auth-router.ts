@@ -169,7 +169,9 @@ async function issueSession(request: Request, response: Response, user: SafeUser
     userAgent: request.get("user-agent")?.slice(0, 1000),
     ipHash: request.ip ? digest(request.ip) : undefined,
   });
-  setCookies(response, signAccessToken(user), refreshToken);
+  const token = signAccessToken(user);
+  setCookies(response, token, refreshToken);
+  return token;
 }
 
 function requestOrigin(request: Request): string | undefined {
@@ -231,8 +233,8 @@ async function signup(request: Request, response: Response) {
   });
   await user.save();
   const safe = safeUser(user);
-  await issueSession(request, response, safe);
-  return response.status(201).json({ user: safe });
+  const accessToken = await issueSession(request, response, safe);
+  return response.status(201).json({ user: safe, accessToken });
 }
 
 router.post("/register", signup);
@@ -248,8 +250,8 @@ router.post("/login", async (request, response) => {
   if (!user || !matches || user.disabledAt)
     throw new AuthError(401, "Email or password is incorrect.");
   const safe = safeUser(user);
-  await issueSession(request, response, safe);
-  return response.json({ user: safe });
+  const accessToken = await issueSession(request, response, safe);
+  return response.json({ user: safe, accessToken });
 });
 
 router.post("/refresh", async (request, response) => {
@@ -275,8 +277,9 @@ router.post("/refresh", async (request, response) => {
     throw new AuthError(401, "Session expired. Please sign in again.");
   }
   const safe = safeUser(user);
-  setCookies(response, signAccessToken(safe), replacement);
-  return response.json({ user: safe });
+  const accessToken = signAccessToken(safe);
+  setCookies(response, accessToken, replacement);
+  return response.json({ user: safe, accessToken });
 });
 
 router.post("/logout", async (request, response) => {

@@ -1,4 +1,15 @@
 const apiBase = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+const accessTokenKey = "rylestate_access_token";
+
+let accessToken =
+  typeof window === "undefined" ? null : window.sessionStorage.getItem(accessTokenKey);
+
+export function setApiAccessToken(token: string | null) {
+  accessToken = token;
+  if (typeof window === "undefined") return;
+  if (token) window.sessionStorage.setItem(accessTokenKey, token);
+  else window.sessionStorage.removeItem(accessTokenKey);
+}
 
 export class ApiError extends Error {
   constructor(
@@ -15,7 +26,11 @@ export async function api<T>(path: string, init: RequestInit = {}) {
     response = await fetch(`${apiBase}${path}`, {
       ...init,
       credentials: "include",
-      headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(init.headers ?? {}),
+      },
     });
   } catch {
     const apiLocation = apiBase || "this site";

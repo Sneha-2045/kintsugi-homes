@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { LogOut } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth, type AccountType } from "@/components/auth/AuthProvider";
 import { api } from "@/lib/api";
@@ -7,7 +8,7 @@ import { PageShell } from "@/components/layout/PageShell";
 
 export const Route = createFileRoute("/profile")({ component: ProfilePage });
 function ProfilePage() {
-  const { user, loading, refresh } = useAuth();
+  const { user, loading, logout, refresh } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({
     displayName: "",
@@ -79,7 +80,20 @@ function ProfilePage() {
           </select>
         </label>
         {message ? <p className="text-sm text-success">{message}</p> : null}
-        <Button>Save changes</Button>
+        <div className="flex flex-wrap gap-3">
+          <Button>Save changes</Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void logout();
+              void navigate({ to: "/" });
+            }}
+          >
+            <LogOut className="h-4 w-4" />
+            Log out
+          </Button>
+        </div>
       </form>
     </PageShell>
   );

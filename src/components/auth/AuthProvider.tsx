@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "@/lib/api";
+import { api, setApiAccessToken } from "@/lib/api";
 
 export type AccountType = "buyer" | "seller" | "tenant" | "landlord";
 export type AuthUser = {
@@ -18,6 +18,7 @@ export type AuthUser = {
   accountType?: AccountType;
   phone?: string;
 };
+type AuthResponse = { user: AuthUser; accessToken: string };
 type SignupInput = {
   displayName: string;
   email: string;
@@ -44,8 +45,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser((await api<{ user: AuthUser }>("/api/auth/me")).user);
     } catch {
       try {
-        setUser((await api<{ user: AuthUser }>("/api/auth/refresh", { method: "POST" })).user);
+        const result = await api<AuthResponse>("/api/auth/refresh", { method: "POST" });
+        setApiAccessToken(result.accessToken);
+        setUser(result.user);
       } catch {
+        setApiAccessToken(null);
         setUser(null);
       }
     } finally {
@@ -61,23 +65,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       refresh,
       login: async (email, password) => {
-        const result = await api<{ user: AuthUser }>("/api/auth/login", {
+        const result = await api<AuthResponse>("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({ email, password }),
         });
+        setApiAccessToken(result.accessToken);
         setUser(result.user);
         return result.user;
       },
       signup: async (input) => {
-        const result = await api<{ user: AuthUser }>("/api/auth/signup", {
+        const result = await api<AuthResponse>("/api/auth/signup", {
           method: "POST",
           body: JSON.stringify(input),
         });
+        setApiAccessToken(result.accessToken);
         setUser(result.user);
         return result.user;
       },
       logout: async () => {
         await api("/api/auth/logout", { method: "POST" });
+        setApiAccessToken(null);
         setUser(null);
       },
     }),
