@@ -15,6 +15,17 @@ const port = Number.parseInt(process.env["PORT"] ?? "5000", 10);
 const clientOrigin = process.env["CLIENT_URL"]
   ? new URL(process.env["CLIENT_URL"]!).origin
   : undefined;
+const clientOrigins = new Set(clientOrigin ? [clientOrigin] : []);
+for (const configuredOrigin of (process.env["CLIENT_ORIGINS"] ?? "").split(",")) {
+  const value = configuredOrigin.trim();
+  if (!value) continue;
+  try { clientOrigins.add(new URL(value).origin); } catch { throw new Error("CLIENT_ORIGINS must contain comma-separated valid origins."); }
+}
+if (clientOrigin) {
+  const originUrl = new URL(clientOrigin);
+  if (originUrl.hostname === "rylestate.com") clientOrigins.add("https://www.rylestate.com");
+  if (originUrl.hostname === "www.rylestate.com") clientOrigins.add("https://rylestate.com");
+}
 
 if (process.env["NODE_ENV"] === "production" && !clientOrigin)
   throw new Error("CLIENT_URL is required in production.");
@@ -26,15 +37,15 @@ app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use("/api", (request, response, next) => {
   const origin = request.get("origin");
-  if (origin && clientOrigin && origin === clientOrigin) {
+  if (origin && clientOrigins.has(origin)) {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Access-Control-Allow-Credentials", "true");
     response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     response.setHeader("Vary", "Origin");
   }
-  if (request.method === "OPTIONS") return response.sendStatus(origin === clientOrigin ? 204 : 403);
-  if (origin && clientOrigin && origin !== clientOrigin)
+  if (request.method === "OPTIONS") return response.sendStatus(origin && clientOrigins.has(origin) ? 204 : 403);
+  if (origin && clientOrigin && !clientOrigins.has(origin))
     return response.status(403).json({ error: "Origin not allowed." });
   return next();
 });

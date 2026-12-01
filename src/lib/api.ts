@@ -40,10 +40,7 @@ export async function api<T>(path: string, init: RequestInit = {}) {
     });
   } catch {
     const apiLocation = apiBase || "this site";
-    throw new ApiError(
-      0,
-      `Unable to reach the payment server at ${apiLocation}. Verify VITE_API_BASE_URL and the backend deployment.`,
-    );
+    throw new ApiError(0, `Unable to reach the Rylestate API at ${apiLocation}. Check the API deployment and browser access.`);
   }
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok)

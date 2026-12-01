@@ -1,8 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 import { Linkedin, Youtube } from "lucide-react";
 import { BrandMark } from "@/components/common/BrandMark";
-import { groupRentalLocations } from "@/lib/real-estate-locations";
 
 const propertyLinks = [
   { label: "US Foreclosure Properties", to: "/us-properties" },
@@ -43,35 +41,6 @@ const popularSearches = [
 const linkClass = "text-sm text-muted-foreground transition-colors hover:text-primary-light";
 const businessAddress = "2438 Industrial Blvd #590, Abilene, TX 79605";
 
-function ExploreLocations() {
-  const [locations, setLocations] = useState<ReturnType<typeof groupRentalLocations>>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/rentals?cities=1", { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : Promise.reject())
-      .then((body: { cities?: string[] }) => {
-        const pairs = (body.cities ?? []).map((label) => {
-          const [city, state] = label.split(",").map((part) => part.trim());
-          return { city: city ?? "", state: state ?? "" };
-        });
-        setLocations(groupRentalLocations(pairs));
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
-  if (!locations.length) return null;
-  return <section className="container-page border-t border-border py-8">
-    <h2 className="mb-4 text-sm font-semibold text-foreground">Explore Real Estate by Location</h2>
-    <ul className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
-      {locations.map((location) => <li key={`${location.state}/${location.citySlug}`}>
-        <Link to="/real-estate/$state/$city" params={{ state: location.stateSlug, city: location.citySlug }} className={linkClass}>
-          {location.city} Real Estate
-        </Link>
-      </li>)}
-    </ul>
-  </section>;
-}
-
 function ColumnTitle({ children }: { children: string }) {
   return (
     <h3 className="mb-4 text-xs font-semibold uppercase tracking-[0.18em] text-subtle">
@@ -83,7 +52,6 @@ function ColumnTitle({ children }: { children: string }) {
 export function Footer() {
   return (
     <footer className="border-t border-border bg-background">
-      <ExploreLocations />
       <div className="container-page grid gap-10 py-14 md:grid-cols-2 xl:grid-cols-5 xl:gap-8 xl:py-20">
         <div className="lg:pr-6">
           <BrandMark className="h-auto w-40" />

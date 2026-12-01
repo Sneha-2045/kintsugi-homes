@@ -15,7 +15,7 @@ Set these as secure Render environment variables. Never add secrets to `.env`, `
 - `MONGODB_URI` — Atlas connection URI; `src/server/mongo.ts` selects the `rylestate` database.
 - `GEMINI_API_KEY` — Google AI Studio / Gemini API key, used only on the server.
 - `JWT_ACCESS_SECRET` — at least 32 random bytes for the existing Mongo-backed auth implementation.
-- `CLIENT_URL=https://rylestate.com` — exact allowed browser origin.
+- `CLIENT_URL=https://rylestate.com` — canonical browser origin; the API also accepts its `www` variant. Set `CLIENT_ORIGINS` to an explicit comma-separated list when additional exact origins (such as a local development URL) need access.
 - `APP_BASE_URL=https://rylestate.com` — site origin for authentication links and CSRF origin checks.
 - `GEMINI_MODEL` — optional; defaults to `gemini-2.5-flash`.
 - `RENTCAST_API_KEY` and `REPLIERS_API_KEY` — retain these if the deployed TanStack pages need their existing server APIs.

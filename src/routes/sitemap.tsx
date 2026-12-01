@@ -8,8 +8,10 @@ import { prefectures } from "@/data/prefectures";
 import { articles } from "@/data/articles";
 import { bulkListings } from "@/data/bulk-listings";
 import { moreProperties } from "@/data/more-properties";
+import { getUsLocationDirectory } from "@/lib/rental-seo.functions";
+import { stateNames } from "@/lib/us-states";
 
-export const Route = createFileRoute("/sitemap")({ component: SitemapPage });
+export const Route = createFileRoute("/sitemap")({ loader: () => getUsLocationDirectory(), component: SitemapPage });
 
 type SitemapLink = { label: string; href: string };
 
@@ -57,6 +59,7 @@ function LinkGroup({
 }
 
 function SitemapPage() {
+  const locations = Route.useLoaderData();
   const demoJapanIds = new Set([
     ...bulkListings.map((property) => property.id),
     ...moreProperties.map((property) => property.id),
@@ -67,13 +70,30 @@ function SitemapPage() {
   const usListingLinks = usListings
     .filter((property) => property.sourceUrl && property.lastCheckedAt)
     .map((property) => ({ label: property.title, href: `/property/${encodeURIComponent(property.id)}` }));
+  const locationGroups = new Map<string, SitemapLink[]>();
+  for (const location of locations) {
+    const state = stateNames[location.state] ?? location.state;
+    const href = `/real-estate/${location.stateSlug}/${location.citySlug}`;
+    const links = locationGroups.get(location.state) ?? [];
+    links.push({ label: `${location.city} Real Estate`, href });
+    if (location.rentalCount) links.push({ label: `${location.city} Rental Properties`, href });
+    if (location.foreclosureCount) links.push({ label: `${location.city} Foreclosure Homes`, href });
+    if (location.saleCount) links.push({ label: `${location.city} Homes for Sale`, href });
+    locationGroups.set(location.state, links);
+  }
 
   return (
     <PageShell
       title="Explore the site"
       description="A guide to the property listings, locations, resources and key pages on Real Estate."
     >
-      <div className="grid gap-5 lg:grid-cols-2">
+      <section className="mb-7 rounded-2xl border border-border bg-card p-6">
+        <h2 className="text-xl font-semibold">Browse US real estate by location</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+          Explore cities with available rental, foreclosure, and home-sale inventory from Rylestate’s connected listing feeds and active property records. Listings and availability vary by source.
+        </p>
+      </section>
+      <div className="grid grid-cols-1 gap-5">
         <LinkGroup
           title="Main pages"
           description="Start browsing or learn more about the service."
@@ -120,18 +140,29 @@ function SitemapPage() {
           icon={FileText}
           links={articles.map((article) => ({ label: article.title, href: "/articles" }))}
         />
-        <LinkGroup
-          title="Japan property listings"
-          description={`${japanListingLinks.length} source-backed listings`}
-          icon={Building2}
-          links={japanListingLinks}
-        />
+        {japanListingLinks.length > 0 ? (
+          <LinkGroup
+            title="Japan property listings"
+            description={`${japanListingLinks.length} source-backed listings`}
+            icon={Building2}
+            links={japanListingLinks}
+          />
+        ) : null}
         <LinkGroup
           title="US property listings"
           description={`${usListingLinks.length} source-backed listings`}
           icon={Building2}
           links={usListingLinks}
         />
+        {[...locationGroups.entries()].map(([state, links]) => (
+          <LinkGroup
+            key={state}
+            title={`${stateNames[state] ?? state} real estate`}
+            description="Browse inventory-backed rental, foreclosure, and home listing pages."
+            icon={MapPin}
+            links={links}
+          />
+        ))}
       </div>
       <p className="mt-8 text-sm text-muted-foreground">
         Search engines can use the <a href="/sitemap.xml" className="font-medium text-primary-light hover:underline">XML sitemap</a>.

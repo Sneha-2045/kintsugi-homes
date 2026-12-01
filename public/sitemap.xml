@@ -10,6 +10,9 @@
     <loc>https://rylestate.com/sitemap-japan-locations.xml</loc>
   </sitemap>
   <sitemap>
+    <loc>https://rylestate.com/sitemap-locations.xml</loc>
+  </sitemap>
+  <sitemap>
     <loc>https://rylestate.com/sitemap-articles.xml</loc>
   </sitemap>
 </sitemapindex>
