@@ -28,11 +28,7 @@ export async function loadSitemapData() {
 
     let rentals = [];
     try {
-      for (let offset = 0; offset < 50_000; offset += 20) {
-        const page = await rentalModule.getApifyRentals(offset);
-        rentals.push(...page.listings);
-        if (!page.hasMore) break;
-      }
+      rentals = await rentalModule.getApifyRentalInventory();
     } catch (error) {
       console.warn("Could not load the live rental feed for sitemap generation:", error instanceof Error ? error.message : error);
     }
@@ -80,6 +76,7 @@ export function buildSitemapGroups(data) {
     "/search",
     "/map",
     "/consult",
+    "/rental-market-report",
   ].map((path) => ({ path }));
 
   const categories = data.categories

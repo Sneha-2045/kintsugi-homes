@@ -51,11 +51,14 @@ function List() {
 
   return (
     <PageShell title="Properties" description="Manually entered listings you are authorized to reuse.">
-      <div className="mb-8">
+      <div className="mb-8 flex flex-wrap gap-3">
         <Button asChild>
           <Link to="/admin/new">
             <Plus className="h-4 w-4" /> Add property
           </Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/admin/backlinks">Backlink outreach</Link>
         </Button>
       </div>
 

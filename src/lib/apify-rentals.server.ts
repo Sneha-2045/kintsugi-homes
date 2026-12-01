@@ -439,6 +439,13 @@ export async function getApifyRentals(offset = 0, filters: RentalFilters = {}) {
   };
 }
 
+/** Load a bounded full inventory in one pass for server-rendered reports and sitemap builds. */
+export async function getApifyRentalInventory(filters: RentalFilters = {}) {
+  const listings = await getListings();
+  const filtered = filterListings(listings, filters);
+  return filtered.slice(0, 50_000);
+}
+
 /** Return only city/state pairs present in the verified rental feed or completed searches. */
 export async function getApifyRentalCities() {
   const datasetListings = await getListings();

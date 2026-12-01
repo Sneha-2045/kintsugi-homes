@@ -535,6 +535,39 @@ const agentSyncLogSchema = new Schema(
 );
 agentSyncLogSchema.index({ location: 1, createdAt: -1 });
 
+const backlinkOpportunitySchema = new Schema(
+  {
+    domain: { type: String, required: true, trim: true, lowercase: true, maxlength: 253 },
+    domainUrl: { type: String, required: true, trim: true, maxlength: 2048 },
+    authorityMetric: { type: Number, min: 0, max: 100 },
+    category: { type: String, required: true, trim: true, maxlength: 80 },
+    contactName: { type: String, trim: true, maxlength: 160 },
+    contactEmail: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    outreachStatus: {
+      type: String,
+      enum: ["prospect", "drafted", "sent", "responded", "acquired", "declined", "closed"],
+      default: "prospect",
+      index: true,
+    },
+    outreachDraft: { type: String, maxlength: 10000 },
+    responseNotes: { type: String, maxlength: 5000 },
+    guestPost: { type: Boolean, default: false },
+    backlinkUrl: { type: String, trim: true, maxlength: 2048 },
+    targetPage: { type: String, trim: true, maxlength: 2048 },
+    anchorText: { type: String, trim: true, maxlength: 300 },
+    linkType: { type: String, enum: ["unknown", "dofollow", "nofollow", "sponsored"], default: "unknown" },
+    acquiredAt: { type: Date },
+    verificationStatus: { type: String, enum: ["not_checked", "verified", "missing", "redirected", "changed"], default: "not_checked" },
+    verifiedAt: { type: Date },
+    followUpAt: { type: Date },
+    notes: { type: String, maxlength: 10000 },
+    createdBy: { type: String, required: true, maxlength: 120 },
+  },
+  { timestamps: true, collection: "backlinkOpportunities" },
+);
+backlinkOpportunitySchema.index({ domain: 1, targetPage: 1 });
+backlinkOpportunitySchema.index({ followUpAt: 1, outreachStatus: 1 });
+
 export const User = model("User", userSchema);
 export const PropertyModel = model("Property", propertySchema);
 const geocodeCacheSchema = new Schema(
@@ -580,6 +613,7 @@ export const StorageObject = model("StorageObject", storageObjectSchema);
 export const JobLease = model("JobLease", monitorLeaseSchema);
 export const RealEstateAgent = model("RealEstateAgent", realEstateAgentSchema);
 export const AgentSyncLog = model("AgentSyncLog", agentSyncLogSchema);
+export const BacklinkOpportunity = model("BacklinkOpportunity", backlinkOpportunitySchema);
 
 export const mongoModels: mongoose.Model<unknown>[] = [
   User,
@@ -612,6 +646,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   JobLease,
   RealEstateAgent,
   AgentSyncLog,
+  BacklinkOpportunity,
 ];
 
 export type UserDocument = InferSchemaType<typeof userSchema>;

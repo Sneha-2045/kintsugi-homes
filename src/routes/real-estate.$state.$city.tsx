@@ -45,6 +45,6 @@ function LocationPage() {
         </div>
       </Link>
     </li>)}</ul> : <p className="mt-8 rounded-xl border border-border p-8 text-muted-foreground">No matching rental listings are available right now.</p>}
-    <section className="mt-12"><h2 className="text-xl font-semibold">More locations</h2><p className="mt-2 text-sm text-muted-foreground">Browse additional rental markets from our current inventory.</p><a className="mt-3 inline-block text-primary-light hover:underline" href={`/properties?city=${encodeURIComponent(location.city)}&region=${encodeURIComponent(location.state)}`}>{location.city} property listings</a></section>
+    <section className="mt-12"><h2 className="text-xl font-semibold">More location resources</h2><p className="mt-2 text-sm text-muted-foreground">Compare this market with current rental listings in other US cities.</p><Link className="mt-3 inline-block text-primary-light hover:underline" to="/rental-market-report">View the US rental market snapshot</Link></section>
   </main>;
 }

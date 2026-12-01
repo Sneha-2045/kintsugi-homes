@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getApifyRentalById, getApifyRentalCities, getApifyRentals } from "@/lib/apify-rentals.server";
+import { getApifyRentalById, getApifyRentalCities, getApifyRentalInventory } from "@/lib/apify-rentals.server";
 import { groupRentalLocations } from "@/lib/real-estate-locations";
 
 export const getRentalLocationPage = createServerFn({ method: "GET" })
@@ -12,14 +12,8 @@ export const getRentalLocationPage = createServerFn({ method: "GET" })
     }));
     const location = locations.find((item) => item.stateSlug === data.state && item.citySlug === data.city);
     if (!location) return null;
-    const rentals = [];
-    try {
-      for (let offset = 0; offset < 50_000; offset += 20) {
-        const page = await getApifyRentals(offset, { city: location.city, state: location.state });
-        rentals.push(...page.listings);
-        if (!page.hasMore) break;
-      }
-    } catch { return null; }
+    const rentals = await getApifyRentalInventory({ city: location.city, state: location.state }).catch(() => null);
+    if (!rentals) return null;
     return { location, rentals };
   });
 

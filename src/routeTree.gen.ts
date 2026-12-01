@@ -26,6 +26,7 @@ import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as PropertiesRouteImport } from './routes/properties'
 import { Route as PropertyIntelligenceRouteImport } from './routes/property-intelligence'
 import { Route as RentRewardsRouteImport } from './routes/rent-rewards'
+import { Route as RentalMarketReportRouteImport } from './routes/rental-market-report'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SavedPropertiesRouteImport } from './routes/saved-properties'
 import { Route as SearchRouteImport } from './routes/search'
@@ -50,7 +51,9 @@ import { Route as RegionSlugRouteImport } from './routes/region.$slug'
 import { Route as RentalsIdRouteImport } from './routes/rentals.$id'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminIdRouteImport } from './routes/_authenticated/admin/$id'
+import { Route as AuthenticatedAdminBacklinksRouteImport } from './routes/_authenticated/admin/backlinks'
 import { Route as AuthenticatedAdminNewRouteImport } from './routes/_authenticated/admin/new'
+import { Route as ApiAdminBacklinksRouteImport } from './routes/api.admin.backlinks'
 import { Route as ApiAgentsIdRouteImport } from './routes/api.agents.$id'
 import { Route as ApiAgentsSearchRouteImport } from './routes/api.agents.search'
 import { Route as ApiAlertsUnsubscribeRouteImport } from './routes/api.alerts.unsubscribe'
@@ -63,6 +66,8 @@ import { Route as ApiPropertyIntelligenceDetailsRouteImport } from './routes/api
 import { Route as ApiRentalsIdRouteImport } from './routes/api.rentals.$id'
 import { Route as RealEstateStateCityRouteImport } from './routes/real-estate.$state.$city'
 import { Route as ApiAdminAgentsSyncRouteImport } from './routes/api.admin.agents.sync'
+import { Route as ApiAdminBacklinksIdRouteImport } from './routes/api.admin.backlinks.$id'
+import { Route as ApiAdminBacklinksAnalyticsRouteImport } from './routes/api.admin.backlinks.analytics'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -146,6 +151,11 @@ const PropertyIntelligenceRoute = PropertyIntelligenceRouteImport.update({
 const RentRewardsRoute = RentRewardsRouteImport.update({
   id: '/rent-rewards',
   path: '/rent-rewards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RentalMarketReportRoute = RentalMarketReportRouteImport.update({
+  id: '/rental-market-report',
+  path: '/rental-market-report',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SavedRoute = SavedRouteImport.update({
@@ -268,10 +278,21 @@ const AuthenticatedAdminIdRoute = AuthenticatedAdminIdRouteImport.update({
   path: '/admin/$id',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAdminBacklinksRoute =
+  AuthenticatedAdminBacklinksRouteImport.update({
+    id: '/admin/backlinks',
+    path: '/admin/backlinks',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAdminNewRoute = AuthenticatedAdminNewRouteImport.update({
   id: '/admin/new',
   path: '/admin/new',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const ApiAdminBacklinksRoute = ApiAdminBacklinksRouteImport.update({
+  id: '/api/admin/backlinks',
+  path: '/api/admin/backlinks',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAgentsIdRoute = ApiAgentsIdRouteImport.update({
   id: '/$id',
@@ -334,6 +355,17 @@ const ApiAdminAgentsSyncRoute = ApiAdminAgentsSyncRouteImport.update({
   path: '/api/admin/agents/sync',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminBacklinksIdRoute = ApiAdminBacklinksIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiAdminBacklinksRoute,
+} as any)
+const ApiAdminBacklinksAnalyticsRoute =
+  ApiAdminBacklinksAnalyticsRouteImport.update({
+    id: '/analytics',
+    path: '/analytics',
+    getParentRoute: () => ApiAdminBacklinksRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -352,6 +384,7 @@ export interface FileRoutesByFullPath {
   '/properties': typeof PropertiesRouteWithChildren
   '/property-intelligence': typeof PropertyIntelligenceRouteWithChildren
   '/rent-rewards': typeof RentRewardsRoute
+  '/rental-market-report': typeof RentalMarketReportRoute
   '/saved': typeof SavedRoute
   '/saved-properties': typeof SavedPropertiesRoute
   '/search': typeof SearchRoute
@@ -375,7 +408,9 @@ export interface FileRoutesByFullPath {
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
+  '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
+  '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
   '/api/alerts/unsubscribe': typeof ApiAlertsUnsubscribeRoute
@@ -389,6 +424,8 @@ export interface FileRoutesByFullPath {
   '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
+  '/api/admin/backlinks/$id': typeof ApiAdminBacklinksIdRoute
+  '/api/admin/backlinks/analytics': typeof ApiAdminBacklinksAnalyticsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -407,6 +444,7 @@ export interface FileRoutesByTo {
   '/properties': typeof PropertiesRouteWithChildren
   '/property-intelligence': typeof PropertyIntelligenceRouteWithChildren
   '/rent-rewards': typeof RentRewardsRoute
+  '/rental-market-report': typeof RentalMarketReportRoute
   '/saved': typeof SavedRoute
   '/saved-properties': typeof SavedPropertiesRoute
   '/search': typeof SearchRoute
@@ -430,7 +468,9 @@ export interface FileRoutesByTo {
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
+  '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
+  '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
   '/api/alerts/unsubscribe': typeof ApiAlertsUnsubscribeRoute
@@ -444,6 +484,8 @@ export interface FileRoutesByTo {
   '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
+  '/api/admin/backlinks/$id': typeof ApiAdminBacklinksIdRoute
+  '/api/admin/backlinks/analytics': typeof ApiAdminBacklinksAnalyticsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -464,6 +506,7 @@ export interface FileRoutesById {
   '/properties': typeof PropertiesRouteWithChildren
   '/property-intelligence': typeof PropertyIntelligenceRouteWithChildren
   '/rent-rewards': typeof RentRewardsRoute
+  '/rental-market-report': typeof RentalMarketReportRoute
   '/saved': typeof SavedRoute
   '/saved-properties': typeof SavedPropertiesRoute
   '/search': typeof SearchRoute
@@ -487,7 +530,9 @@ export interface FileRoutesById {
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
+  '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/_authenticated/admin/new': typeof AuthenticatedAdminNewRoute
+  '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
   '/api/alerts/unsubscribe': typeof ApiAlertsUnsubscribeRoute
@@ -501,6 +546,8 @@ export interface FileRoutesById {
   '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
+  '/api/admin/backlinks/$id': typeof ApiAdminBacklinksIdRoute
+  '/api/admin/backlinks/analytics': typeof ApiAdminBacklinksAnalyticsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -521,6 +568,7 @@ export interface FileRouteTypes {
     | '/properties'
     | '/property-intelligence'
     | '/rent-rewards'
+    | '/rental-market-report'
     | '/saved'
     | '/saved-properties'
     | '/search'
@@ -544,7 +592,9 @@ export interface FileRouteTypes {
     | '/region/$slug'
     | '/rentals/$id'
     | '/admin/$id'
+    | '/admin/backlinks'
     | '/admin/new'
+    | '/api/admin/backlinks'
     | '/api/agents/$id'
     | '/api/agents/search'
     | '/api/alerts/unsubscribe'
@@ -558,6 +608,8 @@ export interface FileRouteTypes {
     | '/real-estate/$state/$city'
     | '/admin/'
     | '/api/admin/agents/sync'
+    | '/api/admin/backlinks/$id'
+    | '/api/admin/backlinks/analytics'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -576,6 +628,7 @@ export interface FileRouteTypes {
     | '/properties'
     | '/property-intelligence'
     | '/rent-rewards'
+    | '/rental-market-report'
     | '/saved'
     | '/saved-properties'
     | '/search'
@@ -599,7 +652,9 @@ export interface FileRouteTypes {
     | '/region/$slug'
     | '/rentals/$id'
     | '/admin/$id'
+    | '/admin/backlinks'
     | '/admin/new'
+    | '/api/admin/backlinks'
     | '/api/agents/$id'
     | '/api/agents/search'
     | '/api/alerts/unsubscribe'
@@ -613,6 +668,8 @@ export interface FileRouteTypes {
     | '/real-estate/$state/$city'
     | '/admin'
     | '/api/admin/agents/sync'
+    | '/api/admin/backlinks/$id'
+    | '/api/admin/backlinks/analytics'
   id:
     | '__root__'
     | '/'
@@ -632,6 +689,7 @@ export interface FileRouteTypes {
     | '/properties'
     | '/property-intelligence'
     | '/rent-rewards'
+    | '/rental-market-report'
     | '/saved'
     | '/saved-properties'
     | '/search'
@@ -655,7 +713,9 @@ export interface FileRouteTypes {
     | '/region/$slug'
     | '/rentals/$id'
     | '/_authenticated/admin/$id'
+    | '/_authenticated/admin/backlinks'
     | '/_authenticated/admin/new'
+    | '/api/admin/backlinks'
     | '/api/agents/$id'
     | '/api/agents/search'
     | '/api/alerts/unsubscribe'
@@ -669,6 +729,8 @@ export interface FileRouteTypes {
     | '/real-estate/$state/$city'
     | '/_authenticated/admin/'
     | '/api/admin/agents/sync'
+    | '/api/admin/backlinks/$id'
+    | '/api/admin/backlinks/analytics'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -689,6 +751,7 @@ export interface RootRouteChildren {
   PropertiesRoute: typeof PropertiesRouteWithChildren
   PropertyIntelligenceRoute: typeof PropertyIntelligenceRouteWithChildren
   RentRewardsRoute: typeof RentRewardsRoute
+  RentalMarketReportRoute: typeof RentalMarketReportRoute
   SavedRoute: typeof SavedRoute
   SavedPropertiesRoute: typeof SavedPropertiesRoute
   SearchRoute: typeof SearchRoute
@@ -707,6 +770,7 @@ export interface RootRouteChildren {
   PropertyIdRoute: typeof PropertyIdRoute
   RegionSlugRoute: typeof RegionSlugRoute
   RentalsIdRoute: typeof RentalsIdRoute
+  ApiAdminBacklinksRoute: typeof ApiAdminBacklinksRouteWithChildren
   ApiAlertsUnsubscribeRoute: typeof ApiAlertsUnsubscribeRoute
   ApiCareersApplicationsRoute: typeof ApiCareersApplicationsRoute
   ApiCronSavedSearchesRoute: typeof ApiCronSavedSearchesRoute
@@ -833,6 +897,13 @@ declare module '@tanstack/react-router' {
       path: '/rent-rewards'
       fullPath: '/rent-rewards'
       preLoaderRoute: typeof RentRewardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rental-market-report': {
+      id: '/rental-market-report'
+      path: '/rental-market-report'
+      fullPath: '/rental-market-report'
+      preLoaderRoute: typeof RentalMarketReportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/saved': {
@@ -1003,12 +1074,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/backlinks': {
+      id: '/_authenticated/admin/backlinks'
+      path: '/admin/backlinks'
+      fullPath: '/admin/backlinks'
+      preLoaderRoute: typeof AuthenticatedAdminBacklinksRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/new': {
       id: '/_authenticated/admin/new'
       path: '/admin/new'
       fullPath: '/admin/new'
       preLoaderRoute: typeof AuthenticatedAdminNewRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/admin/backlinks': {
+      id: '/api/admin/backlinks'
+      path: '/api/admin/backlinks'
+      fullPath: '/api/admin/backlinks'
+      preLoaderRoute: typeof ApiAdminBacklinksRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/agents/$id': {
       id: '/api/agents/$id'
@@ -1094,12 +1179,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminAgentsSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/admin/backlinks/$id': {
+      id: '/api/admin/backlinks/$id'
+      path: '/$id'
+      fullPath: '/api/admin/backlinks/$id'
+      preLoaderRoute: typeof ApiAdminBacklinksIdRouteImport
+      parentRoute: typeof ApiAdminBacklinksRoute
+    }
+    '/api/admin/backlinks/analytics': {
+      id: '/api/admin/backlinks/analytics'
+      path: '/analytics'
+      fullPath: '/api/admin/backlinks/analytics'
+      preLoaderRoute: typeof ApiAdminBacklinksAnalyticsRouteImport
+      parentRoute: typeof ApiAdminBacklinksRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedRewardsRoute: typeof AuthenticatedRewardsRoute
   AuthenticatedAdminIdRoute: typeof AuthenticatedAdminIdRoute
+  AuthenticatedAdminBacklinksRoute: typeof AuthenticatedAdminBacklinksRoute
   AuthenticatedAdminNewRoute: typeof AuthenticatedAdminNewRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
@@ -1107,6 +1207,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedRewardsRoute: AuthenticatedRewardsRoute,
   AuthenticatedAdminIdRoute: AuthenticatedAdminIdRoute,
+  AuthenticatedAdminBacklinksRoute: AuthenticatedAdminBacklinksRoute,
   AuthenticatedAdminNewRoute: AuthenticatedAdminNewRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
 }
@@ -1204,6 +1305,19 @@ const ApiRentalsRouteWithChildren = ApiRentalsRoute._addFileChildren(
   ApiRentalsRouteChildren,
 )
 
+interface ApiAdminBacklinksRouteChildren {
+  ApiAdminBacklinksIdRoute: typeof ApiAdminBacklinksIdRoute
+  ApiAdminBacklinksAnalyticsRoute: typeof ApiAdminBacklinksAnalyticsRoute
+}
+
+const ApiAdminBacklinksRouteChildren: ApiAdminBacklinksRouteChildren = {
+  ApiAdminBacklinksIdRoute: ApiAdminBacklinksIdRoute,
+  ApiAdminBacklinksAnalyticsRoute: ApiAdminBacklinksAnalyticsRoute,
+}
+
+const ApiAdminBacklinksRouteWithChildren =
+  ApiAdminBacklinksRoute._addFileChildren(ApiAdminBacklinksRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
@@ -1222,6 +1336,7 @@ const rootRouteChildren: RootRouteChildren = {
   PropertiesRoute: PropertiesRouteWithChildren,
   PropertyIntelligenceRoute: PropertyIntelligenceRouteWithChildren,
   RentRewardsRoute: RentRewardsRoute,
+  RentalMarketReportRoute: RentalMarketReportRoute,
   SavedRoute: SavedRoute,
   SavedPropertiesRoute: SavedPropertiesRoute,
   SearchRoute: SearchRoute,
@@ -1240,6 +1355,7 @@ const rootRouteChildren: RootRouteChildren = {
   PropertyIdRoute: PropertyIdRoute,
   RegionSlugRoute: RegionSlugRoute,
   RentalsIdRoute: RentalsIdRoute,
+  ApiAdminBacklinksRoute: ApiAdminBacklinksRouteWithChildren,
   ApiAlertsUnsubscribeRoute: ApiAlertsUnsubscribeRoute,
   ApiCareersApplicationsRoute: ApiCareersApplicationsRoute,
   ApiCronSavedSearchesRoute: ApiCronSavedSearchesRoute,
