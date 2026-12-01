@@ -61,6 +61,7 @@ import { Route as ApiPropertiesIdRouteImport } from './routes/api.properties.$id
 import { Route as ApiPropertiesFiltersRouteImport } from './routes/api.properties.filters'
 import { Route as ApiPropertyIntelligenceDetailsRouteImport } from './routes/api.property-intelligence.details'
 import { Route as ApiRentalsIdRouteImport } from './routes/api.rentals.$id'
+import { Route as RealEstateStateCityRouteImport } from './routes/real-estate.$state.$city'
 import { Route as ApiAdminAgentsSyncRouteImport } from './routes/api.admin.agents.sync'
 
 const IndexRoute = IndexRouteImport.update({
@@ -323,6 +324,11 @@ const ApiRentalsIdRoute = ApiRentalsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiRentalsRoute,
 } as any)
+const RealEstateStateCityRoute = RealEstateStateCityRouteImport.update({
+  id: '/real-estate/$state/$city',
+  path: '/real-estate/$state/$city',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdminAgentsSyncRoute = ApiAdminAgentsSyncRouteImport.update({
   id: '/api/admin/agents/sync',
   path: '/api/admin/agents/sync',
@@ -380,6 +386,7 @@ export interface FileRoutesByFullPath {
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
+  '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
 }
@@ -434,6 +441,7 @@ export interface FileRoutesByTo {
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
+  '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
 }
@@ -490,6 +498,7 @@ export interface FileRoutesById {
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
+  '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
 }
@@ -546,6 +555,7 @@ export interface FileRouteTypes {
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
     | '/api/rentals/$id'
+    | '/real-estate/$state/$city'
     | '/admin/'
     | '/api/admin/agents/sync'
   fileRoutesByTo: FileRoutesByTo
@@ -600,6 +610,7 @@ export interface FileRouteTypes {
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
     | '/api/rentals/$id'
+    | '/real-estate/$state/$city'
     | '/admin'
     | '/api/admin/agents/sync'
   id:
@@ -655,6 +666,7 @@ export interface FileRouteTypes {
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
     | '/api/rentals/$id'
+    | '/real-estate/$state/$city'
     | '/_authenticated/admin/'
     | '/api/admin/agents/sync'
   fileRoutesById: FileRoutesById
@@ -698,6 +710,7 @@ export interface RootRouteChildren {
   ApiAlertsUnsubscribeRoute: typeof ApiAlertsUnsubscribeRoute
   ApiCareersApplicationsRoute: typeof ApiCareersApplicationsRoute
   ApiCronSavedSearchesRoute: typeof ApiCronSavedSearchesRoute
+  RealEstateStateCityRoute: typeof RealEstateStateCityRoute
   ApiAdminAgentsSyncRoute: typeof ApiAdminAgentsSyncRoute
 }
 
@@ -1067,6 +1080,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRentalsIdRouteImport
       parentRoute: typeof ApiRentalsRoute
     }
+    '/real-estate/$state/$city': {
+      id: '/real-estate/$state/$city'
+      path: '/real-estate/$state/$city'
+      fullPath: '/real-estate/$state/$city'
+      preLoaderRoute: typeof RealEstateStateCityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/admin/agents/sync': {
       id: '/api/admin/agents/sync'
       path: '/api/admin/agents/sync'
@@ -1223,6 +1243,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAlertsUnsubscribeRoute: ApiAlertsUnsubscribeRoute,
   ApiCareersApplicationsRoute: ApiCareersApplicationsRoute,
   ApiCronSavedSearchesRoute: ApiCronSavedSearchesRoute,
+  RealEstateStateCityRoute: RealEstateStateCityRoute,
   ApiAdminAgentsSyncRoute: ApiAdminAgentsSyncRoute,
 }
 export const routeTree = rootRouteImport

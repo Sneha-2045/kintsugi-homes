@@ -2,8 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Bath, BedDouble, MapPin, Square } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
+import { getRentalDetailForPage } from "@/lib/rental-seo.functions";
+import { canonicalLink } from "@/lib/seo";
 
 type RentalDetail = {
+  id?: string;
   title?: string;
   address?: string | null;
   city?: string | null;
@@ -23,10 +26,47 @@ type RentalDetail = {
   sourceUrl?: string | null;
 };
 
-export const Route = createFileRoute("/rentals/$id")({ component: RentalDetailPage });
+export const Route = createFileRoute("/rentals/$id")({
+  loader: async ({ params }) => {
+    const listing = await getRentalDetailForPage({ data: { id: params.id } });
+    if (!listing) return null;
+    return {
+      id: listing.zpid,
+      title: listing.buildingName || listing.addressLine1 || `Rental home in ${listing.city}`,
+      address: listing.addressLine1 || listing.address || null,
+      city: listing.city,
+      state: listing.state,
+      zipCode: listing.zipCode ?? null,
+      price: listing.monthlyRent ?? listing.minRent ?? listing.price ?? null,
+      bedrooms: listing.beds ?? null,
+      bathrooms: listing.bathrooms ?? null,
+      propertyType: listing.propertyType ?? null,
+      status: listing.statusText || "For Rent",
+      description: listing.description ?? null,
+      amenities: listing.amenities ?? [],
+      images: listing.imgSrc ? [listing.imgSrc] : [],
+      availableDate: listing.availableDate ?? null,
+      source: listing.source || "Apify rental feed",
+      sourceUrl: listing.sourceUrl ?? listing.detailUrl ?? null,
+    } satisfies RentalDetail;
+  },
+  head: ({ loaderData }) => {
+    const title = loaderData ? `${loaderData.title} | Rylestate Rentals` : "Rental property | Rylestate";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: loaderData ? `View photos, rent, and home details for ${[loaderData.address, loaderData.city, loaderData.state].filter(Boolean).join(", ")}.` : "View this rental property's current details on Rylestate." },
+        { property: "og:title", content: title },
+      ],
+      links: loaderData ? [canonicalLink(`/rentals/${encodeURIComponent(loaderData.id)}`)] : [],
+    };
+  },
+  component: RentalDetailPage,
+});
 function RentalDetailPage() {
   const { id } = Route.useParams();
-  const [listing, setListing] = useState<RentalDetail | null>(null);
+  const initialListing = Route.useLoaderData();
+  const [listing, setListing] = useState<RentalDetail | null>(initialListing);
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();

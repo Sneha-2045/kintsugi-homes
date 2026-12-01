@@ -63,7 +63,7 @@ await writeFile(
 );
 
 const generatedNames = new Set(["sitemap.xml", ...sitemapFiles.map((file) => file.filename)]);
-const staleSitemapPattern = /^sitemap-(?:pages|japan-properties|us-properties|japan-locations|us-locations|articles)(?:-\d+)?\.xml$/;
+const staleSitemapPattern = /^sitemap-(?:pages|japan-properties|us-properties|japan-locations|us-locations|articles|locations|rentals|properties|static)(?:-\d+)?\.xml$/;
 for (const filename of await readdir(publicDirectory)) {
   if (staleSitemapPattern.test(filename) && !generatedNames.has(filename)) {
     await rm(join(publicDirectory, filename));

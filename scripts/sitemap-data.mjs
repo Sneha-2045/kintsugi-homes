@@ -13,7 +13,7 @@ export async function loadSitemapData() {
   });
 
   try {
-    const [japanModule, usModule, articleModule, regionModule, prefectureModule, bulkModule, moreModule] =
+    const [japanModule, usModule, articleModule, regionModule, prefectureModule, bulkModule, moreModule, rentalModule, statesModule] =
       await Promise.all([
         server.ssrLoadModule("/src/data/properties.ts"),
         server.ssrLoadModule("/src/data/us-listings.ts"),
@@ -22,7 +22,20 @@ export async function loadSitemapData() {
         server.ssrLoadModule("/src/data/prefectures.ts"),
         server.ssrLoadModule("/src/data/bulk-listings.ts"),
         server.ssrLoadModule("/src/data/more-properties.ts"),
+        server.ssrLoadModule("/src/lib/apify-rentals.server.ts"),
+        server.ssrLoadModule("/src/lib/us-states.ts"),
       ]);
+
+    let rentals = [];
+    try {
+      for (let offset = 0; offset < 50_000; offset += 20) {
+        const page = await rentalModule.getApifyRentals(offset);
+        rentals.push(...page.listings);
+        if (!page.hasMore) break;
+      }
+    } catch (error) {
+      console.warn("Could not load the live rental feed for sitemap generation:", error instanceof Error ? error.message : error);
+    }
 
     return {
       japanProperties: japanModule.properties,
@@ -35,6 +48,8 @@ export async function loadSitemapData() {
         ...bulkModule.bulkListings.map((property) => property.id),
         ...moreModule.moreProperties.map((property) => property.id),
       ]),
+      rentals,
+      stateNames: statesModule.stateNames,
     };
   } finally {
     await server.close();
@@ -118,7 +133,27 @@ export function buildSitemapGroups(data) {
     { name: "pages", entries: uniqueEntries([...staticPages, ...categories]) },
     { name: "japan-properties", entries: uniqueEntries(japanProperties) },
     { name: "us-properties", entries: uniqueEntries(usProperties) },
+    {
+      name: "rentals",
+      entries: uniqueEntries(data.rentals.flatMap((rental) => {
+        if (!rental.zpid || !/^[A-Za-z0-9_-]{1,100}$/.test(rental.zpid)) return [];
+        const path = `/rentals/${encodeURIComponent(rental.zpid)}`;
+        return [{ path, lastmod: lastModified(rental) }];
+      })),
+    },
     { name: "japan-locations", entries: uniqueEntries(locations) },
+    {
+      name: "locations",
+      entries: uniqueEntries([...new Map(data.rentals.flatMap((rental) => {
+        const city = String(rental.city ?? "").trim().replace(/\s+/g, " ");
+        const state = String(rental.state ?? "").trim().toUpperCase();
+        const slug = (value) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        if (!city || !/^[A-Z]{2}$/.test(state)) return [];
+        const stateName = data.stateNames[state] ?? state;
+        const path = `/real-estate/${slug(stateName)}/${slug(city)}`;
+        return [[path, { path }]];
+      })).values()]),
+    },
     {
       name: "articles",
       entries: data.articles.length > 0 ? [{ path: "/articles" }] : [],
