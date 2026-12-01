@@ -1,0 +1,1 @@
+function e(e){let t=e===`/`?`/`:`/${e.replace(/^\/+|\/+$/g,``)}`;return new URL(t,`https://rylestate.com`).toString()}function t(t){return{rel:`canonical`,href:e(t)}}export{e as n,t};

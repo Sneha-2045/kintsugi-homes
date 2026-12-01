@@ -57,6 +57,11 @@ const indexXml =
 
 await writeFile(join(publicDirectory, "sitemap.xml"), indexXml, "utf8");
 await writeFile(
+  join(publicDirectory, ".sitemap-manifest.json"),
+  JSON.stringify(groups.flatMap((group) => group.entries.map((entry) => entry.path))),
+  "utf8",
+);
+await writeFile(
   join(publicDirectory, "robots.txt"),
   `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`,
   "utf8",
