@@ -2,7 +2,7 @@ services:
   - type: web
     name: rylestate-web
     runtime: node
-    buildCommand: npm ci && npm run build:node
+    buildCommand: npm ci --no-audit --no-fund && npm run build:node
     startCommand: npm run start:node
     healthCheckPath: /__health
     envVars:

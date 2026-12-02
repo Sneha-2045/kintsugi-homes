@@ -516,6 +516,20 @@ const realEstateAgentSchema = new Schema(
 realEstateAgentSchema.index({ city: 1, state: 1, rating: -1 });
 realEstateAgentSchema.index({ zipCode: 1, rating: -1 });
 realEstateAgentSchema.index({ name: "text", brokerage: "text" });
+realEstateAgentSchema.index(
+  { city: 1, state: 1, rating: -1, reviewCount: -1, salesLast12Months: -1, name: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+realEstateAgentSchema.index(
+  { "locations.city": 1, "locations.state": 1, rating: -1, reviewCount: -1, name: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+realEstateAgentSchema.index(
+  { zipCode: 1, rating: -1, reviewCount: -1, salesLast12Months: -1, name: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+realEstateAgentSchema.index({ rating: -1, reviewCount: -1, salesLast12Months: -1, name: 1 });
+realEstateAgentSchema.index({ salesLast12Months: -1, rating: -1, reviewCount: -1, name: 1 });
 
 const agentSyncLogSchema = new Schema(
   {

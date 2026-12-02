@@ -20,6 +20,7 @@ type DirectoryArgs = {
 };
 type CachedAgentDirectory = { expiresAt: number; agents: Record<string, unknown>[] };
 let cachedAgentDirectory: CachedAgentDirectory | undefined;
+let agentDirectoryLoad: Promise<CachedAgentDirectory> | undefined;
 
 function textValue(value: unknown): string | undefined {
   if (typeof value !== "string" && typeof value !== "number") return undefined;
@@ -268,9 +269,9 @@ export async function searchStoredAgents(args: {
   const zipCode = args.zipCode ?? location?.zipCode;
   if (city || state || zipCode) {
     const locationMatch: Record<string, unknown> = {};
-    if (city) locationMatch["city"] = new RegExp(`^${escapeRegex(city)}$`, "i");
-    if (state) locationMatch["state"] = new RegExp(`^${escapeRegex(state)}$`, "i");
-    if (zipCode) locationMatch["zipCode"] = new RegExp(`^${escapeRegex(zipCode)}(?:-\\d{4})?$`);
+    if (city) locationMatch["city"] = city;
+    if (state) locationMatch["state"] = state;
+    if (zipCode) locationMatch["zipCode"] = { $regex: `^${escapeRegex(zipCode)}(?:-\\d{4})?$` };
     clauses.push({ $or: [{ ...locationMatch }, { locations: { $elemMatch: locationMatch } }] });
   }
   if (args.q?.trim()) {
@@ -278,7 +279,7 @@ export async function searchStoredAgents(args: {
     clauses.push({ $or: [{ name: expression }, { brokerage: expression }] });
   }
   const filter = clauses.length ? { $and: clauses } : {};
-  const direction = args.sortOrder === "asc" ? 1 : -1;
+  const direction: 1 | -1 = args.sortOrder === "asc" ? 1 : -1;
   const sort =
     args.sortBy === "sales"
       ? {
@@ -295,8 +296,14 @@ export async function searchStoredAgents(args: {
         };
   const skip = (args.page - 1) * args.limit;
   const [agents, total] = await Promise.all([
-    RealEstateAgent.find(filter).sort(sort).skip(skip).limit(args.limit).lean(),
-    RealEstateAgent.countDocuments(filter),
+    RealEstateAgent.find(filter)
+      .collation({ locale: "en", strength: 2 })
+      .sort(sort)
+      .skip(skip)
+      .limit(args.limit)
+      .maxTimeMS(5000)
+      .lean(),
+    RealEstateAgent.countDocuments(filter).collation({ locale: "en", strength: 2 }).maxTimeMS(5000),
   ]);
   const selectedLocationKey =
     city || state || zipCode
@@ -333,23 +340,28 @@ export async function searchApifyAgentDirectory(args: DirectoryArgs) {
   if (!token) throw new Error("APIFY_TOKEN is not configured on this server.");
 
   if (!cachedAgentDirectory || cachedAgentDirectory.expiresAt <= Date.now()) {
-    const client = new ApifyClient({ token });
-    const run = await client.actor(ACTOR_ID).lastRun({ status: "SUCCEEDED" }).get();
-    if (!run?.defaultDatasetId) throw new Error("No completed Zillow agent dataset is available.");
-    const items: ActorItem[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      const result = await client.dataset(run.defaultDatasetId).listItems({
-        offset,
-        limit: PAGE_SIZE,
+    const request = agentDirectoryLoad ?? (async () => {
+      const client = new ApifyClient({ token, maxRetries: 2, timeoutSecs: 20 });
+      const run = await client.actor(ACTOR_ID).lastRun({ status: "SUCCEEDED" }).get();
+      if (!run?.defaultDatasetId) throw new Error("No completed Zillow agent dataset is available.");
+      const items: ActorItem[] = [];
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const result = await client.dataset(run.defaultDatasetId).listItems({ offset, limit: PAGE_SIZE });
+        items.push(...(result.items as ActorItem[]));
+        if (result.items.length < PAGE_SIZE) break;
+      }
+      const mapped = mergeMappedAgents(items, normalizedLocation("Texas City, TX"));
+      return (cachedAgentDirectory = {
+        expiresAt: Date.now() + 5 * 60 * 1000,
+        agents: mapped.map((agent) => ({ ...agent.data, id: agent.agentKey })),
       });
-      items.push(...(result.items as ActorItem[]));
-      if (result.items.length < PAGE_SIZE) break;
+    })();
+    agentDirectoryLoad = request;
+    try {
+      cachedAgentDirectory = await request;
+    } finally {
+      if (agentDirectoryLoad === request) agentDirectoryLoad = undefined;
     }
-    const mapped = mergeMappedAgents(items, normalizedLocation("Texas City, TX"));
-    cachedAgentDirectory = {
-      expiresAt: Date.now() + 5 * 60 * 1000,
-      agents: mapped.map((agent) => ({ ...agent.data, id: agent.agentKey })),
-    };
   }
 
   const location = args.location ? normalizedLocation(args.location) : undefined;

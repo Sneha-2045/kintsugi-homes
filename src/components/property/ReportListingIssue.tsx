@@ -1,7 +1,7 @@
 import { Flag, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/common/Button";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 
 type IssueType = "price" | "availability" | "details" | "source" | "other";
 
@@ -28,18 +28,14 @@ export function ReportListingIssue({
     setSubmitting(true);
     setError(null);
 
-    const { error: insertError } = await supabase.from("listing_issue_reports").insert({
-      listing_id: listingId,
-      issue_type: issueType,
-      description: description.trim(),
-      contact_email: contactEmail.trim() || null,
-    });
-
-    setSubmitting(false);
-    if (insertError) {
+    try {
+      await api("/api/properties/listing-issues", { method: "POST", body: JSON.stringify({ listingId, issueType, description: description.trim(), contactEmail: contactEmail.trim() || undefined }) });
+    } catch {
+      setSubmitting(false);
       setError("Your report could not be submitted. Please try again later.");
       return;
     }
+    setSubmitting(false);
     setSent(true);
   };
 

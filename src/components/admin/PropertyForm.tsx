@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { ImageUploader, type GalleryImage } from "@/components/admin/ImageUploader";
 import { Button } from "@/components/common/Button";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import type { PropertyWithImages } from "@/lib/property-db";
 
 const inputClass =
@@ -169,7 +169,6 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
     }
     setSaving(true);
     try {
-      const { data: userData } = await supabase.auth.getUser();
       const payload = {
         source_url: form.source_url.trim() || null,
         last_checked_at: form.last_checked_at.trim() || null,
@@ -199,32 +198,9 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
 
       let propertyId = initial?.id ?? null;
 
-      if (propertyId) {
-        const { error } = await supabase.from("properties").update(payload).eq("id", propertyId);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase
-          .from("properties")
-          .insert({ ...payload, created_by: userData.user?.id ?? null })
-          .select("id")
-          .single();
-        if (error) throw error;
-        propertyId = data.id;
-      }
-
-      await supabase.from("property_images").delete().eq("property_id", propertyId);
-      if (images.length > 0) {
-        const { error } = await supabase.from("property_images").insert(
-          images.map((img, i) => ({
-            property_id: propertyId,
-            url: img.url,
-            storage_path: img.storage_path,
-            alt_text: img.alt_text,
-            sort_order: i,
-          })),
-        );
-        if (error) throw error;
-      }
+      const body = JSON.stringify({ ...payload, property_images: images.map((img, i) => ({ url: img.url, storage_path: img.storage_path, alt_text: img.alt_text, sort_order: i })) });
+      if (propertyId) await api(`/api/properties/manage/${encodeURIComponent(propertyId)}`, { method: "PATCH", body });
+      else { const result = await api<{ property: { id: string } }>("/api/properties/manage", { method: "POST", body }); propertyId = result.property.id; }
 
       void navigate({ to: "/admin" });
     } catch (err) {
@@ -247,14 +223,14 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
     if (!initial) return;
     if (!window.confirm("Delete this property and its images? This cannot be undone.")) return;
     setSaving(true);
-    const paths = images.map((i) => i.storage_path).filter((p): p is string => Boolean(p));
-    if (paths.length > 0) await supabase.storage.from("property-images").remove(paths);
-    const { error } = await supabase.from("properties").delete().eq("id", initial.id);
-    setSaving(false);
-    if (error) {
-      setMessage(error.message);
+    try {
+      await api(`/api/properties/manage/${encodeURIComponent(initial.id)}`, { method: "DELETE" });
+    } catch (error) {
+      setSaving(false);
+      setMessage((error as Error).message);
       return;
     }
+    setSaving(false);
     void navigate({ to: "/admin" });
   };
 

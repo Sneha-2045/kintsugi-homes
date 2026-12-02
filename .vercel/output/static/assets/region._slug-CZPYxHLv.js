@@ -1,1 +1,0 @@
-import{t as e}from"./jsx-runtime-CznXPbDH.js";import{t}from"./PageShell-BQOdIq1v.js";var n=e(),r=()=>(0,n.jsx)(t,{title:`This region didn't load`});export{r as errorComponent};

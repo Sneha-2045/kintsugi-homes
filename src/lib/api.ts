@@ -33,7 +33,7 @@ export async function api<T>(path: string, init: RequestInit = {}) {
       ...init,
       credentials: "include",
       headers: {
-        "Content-Type": "application/json",
+        ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(init.headers ?? {}),
       },
@@ -45,6 +45,13 @@ export async function api<T>(path: string, init: RequestInit = {}) {
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok)
     throw new ApiError(response.status, body.error ?? "Something went wrong. Please try again.");
+  return body;
+}
+
+export async function uploadApi<T>(path: string, file: File) {
+  const response = await fetch(`${apiBase}${path}`, { method: "POST", body: file, credentials: "include", headers: { "Content-Type": file.type, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) } });
+  const body = await response.json().catch(() => ({})) as T & { error?: string };
+  if (!response.ok) throw new ApiError(response.status, body.error ?? "Upload failed.");
   return body;
 }
 

@@ -1,44 +1,34 @@
 # Rylestate
 
-Rylestate is a React + TypeScript website built with Vite and TanStack Start. It currently includes Japan listing fixtures, 74 checked-in US auction listings, 8 automation listings, RentCast Property Intelligence, and Repliers MLS search. These local arrays and APIs are not the missing 49,000+ foreclosure export.
+Rylestate is a React + TypeScript website built with Vite and TanStack Start. It includes Japan listing fixtures, checked-in US listings, RentCast Property Intelligence, Repliers MLS search, MongoDB-backed authentication and administration, booking/payment APIs, rental search, and the site-wide property assistant.
 
-## Rylestate AI assistant
+## Runtime architecture
 
-The site-wide chat assistant is implemented in `src/components/ai/AIAssistant.tsx`. Its Express endpoints are mounted in `scripts/express-server.mjs`; MongoDB queries, Gemini function calling, investment calculations, validated property tools, guest sessions, saved properties, knowledge retrieval, rate limiting, and the separate `chat_sessions` / `chat_messages` collections are in `src/server/`.
+- The Vercel build uses Nitro's Vercel preset (`npm run build`). Sitemap generation and validation are manual jobs (`npm run generate-sitemaps`, `npm run validate-sitemaps`) so production builds do not call MongoDB or Apify for sitemap data.
+- `render.yaml` runs the TanStack SSR application through an Express Node host. It connects to MongoDB Atlas and serves the API routes. The current Render service is not an API-only backend.
+- `src/server/mongo-connection.ts` owns the shared Mongoose connection promise and bounded pool configuration used by the root and standalone backend entry points.
+- Authentication and user-owned features use the existing Express/MongoDB APIs. Admin routes validate MongoDB JWT sessions and roles on the server.
 
-All assistant property queries read from the existing `properties` collection in the `rylestate` MongoDB database. The assistant does not call an unverified foreclosure API or treat the checked-in fixtures as the full inventory. A listing page passes its ID to chat; the backend resolves that ID against MongoDB before providing property facts. The existing site login and admin property operations still use Supabase pending a verified export/import and deliberate auth/storage cutover; the Mongo JWT routes are not yet the live site login.
+## Deployment configuration
 
-### Runtime configuration
+Configure production secrets in Vercel and Render service settings. Do not commit secrets or expose API keys through `VITE_*` variables.
 
-Set these as secure Render environment variables. Never add secrets to `.env`, `VITE_*`, or Git:
+Render requires `MONGODB_URI`, `JWT_ACCESS_SECRET`, `CLIENT_URL`, and `APIFY_TOKEN`, along with any integrations used by the enabled features (`RENTCAST_API_KEY`, `REPLIERS_API_KEY`, Stripe and Resend values). `JWT_ACCESS_SECRET` must contain at least 32 random bytes. Set `API_PUBLIC_URL` to the public Render API origin when uploaded images need absolute URLs. The frontend uses `VITE_API_BASE_URL` to reach that API.
 
-- `MONGODB_URI` — Atlas connection URI; `src/server/mongo.ts` selects the `rylestate` database.
-- `GEMINI_API_KEY` — Google AI Studio / Gemini API key, used only on the server.
-- `JWT_ACCESS_SECRET` — at least 32 random bytes for the existing Mongo-backed auth implementation.
-- `CLIENT_URL=https://rylestate.com` — canonical browser origin; the API also accepts its `www` variant. Set `CLIENT_ORIGINS` to an explicit comma-separated list when additional exact origins (such as a local development URL) need access.
-- `APP_BASE_URL=https://rylestate.com` — site origin for authentication links and CSRF origin checks.
-- `GEMINI_MODEL` — optional; defaults to `gemini-2.5-flash`.
-- `RENTCAST_API_KEY` and `REPLIERS_API_KEY` — retain these if the deployed TanStack pages need their existing server APIs.
+Vercel should use the repository's default `npm install` and `npm run build` commands. No `cache-dir` or install override is defined in this repository. If an unsupported cache setting remains in the Vercel project dashboard, remove it there.
 
-If the existing frontend remains on its current host and the Node service is on Render, point the frontend build variable `VITE_API_BASE_URL` to a custom API domain such as `https://api.rylestate.com`. Set `CLIENT_URL` and `APP_BASE_URL` to the exact production website origin. Configure the API domain in Render and DNS before enabling cross-origin requests. A custom domain under `rylestate.com` keeps the API and site on the same site for secure cookies.
+## Inventory and migration notes
 
-### Render Node service
+The repository does not contain the complete foreclosure inventory or historical account, role, saved-search, reward, or storage-object exports from the former data service. The public inventory remains driven by existing APIs and checked-in datasets. Do not treat fixture counts as the full US listing inventory.
 
-`render.yaml` describes a Render Node web service. It builds the existing TanStack SSR output with the Node middleware preset, boots Express, initializes MongoDB indexes and seeds the general foreclosure education documents idempotently. Add the secret values in Render’s dashboard after creating the service. The service binds Render’s `PORT` on `0.0.0.0` and exposes `/__health`.
-
-Deploy from the repository root with the Blueprint, then set `VITE_API_BASE_URL` in the existing frontend host and rebuild that frontend. Do not remove or replace the current frontend deployment until the Node deployment, API origin, authentication cookies, and existing listing routes have been verified.
-
-## Inventory and migration status
-
-The MongoDB migration is still in progress. See [MONGODB_MIGRATION_AUDIT.md](./MONGODB_MIGRATION_AUDIT.md) and [SUPABASE_EXPORT_GUIDE.md](./SUPABASE_EXPORT_GUIDE.md). This checkout does not contain the 49,000-record source, Supabase export, Storage image bytes, or Atlas connection. Do not claim the assistant can search all 49,000 listings until import counts and relationships are verified in Atlas.
-
-The checked-in integrations show RentCast for location-specific property intelligence and Repliers for MLS search. Neither has been verified here as a bulk 49,000-foreclosure inventory API. No new endpoint has been invented for synchronization. Incremental sync and expired-listing detection must be connected only after the actual source API contract, authentication, pagination, and rate limits are available.
+MongoDB can accept new admin-uploaded images. Existing image objects are not present in this checkout for migration. Historical account credentials and feature records also need an authorized source export before their records can be reconciled with MongoDB.
 
 ## Checks
 
 - `npm run test:mongo-models`
 - `npm run test:ai-services`
 - `npm run test:comparison`
+- `npm run build`
 - `npm run build:node`
 
-A build and unit tests do not validate a live Atlas connection, Gemini credentials, Render CORS/cookie settings, or inventory completeness. Test those after configuring secure runtime secrets and importing the real data.
+These checks do not establish that Vercel or Render production deployments are ready. Verify Atlas access, CORS, deployed environment variables, critical APIs, and service readiness after deploying with the project credentials.

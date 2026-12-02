@@ -1,1 +1,0 @@
-import{t as e}from"./link-D5GNThkn.js";import{t}from"./jsx-runtime-CznXPbDH.js";import{t as n}from"./PageShell-BQOdIq1v.js";import{N as r}from"./index-BWPsXJms.js";var i=t(),a=()=>(0,i.jsx)(n,{title:`Region not found`,children:(0,i.jsx)(r,{asChild:!0,children:(0,i.jsx)(e,{to:`/`,children:`Go home`})})});export{a as notFoundComponent};

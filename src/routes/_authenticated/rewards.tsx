@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Gift, Sparkles, ArrowDownLeft, ArrowUpRight, Clock3 } from "lucide-react";
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/common/Button";
 
@@ -22,18 +22,15 @@ function RewardsPage() {
   const { data: transactions = [], isPending, error } = useQuery({
     queryKey: ["rent-reward-transactions"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).from("rent_reward_transactions")
-        .select("id,kind,points,description,created_at").order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as RewardTransaction[];
+      return (await api<{ transactions: RewardTransaction[] }>("/api/rewards")).transactions;
     },
   });
   const balance = transactions.reduce((total, row) => total + (row.kind === "earned" ? row.points : -row.points), 0);
 
   async function redeem(name: string, points: number) {
     setMessage("");
-    const { error } = await (supabase as any).rpc("redeem_rent_reward", { p_reward: name, p_points: points });
-    if (error) { setMessage(error.message.includes("Not enough") ? "You need more points for this reward." : "We couldn’t redeem this reward. Please try again."); return; }
+    try { await api("/api/rewards/redeem", { method: "POST", body: JSON.stringify({ name, points }) }); }
+    catch (error) { setMessage((error as Error).message.includes("Not enough") ? "You need more points for this reward." : "We couldn’t redeem this reward. Please try again."); return; }
     setMessage(`${name} redeemed. Your reward is on its way!`);
     await queryClient.invalidateQueries({ queryKey: ["rent-reward-transactions"] });
   }

@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { withCoordinates } from "@/lib/property-coords";
 import type { Property } from "@/types/property";
 
@@ -104,48 +104,26 @@ export function toProperty(row: PropertyWithImages): Property {
 const SELECT = "*, property_images(id,url,storage_path,alt_text,sort_order)";
 
 export async function fetchPublishedProperties(): Promise<Property[]> {
-  const { data, error } = await supabase
-    .from("properties")
-    .select(SELECT)
-    .eq("status", "published")
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return (data as unknown as PropertyWithImages[]).map(toProperty);
+  const { properties } = await api<{ properties: PropertyWithImages[] }>("/api/properties/manage?status=published");
+  return properties.map(toProperty);
 }
 
 export async function fetchPublishedProperty(id: string): Promise<Property | null> {
-  const uuid = /^[0-9a-f-]{36}$/i.test(id);
-  if (!uuid) return null;
-  const { data, error } = await supabase
-    .from("properties")
-    .select(SELECT)
-    .eq("id", id)
-    .eq("status", "published")
-    .maybeSingle();
-  if (error) throw error;
-  return data ? toProperty(data as unknown as PropertyWithImages) : null;
+  const { property } = await api<{ property: PropertyWithImages | null }>(`/api/properties/manage/${encodeURIComponent(id)}?public=true`);
+  return property ? toProperty(property) : null;
 }
 
 export async function fetchAdminProperties(): Promise<PropertyWithImages[]> {
-  const { data, error } = await supabase
-    .from("properties")
-    .select(SELECT)
-    .order("updated_at", { ascending: false });
-  if (error) throw error;
-  return data as unknown as PropertyWithImages[];
+  const { properties } = await api<{ properties: PropertyWithImages[] }>("/api/properties/manage");
+  return properties;
 }
 
 export async function fetchAdminProperty(id: string): Promise<PropertyWithImages | null> {
-  const { data, error } = await supabase.from("properties").select(SELECT).eq("id", id).maybeSingle();
-  if (error) throw error;
-  return (data as unknown as PropertyWithImages) ?? null;
+  const { property } = await api<{ property: PropertyWithImages | null }>(`/api/properties/manage/${encodeURIComponent(id)}`);
+  return property;
 }
 
 export async function isCurrentUserAdmin(): Promise<boolean> {
-  const { data: userData } = await supabase.auth.getUser();
-  const user = userData.user;
-  if (!user) return false;
-  const { data, error } = await supabase.rpc("has_role", { _user_id: user.id, _role: "admin" });
-  if (error) return false;
-  return Boolean(data);
+  try { const { user } = await api<{ user: { roles: string[] } }>("/api/auth/me"); return user.roles.includes("admin"); }
+  catch { return false; }
 }

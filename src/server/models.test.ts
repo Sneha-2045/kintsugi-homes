@@ -19,6 +19,8 @@ import {
   PropertyModel,
   PropertySyncLog,
   RealEstateAgent,
+  RewardAccount,
+  RewardTransaction,
   SavedSearch,
   SavedSearchEvent,
   SavedSearchMatch,
@@ -40,6 +42,8 @@ test("all application collections are registered as Mongoose models", () => {
       "careerApplications",
       "real_estate_agent_sync_logs",
       "real_estate_agents",
+      "rentRewardAccounts",
+      "rentRewardTransactions",
       "chat_sessions",
       "chat_messages",
       "contactInquiries",
@@ -47,12 +51,12 @@ test("all application collections are registered as Mongoose models", () => {
       "favorites",
       "jobLeases",
       "listingIssueReports",
-      "memberships",
       "knowledgeBase",
       "newsletterSubscriptions",
+      "memberships",
       "passwordResetTokens",
-      "properties",
       "payments",
+      "properties",
       "propertyGeocodeCache",
       "propertyComparisons",
       "propertySyncLogs",
@@ -125,6 +129,8 @@ test("saved-search, favorite, report, storage and operational collections declar
     Favorite.schema.indexes().some(([keys, options]) => keys["userId"] === 1 && options.unique),
   );
   assert.equal(ListingIssueReport.schema.path("description").options["maxlength"], 2000);
+  assert.equal(RewardAccount.schema.path("points").options["min"], 0);
+  assert.equal(RewardTransaction.schema.path("paymentReference").options["unique"], true);
   assert.ok(
     StorageObject.schema
       .indexes()

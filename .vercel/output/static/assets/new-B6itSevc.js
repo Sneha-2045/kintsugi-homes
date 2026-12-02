@@ -1,1 +1,0 @@
-import{t as e}from"./jsx-runtime-CznXPbDH.js";import{t}from"./PropertyForm-Cp_pdhp1.js";import{t as n}from"./PageShell-BQOdIq1v.js";import{r}from"./index-BWPsXJms.js";var i=e(),a=()=>(0,i.jsx)(r,{children:(0,i.jsx)(n,{title:`Add property`,description:`Enter listing details manually and upload authorized images.`,children:(0,i.jsx)(t,{})})});export{a as component};

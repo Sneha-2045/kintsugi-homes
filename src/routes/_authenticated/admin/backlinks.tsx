@@ -5,7 +5,6 @@ import { AdminGate } from "./index";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { localApi } from "@/lib/api";
-import { supabase } from "@/integrations/supabase/client";
 
 type Opportunity = {
   id: string; domain: string; domainUrl: string; authorityMetric?: number; category: string;
@@ -27,11 +26,7 @@ const statuses = ["prospect", "drafted", "sent", "responded", "acquired", "decli
 const inputClass = "min-h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground";
 
 async function adminApi<T>(path: string, init: RequestInit = {}) {
-  const { data } = await supabase.auth.getSession();
-  const headers: Record<string, string> = {};
-  new Headers(init.headers).forEach((value, key) => { headers[key] = value; });
-  if (data.session?.access_token) headers["Authorization"] = `Bearer ${data.session.access_token}`;
-  return localApi<T>(path, { ...init, headers });
+  return localApi<T>(path, init);
 }
 
 export const Route = createFileRoute("/_authenticated/admin/backlinks")({

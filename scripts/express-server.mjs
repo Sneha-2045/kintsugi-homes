@@ -7,6 +7,9 @@ import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
 import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
 import { bookingRouter } from "../src/server/booking-router.ts";
 import { userRouter } from "../src/server/user-router.ts";
+import { uploadRouter } from "../src/server/upload-router.ts";
+import { savedSearchRouter } from "../src/server/saved-search-router.ts";
+import { rewardRouter } from "../src/server/reward-router.ts";
 import { initializeMongo, isMongoConnectivityError, safeMongoError } from "../src/server/mongo.ts";
 import { seedKnowledgeBase } from "../src/server/knowledge-base.ts";
 import { configuredAgentLocations, syncAgentsForLocation } from "../src/server/agent-service.ts";
@@ -52,7 +55,7 @@ app.use("/api", (request, response, next) => {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Access-Control-Allow-Credentials", "true");
     response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    response.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
     response.setHeader("Vary", "Origin");
   }
   if (request.method === "OPTIONS") return response.sendStatus(origin && clientOrigins.has(origin) ? 204 : 403);
@@ -68,6 +71,9 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), strip
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
+app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
+app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
+app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);
 app.use("/api/admin/agents", express.json({ limit: "32kb" }), mongoRateLimit, adminAgentRouter);
 app.use("/api/stripe", express.json({ limit: "32kb" }), mongoRateLimit, stripeRouter);

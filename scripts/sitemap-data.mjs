@@ -1,22 +1,7 @@
 import { createServer } from "vite";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 export const SITE_ORIGIN = "https://rylestate.com";
 export const MAX_URLS_PER_SITEMAP = 50_000;
-
-async function readRentalSitemapFallback() {
-  try {
-    const xml = await readFile(join(process.cwd(), "public", "sitemap-rentals.xml"), "utf8");
-    return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].flatMap(([, rawUrl]) => {
-      const url = new URL(rawUrl.replaceAll("&amp;", "&"));
-      const match = url.origin === SITE_ORIGIN ? url.pathname.match(/^\/rentals\/([A-Za-z0-9_-]{1,100})$/) : null;
-      return match ? [{ zpid: decodeURIComponent(match[1]) }] : [];
-    });
-  } catch {
-    return [];
-  }
-}
 
 export async function loadSitemapData() {
   const server = await createServer({
@@ -45,26 +30,26 @@ export async function loadSitemapData() {
         server.ssrLoadModule("/src/server/models.ts"),
       ]);
 
-    const [rentalResult, databaseResult] = await Promise.allSettled([
-      rentalModule.getApifyRentalInventory(),
-      (async () => {
-        await mongoModule.connectMongo();
-        return modelsModule.PropertyModel.find({
-          country: "United States",
-          status: { $in: ["published", "active"] },
-          city: { $type: "string", $ne: "" },
-          state: { $type: "string", $ne: "" },
-        }).select("city state listingType foreclosureStatus sourceListingId updatedAt").limit(50_000).lean();
-      })(),
-    ]);
-    const rentals = rentalResult.status === "fulfilled" ? rentalResult.value : [];
-    const databaseProperties = databaseResult.status === "fulfilled" ? databaseResult.value : [];
-    if (rentalResult.status === "rejected")
-      console.warn("Could not load the live rental feed for sitemap generation:", rentalResult.reason instanceof Error ? rentalResult.reason.message : rentalResult.reason);
-    if (databaseResult.status === "rejected")
-      console.warn("Could not load active MongoDB listings for sitemap generation; continuing with feed data.");
+    let rentals = [];
+    try {
+      rentals = await rentalModule.getApifyRentalInventory();
+    } catch (error) {
+      console.warn("Could not load the live rental feed for sitemap generation:", error instanceof Error ? error.message : error);
+    }
 
-    const rentalSitemapFallback = await readRentalSitemapFallback();
+    let databaseProperties = [];
+    try {
+      await mongoModule.connectMongo();
+      databaseProperties = await modelsModule.PropertyModel.find({
+        country: "United States",
+        status: { $in: ["published", "active"] },
+        city: { $type: "string", $ne: "" },
+        state: { $type: "string", $ne: "" },
+      }).select("city state listingType foreclosureStatus sourceListingId updatedAt").limit(50_000).lean();
+    } catch {
+      console.warn("Could not load active MongoDB listings for sitemap generation; continuing with feed data.");
+    }
+
     return {
       japanProperties: japanModule.properties,
       usProperties: usModule.usListings,
@@ -80,7 +65,6 @@ export async function loadSitemapData() {
         ...moreModule.moreProperties.map((property) => property.id),
       ]),
       rentals,
-      rentalSitemapFallback,
       stateNames: statesModule.stateNames,
     };
   } finally {
@@ -182,7 +166,7 @@ export function buildSitemapGroups(data) {
     { name: "us-properties", entries: uniqueEntries([...usProperties, ...databasePropertyEntries]) },
     {
       name: "rentals",
-      entries: uniqueEntries([...data.rentals, ...(data.rentalSitemapFallback ?? [])].flatMap((rental) => {
+      entries: uniqueEntries(data.rentals.flatMap((rental) => {
         if (!rental.zpid || !/^[A-Za-z0-9_-]{1,100}$/.test(rental.zpid)) return [];
         const path = `/rentals/${encodeURIComponent(rental.zpid)}`;
         return [{ path, lastmod: lastModified(rental) }];

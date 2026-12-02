@@ -18,6 +18,6 @@ The server requests active public listings and suppresses listings whose permiss
 
 ## Current scope
 
-`/properties` and `/properties/:id` read current listing data from Repliers through same-origin server endpoints. The search starts across all active datasets available to the key. City and type filters are optional; omitting them allows Repliers to return the account-wide active feed. Listing records are not saved in any database. The short-lived HTTP cache is limited to seconds. This integration does not add database tables, use Supabase, or save lead submissions. The existing repository itself currently contains Supabase-backed property, authentication, and storage code; that existing setup is left unchanged.
+`/properties` and `/properties/:id` read current listing data from Repliers through server endpoints. The search starts across all active datasets available to the key. City and type filters are optional; omitting them allows Repliers to return the account-wide active feed. Listing records are not saved in MongoDB. The short-lived HTTP cache is limited to seconds. This integration does not save lead submissions.
 
 The API key has not been verified against the subscription from this workspace. Texas City coverage, API authentication, actual response field coverage, and board-specific display conditions need a live request before the page can be considered production-ready. The current UI starts with Texas City and allows city searches; configure actual supported markets based on the subscription.

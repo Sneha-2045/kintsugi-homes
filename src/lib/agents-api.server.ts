@@ -36,7 +36,7 @@ function searchArgs(url: URL, forceQuery?: string) {
 }
 
 let mongoDirectoryUnavailableUntil = 0;
-const MONGO_DIRECTORY_TIMEOUT_MS = 1500;
+const MONGO_DIRECTORY_TIMEOUT_MS = 8000;
 
 export async function listAgents(request: Request, forceQuery?: string) {
   try {

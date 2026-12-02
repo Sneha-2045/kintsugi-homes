@@ -50,16 +50,7 @@ async function requireAdmin(request: Request) {
     user = await resolveAuthUser(request);
   } catch { user = undefined; }
   if (user?.roles.includes("admin")) return user;
-  const authorization = request.headers.get("authorization") ?? "";
-  const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
-  if (!token) return undefined;
-  try {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await supabaseAdmin.auth.getUser(token);
-    if (error || !data.user) return undefined;
-    const role = await supabaseAdmin.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
-    return !role.error && role.data ? { id: data.user.id } : undefined;
-  } catch { return undefined; }
+  return undefined;
 }
 
 function unauthorized() {

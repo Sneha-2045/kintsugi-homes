@@ -1,7 +1,7 @@
 import { GripVertical, ImagePlus, Loader2, Star, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/common/Button";
-import { supabase } from "@/integrations/supabase/client";
+import { api, uploadApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export interface GalleryImage {
@@ -11,7 +11,6 @@ export interface GalleryImage {
   alt_text: string | null;
 }
 
-const TEN_YEARS = 60 * 60 * 24 * 365 * 10;
 
 export function ImageUploader({
   images,
@@ -39,17 +38,8 @@ export function ImageUploader({
     const added: GalleryImage[] = [];
     try {
       for (const file of list) {
-        const ext = file.name.split(".").pop() ?? "jpg";
-        const path = `${crypto.randomUUID()}.${ext}`;
-        const { error: upErr } = await supabase.storage
-          .from("property-images")
-          .upload(path, file, { contentType: file.type, upsert: false });
-        if (upErr) throw upErr;
-        const { data, error: signErr } = await supabase.storage
-          .from("property-images")
-          .createSignedUrl(path, TEN_YEARS);
-        if (signErr || !data) throw signErr ?? new Error("Could not create image URL");
-        added.push({ url: data.signedUrl, storage_path: path, alt_text: file.name });
+        const result = await uploadApi<{ objectKey: string; url: string }>("/api/uploads", file);
+        added.push({ url: result.url, storage_path: result.objectKey, alt_text: file.name });
       }
       const next = [...images, ...added];
       onChange(next);
@@ -64,9 +54,7 @@ export function ImageUploader({
   const remove = async (index: number) => {
     const img = images[index];
     if (!img) return;
-    if (img.storage_path) {
-      await supabase.storage.from("property-images").remove([img.storage_path]);
-    }
+    if (img.storage_path) await api(`/api/uploads/${encodeURIComponent(img.storage_path)}`, { method: "DELETE" });
     const next = images.filter((_, i) => i !== index);
     onChange(next);
     if (coverUrl === img.url) onCoverChange(next[0]?.url ?? null);

@@ -1,6 +1,6 @@
-import { readFile, readdir, unlink } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { SITE_ORIGIN } from "./sitemap-data.mjs";
+import { buildSitemapGroups, loadSitemapData, SITE_ORIGIN } from "./sitemap-data.mjs";
 
 const publicDirectory = join(process.cwd(), "public");
 const sitemapNamespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
@@ -121,13 +121,8 @@ for (const reference of referencedSitemaps) {
 
 if (new Set(referencedFiles).size !== referencedFiles.length) fail("sitemap index has duplicate references");
 
-const manifestPath = join(publicDirectory, ".sitemap-manifest.json");
-let expectedPaths;
-try {
-  expectedPaths = new Set(JSON.parse(await readFile(manifestPath, "utf8")));
-} catch {
-  fail("the generated sitemap manifest is missing or invalid");
-}
+const data = await loadSitemapData();
+const expectedPaths = new Set(buildSitemapGroups(data).flatMap((group) => group.entries.map((entry) => entry.path)));
 const actualPaths = new Set([...allPropertyPageUrls].map((value) => new URL(value).pathname));
 for (const path of expectedPaths) {
   if (!actualPaths.has(path)) fail(`expected route from current application data is missing: ${path}`);
@@ -141,4 +136,3 @@ if (!/^User-agent: \*\nAllow: \/\n/m.test(robots)) fail("robots.txt must allow c
 if (!robots.includes(`Sitemap: ${SITE_ORIGIN}/sitemap.xml`)) fail("robots.txt is missing the production sitemap URL");
 
 console.log(`Validated ${allPropertyPageUrls.size} unique URLs across ${referencedFiles.length} sitemap files.`);
-await unlink(manifestPath);

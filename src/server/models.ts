@@ -236,6 +236,10 @@ const issueReportSchema = new Schema(
 );
 issueReportSchema.index({ createdAt: -1 });
 
+const rewardAccountSchema = new Schema({ userId: { type: ObjectId, ref: "User", required: true, unique: true }, points: { type: Number, min: 0, default: 0, required: true } }, { timestamps: true, collection: "rentRewardAccounts" });
+const rewardTransactionSchema = new Schema({ userId: { type: ObjectId, ref: "User", required: true, index: true }, kind: { type: String, enum: ["earned", "redeemed"], required: true }, points: { type: Number, min: 1, required: true }, description: { type: String, required: true, maxlength: 300 }, paymentReference: { type: String, sparse: true, unique: true }, rewardName: { type: String, maxlength: 100 } }, { timestamps: true, collection: "rentRewardTransactions" });
+rewardTransactionSchema.index({ userId: 1, createdAt: -1 });
+
 const careerApplicationSchema = new Schema(
   {
     fullName: { type: String, required: true, trim: true, minlength: 2, maxlength: 120 },
@@ -466,6 +470,7 @@ const storageObjectSchema = new Schema(
     etag: { type: String },
     url: { type: String },
     metadata: { type: Mixed },
+    data: { type: Schema.Types.Buffer, select: false },
   },
   { timestamps: true, collection: "storageObjects" },
 );
@@ -516,6 +521,20 @@ const realEstateAgentSchema = new Schema(
 realEstateAgentSchema.index({ city: 1, state: 1, rating: -1 });
 realEstateAgentSchema.index({ zipCode: 1, rating: -1 });
 realEstateAgentSchema.index({ name: "text", brokerage: "text" });
+realEstateAgentSchema.index(
+  { city: 1, state: 1, rating: -1, reviewCount: -1, salesLast12Months: -1, name: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+realEstateAgentSchema.index(
+  { "locations.city": 1, "locations.state": 1, rating: -1, reviewCount: -1, name: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+realEstateAgentSchema.index(
+  { zipCode: 1, rating: -1, reviewCount: -1, salesLast12Months: -1, name: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+realEstateAgentSchema.index({ rating: -1, reviewCount: -1, salesLast12Months: -1, name: 1 });
+realEstateAgentSchema.index({ salesLast12Months: -1, rating: -1, reviewCount: -1, name: 1 });
 
 const agentSyncLogSchema = new Schema(
   {
@@ -593,6 +612,8 @@ export const SavedSearch = model("SavedSearch", savedSearchSchema);
 export const SavedSearchMatch = model("SavedSearchMatch", savedSearchMatchSchema);
 export const SavedSearchEvent = model("SavedSearchEvent", savedSearchEventSchema);
 export const ListingIssueReport = model("ListingIssueReport", issueReportSchema);
+export const RewardAccount = model("RewardAccount", rewardAccountSchema);
+export const RewardTransaction = model("RewardTransaction", rewardTransactionSchema);
 export const CareerApplication = model("CareerApplication", careerApplicationSchema);
 export const Favorite = model("Favorite", favoriteSchema);
 export const UserPreference = model("UserPreference", preferenceSchema);
@@ -626,6 +647,8 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   SavedSearchMatch,
   SavedSearchEvent,
   ListingIssueReport,
+  RewardAccount,
+  RewardTransaction,
   CareerApplication,
   Favorite,
   UserPreference,

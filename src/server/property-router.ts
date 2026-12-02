@@ -1,8 +1,8 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { authenticate, type AuthenticatedRequest } from "./auth-router.ts";
+import { authenticate, requireRole, type AuthenticatedRequest } from "./auth-router.ts";
 import { connectMongo } from "./mongo.ts";
-import { Favorite, PropertyModel } from "./models.ts";
+import { Favorite, ListingIssueReport, PropertyModel } from "./models.ts";
 import {
   calculatePricePerSqft,
   calculateTargetOffer,
@@ -17,6 +17,75 @@ import {
 import { estimateInvestmentReturn } from "./property-service.ts";
 
 const router = Router();
+
+const propertyInput = z.object({
+  source_url: z.string().max(2048).nullable().optional(), last_checked_at: z.coerce.date().nullable().optional(),
+  source_listing_id: z.string().trim().min(1).max(180), title: z.string().trim().min(1).max(500),
+  price: z.number().min(0).nullable().optional(), currency: z.string().length(3).default("USD"),
+  country: z.string().min(1).max(120).default("United States"), prefecture: z.string().nullable().optional(),
+  city: z.string().nullable().optional(), address: z.string().nullable().optional(), latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(), property_type: z.string().nullable().optional(),
+  listing_type: z.enum(["sale", "rent", "auction", "unknown"]).default("unknown"), bedrooms: z.number().min(0).nullable().optional(),
+  bathrooms: z.number().min(0).nullable().optional(), land_area: z.number().min(0).nullable().optional(), building_area: z.number().min(0).nullable().optional(),
+  year_built: z.number().min(0).nullable().optional(), description: z.string().max(30000).nullable().optional(),
+  features: z.array(z.string().max(300)).default([]), nearby_places: z.array(z.string().max(300)).default([]),
+  cover_image_url: z.string().max(2048).nullable().optional(), status: z.enum(["draft", "published"]).default("draft"),
+  property_images: z.array(z.object({ url: z.string().url().max(2048), storage_path: z.string().nullable().optional(), alt_text: z.string().max(500).nullable().optional(), sort_order: z.number().min(0).optional() })).max(40).default([]),
+});
+function propertyRow(doc: any) {
+  const images = (doc.images ?? []).map((img: any, i: number) => ({ id: String(img._id ?? i), url: img.url, storage_path: img.storageKey ?? null, alt_text: img.altText ?? null, sort_order: img.sortOrder ?? i }));
+  return { id: String(doc._id), source_url: doc.sourceUrl ?? null, last_checked_at: doc.lastCheckedAt ?? null, source_listing_id: doc.sourceListingId, title: doc.title, price: doc.price ?? null, currency: doc.currency ?? "USD", country: doc.country ?? "United States", prefecture: doc.prefecture ?? null, city: doc.city ?? null, address: doc.address ?? null, latitude: doc.latitude ?? null, longitude: doc.longitude ?? null, property_type: doc.propertyType ?? null, listing_type: doc.listingType ?? "unknown", bedrooms: doc.bedrooms ?? null, bathrooms: doc.bathrooms ?? null, land_area: doc.landArea ?? null, building_area: doc.buildingArea ?? null, year_built: doc.yearBuilt ?? null, description: doc.description ?? null, features: doc.features ?? [], nearby_places: doc.nearbyPlaces ?? [], cover_image_url: doc.metadata?.coverImageUrl ?? images[0]?.url ?? null, status: doc.status, created_at: doc.createdAt, updated_at: doc.updatedAt, property_images: images };
+}
+function propertyDocument(input: z.infer<typeof propertyInput>, createdBy?: string) {
+  return { source: "admin", sourceListingId: input.source_listing_id, sourceUrl: input.source_url ?? undefined, lastCheckedAt: input.last_checked_at ?? undefined, title: input.title, price: input.price ?? undefined, currency: input.currency, country: input.country, prefecture: input.prefecture ?? undefined, state: input.prefecture ?? undefined, city: input.city ?? undefined, address: input.address ?? undefined, latitude: input.latitude ?? undefined, longitude: input.longitude ?? undefined, propertyType: input.property_type ?? undefined, listingType: input.listing_type, bedrooms: input.bedrooms ?? undefined, bathrooms: input.bathrooms ?? undefined, landArea: input.land_area ?? undefined, buildingArea: input.building_area ?? undefined, yearBuilt: input.year_built ?? undefined, description: input.description ?? undefined, features: input.features, nearbyPlaces: input.nearby_places, images: input.property_images.map((img, i) => ({ url: img.url, storageKey: img.storage_path ?? undefined, altText: img.alt_text ?? undefined, sortOrder: img.sort_order ?? i })), status: input.status, createdBy, metadata: { coverImageUrl: input.cover_image_url ?? undefined } };
+}
+
+router.get("/manage", authenticate, requireRole("admin"), route(async (request, response) => {
+  await connectMongo();
+  const status = typeof request.query["status"] === "string" ? request.query["status"] : undefined;
+  const filter = status ? { status } : {};
+  const rows = await PropertyModel.find(filter).sort({ updatedAt: -1 }).limit(500).lean();
+  return response.json({ properties: rows.map(propertyRow) });
+}));
+router.get("/manage/:id", authenticate, requireRole("admin"), route(async (request, response) => {
+  await connectMongo();
+  const publicOnly = request.query["public"] === "true";
+  const id = pathParam(request, "id");
+  const clauses: Record<string, unknown>[] = [{ legacyId: id }, { sourceListingId: id }];
+  if (/^[a-f\d]{24}$/i.test(id)) clauses.push({ _id: id });
+  const doc = await PropertyModel.findOne({ $or: clauses, ...(publicOnly ? { status: { $in: ["published", "active"] } } : {}) }).lean();
+  return response.json({ property: doc ? propertyRow(doc) : null });
+}));
+router.post("/manage", authenticate, requireRole("admin"), route(async (request, response) => {
+  await connectMongo();
+  const input = propertyInput.parse(request.body);
+  const user = (request as AuthenticatedRequest).authUser!;
+  const doc = await PropertyModel.create(propertyDocument(input, user.id));
+  return response.status(201).json({ property: propertyRow(doc.toObject()) });
+}));
+router.patch("/manage/:id", authenticate, requireRole("admin"), route(async (request, response) => {
+  await connectMongo();
+  const input = propertyInput.parse(request.body);
+  const id = pathParam(request, "id");
+  const clauses: Record<string, unknown>[] = [{ legacyId: id }, { sourceListingId: id }];
+  if (/^[a-f\d]{24}$/i.test(id)) clauses.push({ _id: id });
+  const doc = await PropertyModel.findOneAndUpdate({ $or: clauses }, { $set: propertyDocument(input) }, { new: true, runValidators: true }).lean();
+  return doc ? response.json({ property: propertyRow(doc) }) : response.status(404).json({ error: "Property not found." });
+}));
+router.delete("/manage/:id", authenticate, requireRole("admin"), route(async (request, response) => {
+  await connectMongo();
+  const id = pathParam(request, "id");
+  const clauses: Record<string, unknown>[] = [{ legacyId: id }, { sourceListingId: id }];
+  if (/^[a-f\d]{24}$/i.test(id)) clauses.push({ _id: id });
+  const result = await PropertyModel.deleteOne({ $or: clauses });
+  return result.deletedCount ? response.status(204).end() : response.status(404).json({ error: "Property not found." });
+}));
+router.post("/listing-issues", route(async (request, response) => {
+  await connectMongo();
+  const body = z.object({ listingId: z.string().trim().min(1).max(100), issueType: z.enum(["price", "availability", "details", "source", "other"]), description: z.string().trim().min(10).max(2000), contactEmail: z.string().email().max(254).optional() }).strict().parse(request.body);
+  await ListingIssueReport.create(body);
+  return response.status(201).json({ submitted: true });
+}));
 
 function parsedQuery(request: Request) {
   const p = request.query;
