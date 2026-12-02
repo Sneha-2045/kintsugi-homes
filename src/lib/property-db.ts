@@ -38,6 +38,8 @@ export interface PropertyRow {
   nearby_places: string[];
   cover_image_url: string | null;
   status: string;
+  owner_id?: string | null;
+  agent_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -104,12 +106,16 @@ export function toProperty(row: PropertyWithImages): Property {
 const SELECT = "*, property_images(id,url,storage_path,alt_text,sort_order)";
 
 export async function fetchPublishedProperties(): Promise<Property[]> {
-  const { properties } = await api<{ properties: PropertyWithImages[] }>("/api/properties/manage?status=published");
+  const { properties } = await api<{ properties: PropertyWithImages[] }>(
+    "/api/properties/manage?status=published",
+  );
   return properties.map(toProperty);
 }
 
 export async function fetchPublishedProperty(id: string): Promise<Property | null> {
-  const { property } = await api<{ property: PropertyWithImages | null }>(`/api/properties/manage/${encodeURIComponent(id)}?public=true`);
+  const { property } = await api<{ property: PropertyWithImages | null }>(
+    `/api/properties/manage/${encodeURIComponent(id)}?public=true`,
+  );
   return property ? toProperty(property) : null;
 }
 
@@ -119,11 +125,17 @@ export async function fetchAdminProperties(): Promise<PropertyWithImages[]> {
 }
 
 export async function fetchAdminProperty(id: string): Promise<PropertyWithImages | null> {
-  const { property } = await api<{ property: PropertyWithImages | null }>(`/api/properties/manage/${encodeURIComponent(id)}`);
+  const { property } = await api<{ property: PropertyWithImages | null }>(
+    `/api/properties/manage/${encodeURIComponent(id)}`,
+  );
   return property;
 }
 
 export async function isCurrentUserAdmin(): Promise<boolean> {
-  try { const { user } = await api<{ user: { roles: string[] } }>("/api/auth/me"); return user.roles.includes("admin"); }
-  catch { return false; }
+  try {
+    const { user } = await api<{ user: { roles: string[] } }>("/api/auth/me");
+    return user.roles.includes("admin");
+  } catch {
+    return false;
+  }
 }

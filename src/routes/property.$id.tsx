@@ -12,6 +12,7 @@ import { apifyForeclosures } from "@/data/apify-foreclosures";
 import { tranchiProperties } from "@/data/tranchi-properties";
 import { canonicalLink, canonicalUrl } from "@/lib/seo";
 import { getMongoPropertyForPage } from "@/lib/mongo-property.functions";
+import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
 
 export const Route = createFileRoute("/property/$id")({
   loader: async ({ params }) => {
@@ -418,6 +419,27 @@ function PropertyDetails() {
               <Button asChild variant="outline" className="mt-3 w-full">
                 <Link to="/saved">Save this property</Link>
               </Button>
+            ) : null}
+            {!new Set([
+              "hokkaido",
+              "tohoku",
+              "kanto",
+              "chubu",
+              "hokuriku",
+              "koshinetsu",
+              "tokai",
+              "kansai",
+              "chugoku",
+              "shikoku",
+              "kyushu",
+              "okinawa",
+            ]).has(property.regionSlug) ? (
+              <NegotiationButton
+                propertyId={property.id}
+                title={property.title || property.location}
+                listingPrice={property.priceUsd > 0 ? property.priceUsd : null}
+                type="sale"
+              />
             ) : null}
           </aside>
         </div>

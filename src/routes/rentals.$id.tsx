@@ -4,6 +4,7 @@ import { Bath, BedDouble, MapPin, Square } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { getRentalDetailForPage } from "@/lib/rental-seo.functions";
 import { canonicalLink } from "@/lib/seo";
+import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
 
 type RentalDetail = {
   id?: string;
@@ -51,11 +52,18 @@ export const Route = createFileRoute("/rentals/$id")({
     } satisfies RentalDetail;
   },
   head: ({ loaderData }) => {
-    const title = loaderData ? `${loaderData.title} | Rylestate Rentals` : "Rental property | Rylestate";
+    const title = loaderData
+      ? `${loaderData.title} | Rylestate Rentals`
+      : "Rental property | Rylestate";
     return {
       meta: [
         { title },
-        { name: "description", content: loaderData ? `View photos, rent, and home details for ${[loaderData.address, loaderData.city, loaderData.state].filter(Boolean).join(", ")}.` : "View this rental property's current details on Rylestate." },
+        {
+          name: "description",
+          content: loaderData
+            ? `View photos, rent, and home details for ${[loaderData.address, loaderData.city, loaderData.state].filter(Boolean).join(", ")}.`
+            : "View this rental property's current details on Rylestate.",
+        },
         { property: "og:title", content: title },
       ],
       links: loaderData ? [canonicalLink(`/rentals/${encodeURIComponent(loaderData.id)}`)] : [],
@@ -159,6 +167,12 @@ function RentalDetailPage() {
                 <MapPin className="mt-1 h-5 w-5 shrink-0 text-primary-light" />
                 {address || "Address unavailable"}
               </h1>
+              <NegotiationButton
+                propertyId={listing.id || id}
+                title={title}
+                listingPrice={listing.price}
+                type="rent"
+              />
               <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
                 {fields.map(({ label, value, Icon }) => (
                   <div key={String(label)} className="rounded-lg bg-elevated p-3">

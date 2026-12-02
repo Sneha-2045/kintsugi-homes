@@ -13,6 +13,8 @@ import {
   ListingIssueReport,
   KnowledgeBase,
   NewsletterSubscription,
+  Negotiation,
+  Notification,
   PasswordResetToken,
   PropertyComparison,
   PropertyGeocodeCache,
@@ -54,6 +56,8 @@ test("all application collections are registered as Mongoose models", () => {
       "knowledgeBase",
       "newsletterSubscriptions",
       "memberships",
+      "negotiations",
+      "notifications",
       "passwordResetTokens",
       "payments",
       "properties",
@@ -89,7 +93,11 @@ test("properties have unique source IDs, searchable text and bounded coordinates
   assert.ok(PropertyModel.schema.path("foreclosureStatus"));
   assert.ok(PropertyModel.schema.indexes().some(([keys]) => keys["geoPoint"] === "2dsphere"));
   assert.ok(PropertyModel.schema.path("geocoding"));
-  assert.ok(PropertyGeocodeCache.schema.indexes().some(([keys, options]) => keys["addressKey"] === 1 && options.unique));
+  assert.ok(
+    PropertyGeocodeCache.schema
+      .indexes()
+      .some(([keys, options]) => keys["addressKey"] === 1 && options.unique),
+  );
 });
 
 test("user identity, roles, hashed sessions and reset tokens have uniqueness and expiry indexes", () => {
@@ -160,4 +168,17 @@ test("real estate agents are stored separately with a unique deduplication key",
   );
   assert.ok(RealEstateAgent.schema.path("locations"));
   assert.ok(RealEstateAgent.schema.path("zillowProfileUrl"));
+});
+
+test("negotiations retain offer history, status and a unique active pair key", () => {
+  assert.equal(Negotiation.schema.path("tenantId").isRequired, true);
+  assert.equal(Negotiation.schema.path("currentOffer").isRequired, true);
+  assert.ok(Negotiation.schema.path("offerHistory"));
+  assert.ok(
+    Negotiation.schema
+      .indexes()
+      .some(([keys, options]) => keys["activePairKey"] === 1 && options.unique === true),
+  );
+  assert.equal(Notification.schema.path("userId").isRequired, true);
+  assert.ok(Notification.schema.path("readAt"));
 });

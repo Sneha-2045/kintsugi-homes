@@ -58,6 +58,8 @@ interface FormState {
   description: string;
   features: string;
   nearby_places: string;
+  owner_id: string;
+  agent_id: string;
 }
 
 const emptyState: FormState = {
@@ -83,6 +85,8 @@ const emptyState: FormState = {
   description: "",
   features: "",
   nearby_places: "",
+  owner_id: "",
+  agent_id: "",
 };
 
 const fromRow = (row: PropertyWithImages): FormState => ({
@@ -108,6 +112,8 @@ const fromRow = (row: PropertyWithImages): FormState => ({
   description: row.description ?? "",
   features: row.features.join(", "),
   nearby_places: row.nearby_places.join(", "),
+  owner_id: row.owner_id ?? "",
+  agent_id: row.agent_id ?? "",
 });
 
 const num = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -153,7 +159,8 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
       e["price"] = "Enter a valid price.";
     if (form.source_url.trim() && !/^https?:\/\//i.test(form.source_url.trim()))
       e["source_url"] = "Source URL must start with http:// or https://";
-    if (form.latitude.trim() && Math.abs(Number(form.latitude)) > 90) e["latitude"] = "Latitude must be between -90 and 90.";
+    if (form.latitude.trim() && Math.abs(Number(form.latitude)) > 90)
+      e["latitude"] = "Latitude must be between -90 and 90.";
     if (form.longitude.trim() && Math.abs(Number(form.longitude)) > 180)
       e["longitude"] = "Longitude must be between -180 and 180.";
     setErrors(e);
@@ -192,15 +199,35 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
         description: form.description.trim() || null,
         features: list(form.features),
         nearby_places: list(form.nearby_places),
+        owner_id: form.owner_id.trim() || null,
+        agent_id: form.agent_id.trim() || null,
         cover_image_url: coverUrl ?? images[0]?.url ?? null,
         status,
       };
 
       let propertyId = initial?.id ?? null;
 
-      const body = JSON.stringify({ ...payload, property_images: images.map((img, i) => ({ url: img.url, storage_path: img.storage_path, alt_text: img.alt_text, sort_order: i })) });
-      if (propertyId) await api(`/api/properties/manage/${encodeURIComponent(propertyId)}`, { method: "PATCH", body });
-      else { const result = await api<{ property: { id: string } }>("/api/properties/manage", { method: "POST", body }); propertyId = result.property.id; }
+      const body = JSON.stringify({
+        ...payload,
+        property_images: images.map((img, i) => ({
+          url: img.url,
+          storage_path: img.storage_path,
+          alt_text: img.alt_text,
+          sort_order: i,
+        })),
+      });
+      if (propertyId)
+        await api(`/api/properties/manage/${encodeURIComponent(propertyId)}`, {
+          method: "PATCH",
+          body,
+        });
+      else {
+        const result = await api<{ property: { id: string } }>("/api/properties/manage", {
+          method: "POST",
+          body,
+        });
+        propertyId = result.property.id;
+      }
 
       void navigate({ to: "/admin" });
     } catch (err) {
@@ -265,7 +292,12 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
             />
             {err("source_url")}
           </Field>
-          <Field label="Source listing ID" htmlFor="source_listing_id" required hint="Must be unique.">
+          <Field
+            label="Source listing ID"
+            htmlFor="source_listing_id"
+            required
+            hint="Must be unique."
+          >
             <input
               id="source_listing_id"
               className={inputClass}
@@ -286,6 +318,34 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
               className={inputClass}
               value={form.last_checked_at}
               onChange={(e) => set("last_checked_at")(e.target.value)}
+            />
+          </Field>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-6">
+        <h2 className="text-lg font-semibold text-foreground">Offer routing</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Assign MongoDB user IDs so offers go to the property owner or agent. If left blank, offers
+          are routed to the account that created this listing.
+        </p>
+        <div className="mt-5 grid gap-5 md:grid-cols-2">
+          <Field label="Owner user ID" htmlFor="owner_id">
+            <input
+              id="owner_id"
+              className={inputClass}
+              value={form.owner_id}
+              onChange={(e) => set("owner_id")(e.target.value)}
+              placeholder="24 character MongoDB user ID"
+            />
+          </Field>
+          <Field label="Agent user ID" htmlFor="agent_id">
+            <input
+              id="agent_id"
+              className={inputClass}
+              value={form.agent_id}
+              onChange={(e) => set("agent_id")(e.target.value)}
+              placeholder="24 character MongoDB user ID"
             />
           </Field>
         </div>
@@ -424,7 +484,12 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
             />
           </Field>
           <Field label="City" htmlFor="city">
-            <input id="city" className={inputClass} value={form.city} onChange={(e) => set("city")(e.target.value)} />
+            <input
+              id="city"
+              className={inputClass}
+              value={form.city}
+              onChange={(e) => set("city")(e.target.value)}
+            />
           </Field>
           <Field label="Address" htmlFor="address">
             <input
@@ -518,11 +583,23 @@ export function PropertyForm({ initial }: { initial?: PropertyWithImages | null 
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Publish
         </Button>
-        <Button type="button" variant="outline" size="lg" disabled={saving} onClick={() => void save("draft")}>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          disabled={saving}
+          onClick={() => void save("draft")}
+        >
           Save draft
         </Button>
         {initial ? (
-          <Button type="button" variant="ghost" size="lg" disabled={saving} onClick={() => void remove()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            disabled={saving}
+            onClick={() => void remove()}
+          >
             Delete property
           </Button>
         ) : null}

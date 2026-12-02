@@ -18,6 +18,7 @@ import { formatJpy, formatUsd, properties as japanListings } from "@/data/proper
 import { ReportListingIssue } from "@/components/property/ReportListingIssue";
 import { cn } from "@/lib/utils";
 import { CompareToggle, usePropertyComparison } from "@/components/property/PropertyComparison";
+import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
 import { fromProperty } from "@/lib/property-comparison";
 import { estimateBasisLabel, estimateMissingPrice } from "@/lib/property-price-estimate";
 import { usListings } from "@/data/us-listings";
@@ -25,6 +26,20 @@ import { tranchiProperties } from "@/data/tranchi-properties";
 import type { Property } from "@/types/property";
 
 const comparableProperties = [...japanListings, ...usListings, ...tranchiProperties];
+const japanRegions = new Set([
+  "hokkaido",
+  "tohoku",
+  "kanto",
+  "chubu",
+  "hokuriku",
+  "koshinetsu",
+  "tokai",
+  "kansai",
+  "chugoku",
+  "shikoku",
+  "kyushu",
+  "okinawa",
+]);
 const comparablePriceSignals = comparableProperties.map((item) => ({
   price: item.priceUsd,
   region: item.state || item.prefecture,
@@ -287,6 +302,14 @@ export function PropertyCard({ property }: { property: Property }) {
         <div className="relative z-10 mt-3 self-start">
           <CompareToggle property={comparisonProperty} />
         </div>
+        {!japanRegions.has(property.regionSlug) ? (
+          <NegotiationButton
+            propertyId={property.id}
+            title={property.title || property.location}
+            listingPrice={property.priceUsd > 0 ? property.priceUsd : null}
+            type="sale"
+          />
+        ) : null}
       </div>
     </article>
   );

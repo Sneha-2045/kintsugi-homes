@@ -5,7 +5,7 @@ Rylestate is a React + TypeScript website built with Vite and TanStack Start. It
 ## Runtime architecture
 
 - The Vercel build uses Nitro's Vercel preset (`npm run build`). Sitemap generation and validation are manual jobs (`npm run generate-sitemaps`, `npm run validate-sitemaps`) so production builds do not call MongoDB or Apify for sitemap data.
-- `render.yaml` runs the TanStack SSR application through an Express Node host. It connects to MongoDB Atlas and serves the API routes. The current Render service is not an API-only backend.
+- `render.yaml` runs the TanStack SSR application through an Express Node host from the repository root. Render must install the root `package-lock.json` dependencies and start with `npm run start:node` (or `npm start`). It connects to MongoDB Atlas and serves the API routes. The current Render service is not an API-only backend; using `backend` as Render's Root Directory installs dependencies in a sibling `node_modules` directory that shared root source files cannot resolve.
 - `src/server/mongo-connection.ts` owns the shared Mongoose connection promise and bounded pool configuration used by the root and standalone backend entry points.
 - Authentication and user-owned features use the existing Express/MongoDB APIs. Admin routes validate MongoDB JWT sessions and roles on the server.
 

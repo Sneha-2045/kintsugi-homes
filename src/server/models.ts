@@ -79,6 +79,8 @@ const propertySchema = new Schema(
     auctionDate: { type: Date, index: true },
     lastCheckedAt: { type: Date },
     createdBy: { type: ObjectId, ref: "User" },
+    ownerId: { type: ObjectId, ref: "User", index: true },
+    agentId: { type: ObjectId, ref: "User", index: true },
     metadata: { type: Mixed, default: {} },
   },
   { timestamps: true, collection: "properties", strict: true },
@@ -236,8 +238,99 @@ const issueReportSchema = new Schema(
 );
 issueReportSchema.index({ createdAt: -1 });
 
-const rewardAccountSchema = new Schema({ userId: { type: ObjectId, ref: "User", required: true, unique: true }, points: { type: Number, min: 0, default: 0, required: true } }, { timestamps: true, collection: "rentRewardAccounts" });
-const rewardTransactionSchema = new Schema({ userId: { type: ObjectId, ref: "User", required: true, index: true }, kind: { type: String, enum: ["earned", "redeemed"], required: true }, points: { type: Number, min: 1, required: true }, description: { type: String, required: true, maxlength: 300 }, paymentReference: { type: String, sparse: true, unique: true }, rewardName: { type: String, maxlength: 100 } }, { timestamps: true, collection: "rentRewardTransactions" });
+const negotiationHistorySchema = new Schema(
+  {
+    action: {
+      type: String,
+      enum: ["offer", "counteroffer", "accepted", "rejected", "withdrawn", "expired"],
+      required: true,
+    },
+    amount: { type: Number, min: 0 },
+    actorId: { type: ObjectId, ref: "User", required: true },
+    recipientId: { type: ObjectId, ref: "User" },
+    message: { type: String, trim: true, maxlength: 2000 },
+    createdAt: { type: Date, default: Date.now, required: true },
+  },
+  { _id: true },
+);
+const negotiationMessageSchema = new Schema(
+  {
+    senderId: { type: ObjectId, ref: "User", required: true },
+    recipientId: { type: ObjectId, ref: "User", required: true },
+    body: { type: String, required: true, trim: true, maxlength: 2000 },
+    createdAt: { type: Date, default: Date.now, required: true },
+  },
+  { _id: true },
+);
+const negotiationSchema = new Schema(
+  {
+    negotiationId: { type: String, required: true, unique: true, index: true },
+    propertyId: { type: ObjectId, ref: "Property", required: true, index: true },
+    tenantId: { type: ObjectId, ref: "User", required: true, index: true },
+    ownerId: { type: ObjectId, ref: "User", required: true, index: true },
+    agentId: { type: ObjectId, ref: "User" },
+    respondentId: { type: ObjectId, ref: "User", required: true, index: true },
+    originalListingPrice: { type: Number, required: true, min: 0 },
+    currentOffer: { type: Number, required: true, min: 0 },
+    negotiationType: { type: String, enum: ["rent", "sale"], required: true },
+    messages: { type: [negotiationMessageSchema], default: [] },
+    offerHistory: { type: [negotiationHistorySchema], default: [] },
+    status: {
+      type: String,
+      enum: ["pending", "counteroffer_received", "accepted", "rejected", "withdrawn", "expired"],
+      default: "pending",
+      index: true,
+    },
+    activePairKey: { type: String, sparse: true, unique: true },
+    expiresAt: { type: Date, required: true, index: true },
+  },
+  { timestamps: true, collection: "negotiations", strict: true },
+);
+negotiationSchema.index({ tenantId: 1, updatedAt: -1 });
+negotiationSchema.index({ respondentId: 1, updatedAt: -1 });
+
+const notificationSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    negotiationId: { type: ObjectId, ref: "Negotiation", required: true, index: true },
+    type: {
+      type: String,
+      enum: [
+        "negotiation_request",
+        "new_offer",
+        "counteroffer",
+        "accepted",
+        "rejected",
+        "withdrawn",
+        "expired",
+      ],
+      required: true,
+    },
+    message: { type: String, required: true, maxlength: 300 },
+    readAt: { type: Date },
+  },
+  { timestamps: true, collection: "notifications", strict: true },
+);
+notificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
+
+const rewardAccountSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, unique: true },
+    points: { type: Number, min: 0, default: 0, required: true },
+  },
+  { timestamps: true, collection: "rentRewardAccounts" },
+);
+const rewardTransactionSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    kind: { type: String, enum: ["earned", "redeemed"], required: true },
+    points: { type: Number, min: 1, required: true },
+    description: { type: String, required: true, maxlength: 300 },
+    paymentReference: { type: String, sparse: true, unique: true },
+    rewardName: { type: String, maxlength: 100 },
+  },
+  { timestamps: true, collection: "rentRewardTransactions" },
+);
 rewardTransactionSchema.index({ userId: 1, createdAt: -1 });
 
 const careerApplicationSchema = new Schema(
@@ -574,9 +667,17 @@ const backlinkOpportunitySchema = new Schema(
     backlinkUrl: { type: String, trim: true, maxlength: 2048 },
     targetPage: { type: String, trim: true, maxlength: 2048 },
     anchorText: { type: String, trim: true, maxlength: 300 },
-    linkType: { type: String, enum: ["unknown", "dofollow", "nofollow", "sponsored"], default: "unknown" },
+    linkType: {
+      type: String,
+      enum: ["unknown", "dofollow", "nofollow", "sponsored"],
+      default: "unknown",
+    },
     acquiredAt: { type: Date },
-    verificationStatus: { type: String, enum: ["not_checked", "verified", "missing", "redirected", "changed"], default: "not_checked" },
+    verificationStatus: {
+      type: String,
+      enum: ["not_checked", "verified", "missing", "redirected", "changed"],
+      default: "not_checked",
+    },
     verifiedAt: { type: Date },
     followUpAt: { type: Date },
     notes: { type: String, maxlength: 10000 },
@@ -612,6 +713,8 @@ export const SavedSearch = model("SavedSearch", savedSearchSchema);
 export const SavedSearchMatch = model("SavedSearchMatch", savedSearchMatchSchema);
 export const SavedSearchEvent = model("SavedSearchEvent", savedSearchEventSchema);
 export const ListingIssueReport = model("ListingIssueReport", issueReportSchema);
+export const Negotiation = model("Negotiation", negotiationSchema);
+export const Notification = model("Notification", notificationSchema);
 export const RewardAccount = model("RewardAccount", rewardAccountSchema);
 export const RewardTransaction = model("RewardTransaction", rewardTransactionSchema);
 export const CareerApplication = model("CareerApplication", careerApplicationSchema);
@@ -647,6 +750,8 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   SavedSearchMatch,
   SavedSearchEvent,
   ListingIssueReport,
+  Negotiation,
+  Notification,
   RewardAccount,
   RewardTransaction,
   CareerApplication,

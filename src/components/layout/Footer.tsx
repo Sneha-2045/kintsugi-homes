@@ -26,6 +26,7 @@ const companyLinks = [
   { label: "Careers", to: "/careers" },
   { label: "FAQ", to: "/" },
   { label: "Contact", to: "/consult" },
+  { label: "Data Privacy", to: "/data-privacy" },
   { label: "Consult an Expert", to: "/consult" },
 ];
 

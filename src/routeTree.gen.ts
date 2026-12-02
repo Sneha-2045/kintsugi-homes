@@ -16,6 +16,7 @@ import { Route as CareersRouteImport } from './routes/careers'
 import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ConsultRouteImport } from './routes/consult'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as DataPrivacyRouteImport } from './routes/data-privacy'
 import { Route as FindAnAgentRouteImport } from './routes/find-an-agent'
 import { Route as JapanPropertiesRouteImport } from './routes/japan-properties'
 import { Route as LiveIntelligenceRouteImport } from './routes/live-intelligence'
@@ -40,6 +41,8 @@ import { Route as ApiPropertiesRouteImport } from './routes/api.properties'
 import { Route as ApiPropertyIntelligenceRouteImport } from './routes/api.property-intelligence'
 import { Route as ApiRentalsRouteImport } from './routes/api.rentals'
 import { Route as CategorySlugRouteImport } from './routes/category.$slug'
+import { Route as NegotiationsIndexRouteImport } from './routes/negotiations.index'
+import { Route as NegotiationsRequestsRouteImport } from './routes/negotiations.requests'
 import { Route as PaymentCancelledRouteImport } from './routes/payment.cancelled'
 import { Route as PaymentSuccessRouteImport } from './routes/payment.success'
 import { Route as PrefectureSlugRouteImport } from './routes/prefecture.$slug'
@@ -101,6 +104,11 @@ const ConsultRoute = ConsultRouteImport.update({
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DataPrivacyRoute = DataPrivacyRouteImport.update({
+  id: '/data-privacy',
+  path: '/data-privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FindAnAgentRoute = FindAnAgentRouteImport.update({
@@ -221,6 +229,16 @@ const ApiRentalsRoute = ApiRentalsRouteImport.update({
 const CategorySlugRoute = CategorySlugRouteImport.update({
   id: '/category/$slug',
   path: '/category/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NegotiationsIndexRoute = NegotiationsIndexRouteImport.update({
+  id: '/negotiations/',
+  path: '/negotiations/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NegotiationsRequestsRoute = NegotiationsRequestsRouteImport.update({
+  id: '/negotiations/requests',
+  path: '/negotiations/requests',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PaymentCancelledRoute = PaymentCancelledRouteImport.update({
@@ -374,6 +392,7 @@ export interface FileRoutesByFullPath {
   '/compare': typeof CompareRoute
   '/consult': typeof ConsultRoute
   '/dashboard': typeof DashboardRoute
+  '/data-privacy': typeof DataPrivacyRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
@@ -398,6 +417,7 @@ export interface FileRoutesByFullPath {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/negotiations/requests': typeof NegotiationsRequestsRoute
   '/payment/cancelled': typeof PaymentCancelledRoute
   '/payment/success': typeof PaymentSuccessRoute
   '/prefecture/$slug': typeof PrefectureSlugRoute
@@ -407,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/property/$id': typeof PropertyIdRoute
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
+  '/negotiations/': typeof NegotiationsIndexRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
@@ -434,6 +455,7 @@ export interface FileRoutesByTo {
   '/compare': typeof CompareRoute
   '/consult': typeof ConsultRoute
   '/dashboard': typeof DashboardRoute
+  '/data-privacy': typeof DataPrivacyRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
@@ -458,6 +480,7 @@ export interface FileRoutesByTo {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/negotiations/requests': typeof NegotiationsRequestsRoute
   '/payment/cancelled': typeof PaymentCancelledRoute
   '/payment/success': typeof PaymentSuccessRoute
   '/prefecture/$slug': typeof PrefectureSlugRoute
@@ -467,6 +490,7 @@ export interface FileRoutesByTo {
   '/property/$id': typeof PropertyIdRoute
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
+  '/negotiations': typeof NegotiationsIndexRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
@@ -496,6 +520,7 @@ export interface FileRoutesById {
   '/compare': typeof CompareRoute
   '/consult': typeof ConsultRoute
   '/dashboard': typeof DashboardRoute
+  '/data-privacy': typeof DataPrivacyRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
@@ -520,6 +545,7 @@ export interface FileRoutesById {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/negotiations/requests': typeof NegotiationsRequestsRoute
   '/payment/cancelled': typeof PaymentCancelledRoute
   '/payment/success': typeof PaymentSuccessRoute
   '/prefecture/$slug': typeof PrefectureSlugRoute
@@ -529,6 +555,7 @@ export interface FileRoutesById {
   '/property/$id': typeof PropertyIdRoute
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
+  '/negotiations/': typeof NegotiationsIndexRoute
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
   '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/_authenticated/admin/new': typeof AuthenticatedAdminNewRoute
@@ -558,6 +585,7 @@ export interface FileRouteTypes {
     | '/compare'
     | '/consult'
     | '/dashboard'
+    | '/data-privacy'
     | '/find-an-agent'
     | '/japan-properties'
     | '/live-intelligence'
@@ -582,6 +610,7 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/negotiations/requests'
     | '/payment/cancelled'
     | '/payment/success'
     | '/prefecture/$slug'
@@ -591,6 +620,7 @@ export interface FileRouteTypes {
     | '/property/$id'
     | '/region/$slug'
     | '/rentals/$id'
+    | '/negotiations/'
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/new'
@@ -618,6 +648,7 @@ export interface FileRouteTypes {
     | '/compare'
     | '/consult'
     | '/dashboard'
+    | '/data-privacy'
     | '/find-an-agent'
     | '/japan-properties'
     | '/live-intelligence'
@@ -642,6 +673,7 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/negotiations/requests'
     | '/payment/cancelled'
     | '/payment/success'
     | '/prefecture/$slug'
@@ -651,6 +683,7 @@ export interface FileRouteTypes {
     | '/property/$id'
     | '/region/$slug'
     | '/rentals/$id'
+    | '/negotiations'
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/new'
@@ -679,6 +712,7 @@ export interface FileRouteTypes {
     | '/compare'
     | '/consult'
     | '/dashboard'
+    | '/data-privacy'
     | '/find-an-agent'
     | '/japan-properties'
     | '/live-intelligence'
@@ -703,6 +737,7 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/negotiations/requests'
     | '/payment/cancelled'
     | '/payment/success'
     | '/prefecture/$slug'
@@ -712,6 +747,7 @@ export interface FileRouteTypes {
     | '/property/$id'
     | '/region/$slug'
     | '/rentals/$id'
+    | '/negotiations/'
     | '/_authenticated/admin/$id'
     | '/_authenticated/admin/backlinks'
     | '/_authenticated/admin/new'
@@ -741,6 +777,7 @@ export interface RootRouteChildren {
   CompareRoute: typeof CompareRoute
   ConsultRoute: typeof ConsultRoute
   DashboardRoute: typeof DashboardRoute
+  DataPrivacyRoute: typeof DataPrivacyRoute
   FindAnAgentRoute: typeof FindAnAgentRoute
   JapanPropertiesRoute: typeof JapanPropertiesRoute
   LiveIntelligenceRoute: typeof LiveIntelligenceRoute
@@ -764,12 +801,14 @@ export interface RootRouteChildren {
   ApiPropertyIntelligenceRoute: typeof ApiPropertyIntelligenceRouteWithChildren
   ApiRentalsRoute: typeof ApiRentalsRouteWithChildren
   CategorySlugRoute: typeof CategorySlugRoute
+  NegotiationsRequestsRoute: typeof NegotiationsRequestsRoute
   PaymentCancelledRoute: typeof PaymentCancelledRoute
   PaymentSuccessRoute: typeof PaymentSuccessRoute
   PrefectureSlugRoute: typeof PrefectureSlugRoute
   PropertyIdRoute: typeof PropertyIdRoute
   RegionSlugRoute: typeof RegionSlugRoute
   RentalsIdRoute: typeof RentalsIdRoute
+  NegotiationsIndexRoute: typeof NegotiationsIndexRoute
   ApiAdminBacklinksRoute: typeof ApiAdminBacklinksRouteWithChildren
   ApiAlertsUnsubscribeRoute: typeof ApiAlertsUnsubscribeRoute
   ApiCareersApplicationsRoute: typeof ApiCareersApplicationsRoute
@@ -827,6 +866,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/data-privacy': {
+      id: '/data-privacy'
+      path: '/data-privacy'
+      fullPath: '/data-privacy'
+      preLoaderRoute: typeof DataPrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/find-an-agent': {
@@ -995,6 +1041,20 @@ declare module '@tanstack/react-router' {
       path: '/category/$slug'
       fullPath: '/category/$slug'
       preLoaderRoute: typeof CategorySlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/negotiations/': {
+      id: '/negotiations/'
+      path: '/negotiations'
+      fullPath: '/negotiations/'
+      preLoaderRoute: typeof NegotiationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/negotiations/requests': {
+      id: '/negotiations/requests'
+      path: '/negotiations/requests'
+      fullPath: '/negotiations/requests'
+      preLoaderRoute: typeof NegotiationsRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/payment/cancelled': {
@@ -1326,6 +1386,7 @@ const rootRouteChildren: RootRouteChildren = {
   CompareRoute: CompareRoute,
   ConsultRoute: ConsultRoute,
   DashboardRoute: DashboardRoute,
+  DataPrivacyRoute: DataPrivacyRoute,
   FindAnAgentRoute: FindAnAgentRoute,
   JapanPropertiesRoute: JapanPropertiesRoute,
   LiveIntelligenceRoute: LiveIntelligenceRoute,
@@ -1349,12 +1410,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPropertyIntelligenceRoute: ApiPropertyIntelligenceRouteWithChildren,
   ApiRentalsRoute: ApiRentalsRouteWithChildren,
   CategorySlugRoute: CategorySlugRoute,
+  NegotiationsRequestsRoute: NegotiationsRequestsRoute,
   PaymentCancelledRoute: PaymentCancelledRoute,
   PaymentSuccessRoute: PaymentSuccessRoute,
   PrefectureSlugRoute: PrefectureSlugRoute,
   PropertyIdRoute: PropertyIdRoute,
   RegionSlugRoute: RegionSlugRoute,
   RentalsIdRoute: RentalsIdRoute,
+  NegotiationsIndexRoute: NegotiationsIndexRoute,
   ApiAdminBacklinksRoute: ApiAdminBacklinksRouteWithChildren,
   ApiAlertsUnsubscribeRoute: ApiAlertsUnsubscribeRoute,
   ApiCareersApplicationsRoute: ApiCareersApplicationsRoute,

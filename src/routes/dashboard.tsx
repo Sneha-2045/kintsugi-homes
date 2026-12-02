@@ -1,9 +1,18 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Bookmark, CalendarDays, CreditCard, LogOut, UserRound } from "lucide-react";
-import { useEffect } from "react";
+import {
+  Bookmark,
+  CalendarDays,
+  CreditCard,
+  Handshake,
+  Bell,
+  LogOut,
+  UserRound,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
+import { api } from "@/lib/api";
 
 export const Route = createFileRoute("/dashboard")({ component: DashboardPage });
 const items = [
@@ -16,6 +25,12 @@ const items = [
   { label: "My bookings", text: "Manage property viewings.", to: "/profile", icon: CalendarDays },
   { label: "Payments", text: "Membership and payment history.", to: "/pricing", icon: CreditCard },
   {
+    label: "My negotiations",
+    text: "Track offers and responses.",
+    to: "/negotiations/",
+    icon: Handshake,
+  },
+  {
     label: "Profile settings",
     text: "Update your account details.",
     to: "/profile",
@@ -25,9 +40,33 @@ const items = [
 function DashboardPage() {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
+  const [notifications, setNotifications] = useState<
+    Array<{ _id: string; message: string; readAt?: string | null; createdAt: string }>
+  >([]);
+  const loadNotifications = useCallback(async () => {
+    try {
+      const result = await api<{ notifications: typeof notifications }>(
+        "/api/negotiations/notifications",
+      );
+      setNotifications(result.notifications);
+    } catch {
+      setNotifications([]);
+    }
+  }, []);
   useEffect(() => {
     if (!loading && !user) void navigate({ to: "/login" });
   }, [loading, user, navigate]);
+  useEffect(() => {
+    if (user) void loadNotifications();
+  }, [user, loadNotifications]);
+  async function markRead(id: string) {
+    try {
+      await api(`/api/negotiations/notifications/${id}/read`, { method: "PATCH", body: "{}" });
+      await loadNotifications();
+    } catch {
+      /* Keep the notification visible if marking it read fails. */
+    }
+  }
   if (!user) return null;
   return (
     <PageShell
@@ -46,7 +85,62 @@ function DashboardPage() {
             <p className="mt-2 text-sm text-muted-foreground">{text}</p>
           </Link>
         ))}
+        {user.accountType === "seller" ||
+        user.accountType === "landlord" ||
+        user.roles.includes("admin") ? (
+          <Link
+            to="/negotiations/requests"
+            className="rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/50"
+          >
+            <Handshake className="h-5 w-5 text-primary-light" />
+            <h2 className="mt-4 font-bold text-foreground">Offer requests</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Review and respond to offers on assigned listings.
+            </p>
+          </Link>
+        ) : null}
       </div>
+      <section
+        className="mt-8 rounded-2xl border border-border bg-card p-5"
+        aria-labelledby="negotiation-notifications"
+      >
+        <div className="flex items-center gap-2">
+          <Bell className="h-5 w-5 text-primary-light" />
+          <h2 id="negotiation-notifications" className="font-bold">
+            Negotiation notifications
+          </h2>
+        </div>
+        {notifications.length ? (
+          <ul className="mt-4 space-y-2">
+            {notifications.slice(0, 10).map((notification) => (
+              <li
+                key={notification._id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-elevated p-3 text-sm"
+              >
+                <span>
+                  {notification.message}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {new Date(notification.createdAt).toLocaleDateString()}
+                  </span>
+                </span>
+                {!notification.readAt ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void markRead(notification._id)}
+                  >
+                    Mark read
+                  </Button>
+                ) : (
+                  <span className="text-xs text-muted-foreground">Read</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-muted-foreground">Offer updates will appear here.</p>
+        )}
+      </section>
       <Button
         type="button"
         variant="outline"

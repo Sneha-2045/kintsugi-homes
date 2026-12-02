@@ -10,6 +10,7 @@ import { userRouter } from "../src/server/user-router.ts";
 import { uploadRouter } from "../src/server/upload-router.ts";
 import { savedSearchRouter } from "../src/server/saved-search-router.ts";
 import { rewardRouter } from "../src/server/reward-router.ts";
+import { negotiationRouter } from "../src/server/negotiation-router.ts";
 import { initializeMongo, isMongoConnectivityError, safeMongoError } from "../src/server/mongo.ts";
 import { seedKnowledgeBase } from "../src/server/knowledge-base.ts";
 import { configuredAgentLocations, syncAgentsForLocation } from "../src/server/agent-service.ts";
@@ -40,7 +41,11 @@ const clientOrigins = new Set(clientOrigin ? [clientOrigin] : []);
 for (const configuredOrigin of (process.env["CLIENT_ORIGINS"] ?? "").split(",")) {
   const value = configuredOrigin.trim();
   if (!value) continue;
-  try { clientOrigins.add(new URL(value).origin); } catch { throw new Error("CLIENT_ORIGINS must contain comma-separated valid origins."); }
+  try {
+    clientOrigins.add(new URL(value).origin);
+  } catch {
+    throw new Error("CLIENT_ORIGINS must contain comma-separated valid origins.");
+  }
 }
 if (clientOrigin) {
   const originUrl = new URL(clientOrigin);
@@ -58,7 +63,8 @@ app.use("/api", (request, response, next) => {
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
     response.setHeader("Vary", "Origin");
   }
-  if (request.method === "OPTIONS") return response.sendStatus(origin && clientOrigins.has(origin) ? 204 : 403);
+  if (request.method === "OPTIONS")
+    return response.sendStatus(origin && clientOrigins.has(origin) ? 204 : 403);
   if (origin && clientOrigin && !clientOrigins.has(origin))
     return response.status(403).json({ error: "Origin not allowed." });
   return next();
@@ -74,6 +80,7 @@ app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, prop
 app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
 app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
 app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);
+app.use("/api/negotiations", express.json({ limit: "32kb" }), mongoRateLimit, negotiationRouter);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);
 app.use("/api/admin/agents", express.json({ limit: "32kb" }), mongoRateLimit, adminAgentRouter);
 app.use("/api/stripe", express.json({ limit: "32kb" }), mongoRateLimit, stripeRouter);

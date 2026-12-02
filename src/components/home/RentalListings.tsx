@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/common/Badge";
 import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/common/Button";
+import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
 import type { ApifyRentalListing } from "@/lib/apify-rentals.server";
 
 type RentalResponse = {
@@ -1088,6 +1089,12 @@ export function RentalListings() {
                         ) : null}
                       </div>
                     </details>
+                    <NegotiationButton
+                      propertyId={rental.zpid}
+                      title={cardTitle(rental)}
+                      listingPrice={rental.monthlyRent ?? rental.minRent ?? rental.price ?? null}
+                      type="rent"
+                    />
                   </div>
                 </article>
               </li>
