@@ -27,7 +27,7 @@ const items = [
   {
     label: "My negotiations",
     text: "Track offers and responses.",
-    to: "/negotiations/",
+    to: "/negotiations",
     icon: Handshake,
   },
   {
@@ -85,6 +85,16 @@ function DashboardPage() {
             <p className="mt-2 text-sm text-muted-foreground">{text}</p>
           </Link>
         ))}
+        <Link
+          to="/negotiate"
+          className="rounded-2xl border border-primary/40 bg-primary/10 p-6 transition-colors hover:border-primary hover:bg-primary/15"
+        >
+          <Handshake className="h-5 w-5 text-primary-light" />
+          <h2 className="mt-4 font-bold text-foreground">Negotiate Property Price</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Choose a listing and send a secure offer to its owner or agent.
+          </p>
+        </Link>
         {user.accountType === "seller" ||
         user.accountType === "landlord" ||
         user.roles.includes("admin") ? (

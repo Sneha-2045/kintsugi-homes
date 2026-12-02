@@ -16,7 +16,10 @@ type Negotiation = {
   _id: string;
   status: string;
   currentOffer: number;
+  counterOfferPrice?: number;
   originalListingPrice: number;
+  createdAt: string;
+  propertyAddress?: string;
   negotiationType: "rent" | "sale";
   updatedAt: string;
   expiresAt: string;
@@ -128,10 +131,15 @@ export function NegotiationInbox({ mode }: { mode: "my" | "requests" }) {
       ) : items.length ? (
         <div className="space-y-4">
           {items.map((item) => {
-            const title = item.propertyId?.title || item.propertyId?.address || "Property listing";
+            const title =
+              item.propertyId?.title ||
+              item.propertyAddress ||
+              item.propertyId?.address ||
+              "Property listing";
             const location = [item.propertyId?.city, item.propertyId?.state]
               .filter(Boolean)
               .join(", ");
+            const address = item.propertyAddress || item.propertyId?.address;
             const canRespond = mode === "requests" && item.status === "pending";
             const canCounter =
               mode === "my" ? item.status === "counteroffer_received" : item.status === "pending";
@@ -143,14 +151,22 @@ export function NegotiationInbox({ mode }: { mode: "my" | "requests" }) {
                   <div>
                     <h2 className="text-lg font-bold">{title}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {location} · {item.negotiationType === "rent" ? "Monthly rent" : "Sale"}
+                      {[
+                        address,
+                        location,
+                        item.negotiationType === "rent" ? "Monthly rent" : "Sale",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
-                  <span className="rounded-full bg-elevated px-3 py-1 text-xs font-semibold capitalize">
-                    {item.status.replaceAll("_", " ")}
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(item.status)}`}
+                  >
+                    {statusLabel(item.status)}
                   </span>
                 </div>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-4">
                   <div>
                     <dt className="text-muted-foreground">Listing price</dt>
                     <dd className="font-semibold">
@@ -165,11 +181,29 @@ export function NegotiationInbox({ mode }: { mode: "my" | "requests" }) {
                       {item.negotiationType === "rent" ? "/mo" : ""}
                     </dd>
                   </div>
+                  {item.counterOfferPrice != null ? (
+                    <div>
+                      <dt className="text-muted-foreground">Counteroffer</dt>
+                      <dd className="font-semibold">
+                        {money(item.counterOfferPrice)}
+                        {item.negotiationType === "rent" ? "/mo" : ""}
+                      </dd>
+                    </div>
+                  ) : null}
                   <div>
-                    <dt className="text-muted-foreground">Last updated</dt>
-                    <dd className="font-semibold">{new Date(item.updatedAt).toLocaleString()}</dd>
+                    <dt className="text-muted-foreground">Submitted</dt>
+                    <dd className="font-semibold">
+                      {new Date(item.createdAt).toLocaleDateString()}
+                    </dd>
                   </div>
                 </dl>
+                <div className="mt-4">
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/negotiations/$id" params={{ id: item._id }}>
+                      View full details
+                    </Link>
+                  </Button>
+                </div>
                 <details className="mt-4 border-t border-border pt-3">
                   <summary className="cursor-pointer text-sm font-semibold text-primary-light">
                     Offer and message history ({item.offerHistory?.length ?? 0})
@@ -286,4 +320,17 @@ function money(value: number) {
     currency: "USD",
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+function statusLabel(status: string) {
+  if (status === "counteroffer_received") return "Countered";
+  return status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function statusClass(status: string) {
+  if (status === "pending") return "bg-warning/15 text-warning";
+  if (status === "accepted") return "bg-success/15 text-success";
+  if (status === "rejected") return "bg-destructive/10 text-destructive";
+  if (status === "counteroffer_received") return "bg-primary/10 text-primary-light";
+  return "bg-elevated text-muted-foreground";
 }

@@ -3,7 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { z } from "zod";
 import { authenticate, type AuthenticatedRequest } from "./auth-router.ts";
 import { connectMongo } from "./mongo.ts";
-import { Negotiation, Notification, PropertyModel } from "./models.ts";
+import { Favorite, Negotiation, Notification, PropertyModel, User } from "./models.ts";
 
 export const negotiationRouter = Router();
 const idParam = (request: Request) => {
@@ -25,9 +25,28 @@ const createSchema = z
   .object({
     propertyId: z.string().trim().min(1).max(180),
     proposedPrice: z.number().finite().positive().max(1_000_000_000),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^[+0-9().\-\s]{7,40}$/)
+      .optional(),
+    financingMethod: z.enum(["Cash", "Mortgage", "Other"]).optional(),
+    preferredClosingDate: z.coerce.date().optional(),
     message: z.string().trim().max(2000).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.preferredClosingDate) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (value.preferredClosingDate < today)
+        context.addIssue({
+          code: "custom",
+          path: ["preferredClosingDate"],
+          message: "Preferred closing date cannot be in the past.",
+        });
+    }
+  });
 const counterSchema = z
   .object({
     amount: z.number().finite().positive().max(1_000_000_000),
@@ -36,7 +55,11 @@ const counterSchema = z
   .strict();
 
 const activeStatuses = ["pending", "counteroffer_received"] as const;
-const populateNegotiation = (query: any) =>
+type PopulateQuery = {
+  populate(path: string, select: string): PopulateQuery;
+  lean(): unknown;
+};
+const populateNegotiation = (query: PopulateQuery) =>
   query
     .populate("propertyId", "title address city state price currency listingType images")
     .populate("tenantId", "displayName email accountType")
@@ -97,6 +120,77 @@ async function expireForUser(userId: string) {
 
 negotiationRouter.use(authenticate);
 
+negotiationRouter.get(
+  "/properties",
+  withRoute(async (request, response) => {
+    await connectMongo();
+    const userId = actorId(request);
+    const rawQuery = typeof request.query["q"] === "string" ? request.query["q"].trim() : "";
+    const query = rawQuery.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const saved = await Favorite.find({ userId }).select("propertyId").lean();
+    const savedIds = new Set(saved.map((item) => String(item.propertyId)));
+    const filters: Record<string, unknown>[] = [
+      {
+        $or: [
+          { ownerId: { $exists: true, $ne: null } },
+          { agentId: { $exists: true, $ne: null } },
+          { createdBy: { $exists: true, $ne: null } },
+        ],
+      },
+    ];
+    if (query)
+      filters.push({
+        $or: [
+          { title: { $regex: query, $options: "i" } },
+          { address: { $regex: query, $options: "i" } },
+          { city: { $regex: query, $options: "i" } },
+          { state: { $regex: query, $options: "i" } },
+          { sourceListingId: { $regex: query, $options: "i" } },
+        ],
+      });
+    const eligible = {
+      status: { $in: ["published", "active"] },
+      price: { $gt: 0 },
+      $nor: [{ ownerId: userId }, { agentId: userId }, { createdBy: userId }],
+      $and: [filters[0]!],
+    };
+    const [savedProperties, matches] = await Promise.all([
+      savedIds.size
+        ? PropertyModel.find({ _id: { $in: [...savedIds] }, ...eligible })
+            .select("title address city state price currency propertyType listingType updatedAt")
+            .lean()
+        : [],
+      PropertyModel.find({
+        ...eligible,
+        ...(query ? { $and: filters } : {}),
+      })
+        .select("title address city state price currency propertyType listingType updatedAt")
+        .sort({ updatedAt: -1 })
+        .limit(100)
+        .lean(),
+    ]);
+    const rows = [
+      ...new Map(
+        [...savedProperties, ...matches].map((property) => [String(property._id), property]),
+      ).values(),
+    ];
+    rows.sort((a, b) => Number(savedIds.has(String(b._id))) - Number(savedIds.has(String(a._id))));
+    return response.json({
+      properties: rows.map((property) => ({
+        id: String(property._id),
+        title: property.title,
+        address: [property.address || property.title, property.city, property.state]
+          .filter(Boolean)
+          .join(", "),
+        askingPrice: Number(property.price),
+        currency: property.currency ?? "USD",
+        listingType: property.listingType ?? "sale",
+        isSaved: savedIds.has(String(property._id)),
+      })),
+    });
+  }),
+);
+
 negotiationRouter.post(
   "/",
   withRoute(async (request, response) => {
@@ -112,7 +206,9 @@ negotiationRouter.post(
       $or: clauses,
       status: { $in: ["published", "active"] },
     })
-      .select("_id legacyId sourceListingId title price listingType ownerId agentId createdBy")
+      .select(
+        "_id legacyId sourceListingId title address city state price listingType ownerId agentId createdBy",
+      )
       .lean();
     if (!property)
       return response
@@ -127,11 +223,9 @@ negotiationRouter.post(
     const agentId = property.agentId;
     const respondentId = agentId ?? ownerId;
     if (!respondentId)
-      return response
-        .status(409)
-        .json({
-          error: "This listing does not have an assigned owner or agent who can receive offers.",
-        });
+      return response.status(409).json({
+        error: "This listing does not have an assigned owner or agent who can receive offers.",
+      });
     if (
       String(respondentId) === tenantId ||
       (ownerId && String(ownerId) === tenantId) ||
@@ -142,6 +236,18 @@ negotiationRouter.post(
         .json({ error: "You cannot negotiate on a property assigned to your account." });
     const negotiationId = randomUUID();
     const activePairKey = `${property._id}:${tenantId}`;
+    const buyer = await User.findById(tenantId).select("displayName email phone").lean();
+    if (!buyer) return response.status(401).json({ error: "Your account could not be verified." });
+    const propertyAddress = [property.address || property.title, property.city, property.state]
+      .filter(Boolean)
+      .join(", ");
+    const phone = body.phone ?? buyer.phone;
+    if (!buyer.displayName?.trim() || !buyer.email || !phone)
+      return response.status(409).json({
+        error:
+          "Complete your name, email, and phone number in profile settings before submitting an offer.",
+      });
+    const preferredClosingDate = body.preferredClosingDate;
     const offerHistory = [
       {
         action: "offer" as const,
@@ -160,6 +266,15 @@ negotiationRouter.post(
         ...(ownerId ? { ownerId } : { ownerId: respondentId }),
         ...(agentId ? { agentId } : {}),
         respondentId,
+        propertyAddress,
+        askingPrice: originalListingPrice,
+        offerPrice: body.proposedPrice,
+        fullName: buyer.displayName ?? "",
+        email: buyer.email,
+        ...(phone ? { phone } : {}),
+        financingMethod: body.financingMethod ?? "Other",
+        ...(preferredClosingDate ? { preferredClosingDate } : {}),
+        ...(body.message ? { message: body.message } : {}),
         originalListingPrice,
         currentOffer: body.proposedPrice,
         negotiationType: property.listingType === "rent" ? "rent" : "sale",
@@ -271,6 +386,70 @@ negotiationRouter.get(
   }),
 );
 
+negotiationRouter.put(
+  "/:id",
+  withRoute(async (request, response) => {
+    await connectMongo();
+    const id = mongoId.parse(idParam(request));
+    const body = createSchema.parse(request.body);
+    const userId = actorId(request);
+    const buyer = await User.findById(userId).select("displayName email phone").lean();
+    if (!buyer) return response.status(401).json({ error: "Your account could not be verified." });
+    const current = await Negotiation.findOne({ _id: id, tenantId: userId, status: "pending" })
+      .select("respondentId")
+      .lean();
+    if (!current)
+      return response.status(404).json({ error: "Only your pending offers can be edited." });
+    const now = new Date();
+    const phone = body.phone ?? buyer.phone;
+    const updated = await Negotiation.findOneAndUpdate(
+      { _id: id, tenantId: userId, status: "pending" },
+      {
+        $set: {
+          currentOffer: body.proposedPrice,
+          offerPrice: body.proposedPrice,
+          fullName: buyer.displayName ?? "",
+          email: buyer.email,
+          ...(phone ? { phone } : {}),
+          financingMethod: body.financingMethod ?? "Other",
+          preferredClosingDate: body.preferredClosingDate,
+          message: body.message ?? "",
+        },
+        $push: {
+          offerHistory: {
+            action: "offer",
+            amount: body.proposedPrice,
+            actorId: userId,
+            recipientId: current.respondentId,
+            ...(body.message ? { message: body.message } : {}),
+            createdAt: now,
+          },
+          ...(body.message
+            ? {
+                messages: {
+                  senderId: userId,
+                  recipientId: current.respondentId,
+                  body: body.message,
+                  createdAt: now,
+                },
+              }
+            : {}),
+        },
+      },
+      { new: true },
+    );
+    if (!updated)
+      return response.status(409).json({ error: "This offer has already received a response." });
+    await notify(
+      current.respondentId,
+      updated._id,
+      "new_offer",
+      "A buyer updated their pending offer.",
+    );
+    return response.json({ negotiation: await populateNegotiation(Negotiation.findById(id)) });
+  }),
+);
+
 negotiationRouter.post(
   "/:id/counteroffer",
   withRoute(async (request, response) => {
@@ -304,6 +483,8 @@ negotiationRouter.post(
       {
         $set: {
           currentOffer: body.amount,
+          offerPrice: body.amount,
+          ...(isTenant ? {} : { counterOfferPrice: body.amount }),
           status,
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         },

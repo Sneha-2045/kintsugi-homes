@@ -173,6 +173,20 @@ test("real estate agents are stored separately with a unique deduplication key",
 test("negotiations retain offer history, status and a unique active pair key", () => {
   assert.equal(Negotiation.schema.path("tenantId").isRequired, true);
   assert.equal(Negotiation.schema.path("currentOffer").isRequired, true);
+  assert.ok(Negotiation.schema.path("propertyAddress"));
+  assert.ok(Negotiation.schema.path("askingPrice"));
+  assert.ok(Negotiation.schema.path("offerPrice"));
+  assert.ok(Negotiation.schema.path("fullName"));
+  assert.ok(Negotiation.schema.path("email"));
+  assert.ok(Negotiation.schema.path("phone"));
+  assert.deepEqual(Negotiation.schema.path("financingMethod").options["enum"], [
+    "Cash",
+    "Mortgage",
+    "Other",
+  ]);
+  assert.ok(Negotiation.schema.path("preferredClosingDate"));
+  assert.ok(Negotiation.schema.path("message"));
+  assert.ok(Negotiation.schema.path("counterOfferPrice"));
   assert.ok(Negotiation.schema.path("offerHistory"));
   assert.ok(
     Negotiation.schema

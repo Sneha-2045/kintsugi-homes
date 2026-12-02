@@ -22,6 +22,7 @@ import { Route as JapanPropertiesRouteImport } from './routes/japan-properties'
 import { Route as LiveIntelligenceRouteImport } from './routes/live-intelligence'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as NegotiateRouteImport } from './routes/negotiate'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as PropertiesRouteImport } from './routes/properties'
@@ -42,6 +43,7 @@ import { Route as ApiPropertyIntelligenceRouteImport } from './routes/api.proper
 import { Route as ApiRentalsRouteImport } from './routes/api.rentals'
 import { Route as CategorySlugRouteImport } from './routes/category.$slug'
 import { Route as NegotiationsIndexRouteImport } from './routes/negotiations.index'
+import { Route as NegotiationsIdRouteImport } from './routes/negotiations.$id'
 import { Route as NegotiationsRequestsRouteImport } from './routes/negotiations.requests'
 import { Route as PaymentCancelledRouteImport } from './routes/payment.cancelled'
 import { Route as PaymentSuccessRouteImport } from './routes/payment.success'
@@ -134,6 +136,11 @@ const LoginRoute = LoginRouteImport.update({
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NegotiateRoute = NegotiateRouteImport.update({
+  id: '/negotiate',
+  path: '/negotiate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PricingRoute = PricingRouteImport.update({
@@ -234,6 +241,11 @@ const CategorySlugRoute = CategorySlugRouteImport.update({
 const NegotiationsIndexRoute = NegotiationsIndexRouteImport.update({
   id: '/negotiations/',
   path: '/negotiations/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NegotiationsIdRoute = NegotiationsIdRouteImport.update({
+  id: '/negotiations/$id',
+  path: '/negotiations/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NegotiationsRequestsRoute = NegotiationsRequestsRouteImport.update({
@@ -398,6 +410,7 @@ export interface FileRoutesByFullPath {
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/negotiate': typeof NegotiateRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
   '/properties': typeof PropertiesRouteWithChildren
@@ -417,6 +430,7 @@ export interface FileRoutesByFullPath {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/negotiations/$id': typeof NegotiationsIdRoute
   '/negotiations/requests': typeof NegotiationsRequestsRoute
   '/payment/cancelled': typeof PaymentCancelledRoute
   '/payment/success': typeof PaymentSuccessRoute
@@ -461,6 +475,7 @@ export interface FileRoutesByTo {
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/negotiate': typeof NegotiateRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
   '/properties': typeof PropertiesRouteWithChildren
@@ -480,6 +495,7 @@ export interface FileRoutesByTo {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/negotiations/$id': typeof NegotiationsIdRoute
   '/negotiations/requests': typeof NegotiationsRequestsRoute
   '/payment/cancelled': typeof PaymentCancelledRoute
   '/payment/success': typeof PaymentSuccessRoute
@@ -526,6 +542,7 @@ export interface FileRoutesById {
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/negotiate': typeof NegotiateRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
   '/properties': typeof PropertiesRouteWithChildren
@@ -545,6 +562,7 @@ export interface FileRoutesById {
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
   '/category/$slug': typeof CategorySlugRoute
+  '/negotiations/$id': typeof NegotiationsIdRoute
   '/negotiations/requests': typeof NegotiationsRequestsRoute
   '/payment/cancelled': typeof PaymentCancelledRoute
   '/payment/success': typeof PaymentSuccessRoute
@@ -591,6 +609,7 @@ export interface FileRouteTypes {
     | '/live-intelligence'
     | '/login'
     | '/map'
+    | '/negotiate'
     | '/pricing'
     | '/profile'
     | '/properties'
@@ -610,6 +629,7 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/negotiations/$id'
     | '/negotiations/requests'
     | '/payment/cancelled'
     | '/payment/success'
@@ -654,6 +674,7 @@ export interface FileRouteTypes {
     | '/live-intelligence'
     | '/login'
     | '/map'
+    | '/negotiate'
     | '/pricing'
     | '/profile'
     | '/properties'
@@ -673,6 +694,7 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/negotiations/$id'
     | '/negotiations/requests'
     | '/payment/cancelled'
     | '/payment/success'
@@ -718,6 +740,7 @@ export interface FileRouteTypes {
     | '/live-intelligence'
     | '/login'
     | '/map'
+    | '/negotiate'
     | '/pricing'
     | '/profile'
     | '/properties'
@@ -737,6 +760,7 @@ export interface FileRouteTypes {
     | '/api/property-intelligence'
     | '/api/rentals'
     | '/category/$slug'
+    | '/negotiations/$id'
     | '/negotiations/requests'
     | '/payment/cancelled'
     | '/payment/success'
@@ -783,6 +807,7 @@ export interface RootRouteChildren {
   LiveIntelligenceRoute: typeof LiveIntelligenceRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
+  NegotiateRoute: typeof NegotiateRoute
   PricingRoute: typeof PricingRoute
   ProfileRoute: typeof ProfileRoute
   PropertiesRoute: typeof PropertiesRouteWithChildren
@@ -801,6 +826,7 @@ export interface RootRouteChildren {
   ApiPropertyIntelligenceRoute: typeof ApiPropertyIntelligenceRouteWithChildren
   ApiRentalsRoute: typeof ApiRentalsRouteWithChildren
   CategorySlugRoute: typeof CategorySlugRoute
+  NegotiationsIdRoute: typeof NegotiationsIdRoute
   NegotiationsRequestsRoute: typeof NegotiationsRequestsRoute
   PaymentCancelledRoute: typeof PaymentCancelledRoute
   PaymentSuccessRoute: typeof PaymentSuccessRoute
@@ -908,6 +934,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/negotiate': {
+      id: '/negotiate'
+      path: '/negotiate'
+      fullPath: '/negotiate'
+      preLoaderRoute: typeof NegotiateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pricing': {
@@ -1048,6 +1081,13 @@ declare module '@tanstack/react-router' {
       path: '/negotiations'
       fullPath: '/negotiations/'
       preLoaderRoute: typeof NegotiationsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/negotiations/$id': {
+      id: '/negotiations/$id'
+      path: '/negotiations/$id'
+      fullPath: '/negotiations/$id'
+      preLoaderRoute: typeof NegotiationsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/negotiations/requests': {
@@ -1392,6 +1432,7 @@ const rootRouteChildren: RootRouteChildren = {
   LiveIntelligenceRoute: LiveIntelligenceRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,
+  NegotiateRoute: NegotiateRoute,
   PricingRoute: PricingRoute,
   ProfileRoute: ProfileRoute,
   PropertiesRoute: PropertiesRouteWithChildren,
@@ -1410,6 +1451,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPropertyIntelligenceRoute: ApiPropertyIntelligenceRouteWithChildren,
   ApiRentalsRoute: ApiRentalsRouteWithChildren,
   CategorySlugRoute: CategorySlugRoute,
+  NegotiationsIdRoute: NegotiationsIdRoute,
   NegotiationsRequestsRoute: NegotiationsRequestsRoute,
   PaymentCancelledRoute: PaymentCancelledRoute,
   PaymentSuccessRoute: PaymentSuccessRoute,
