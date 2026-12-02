@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file-if-exists=.env --experimental-strip-types --experimental-transform-types --watch src/server.ts",
-    "start": "node --env-file-if-exists=.env --experimental-strip-types --experimental-transform-types src/server.ts"
+    "start": "node --env-file-if-exists=.env --experimental-strip-types --experimental-transform-types src/server.ts",
+    "postinstall": "node -e \"const fs=require('node:fs');const path=require('node:path');const root=path.resolve('..','node_modules');if(!fs.existsSync(root))fs.symlinkSync(path.resolve('node_modules'),root,'dir')\""
   },
   "dependencies": {
     "apify-client": "^2.26.0",
