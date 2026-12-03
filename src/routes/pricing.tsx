@@ -74,21 +74,17 @@ function PricingPage() {
   async function startStripeCheckout() {
     if (plan !== "Member") return;
     if (loading) return;
-    if (!user) {
-      setPlan("Sign in to your account before starting secure checkout.");
-      return;
-    }
     setStarting(true);
     try {
-      const payload = await api<{ url: string }>("/api/stripe/create-checkout-session", {
-        method: "POST",
-        body: JSON.stringify({ plan: "monthly" }),
-      });
+      const payload = await api<{ url: string }>(
+        user ? "/api/stripe/create-checkout-session" : "/api/stripe/create-guest-checkout-session",
+        { method: "POST", body: JSON.stringify({ plan: "monthly" }) },
+      );
       window.location.assign(payload.url);
     } catch (error) {
       setPlan(
         error instanceof ApiError && error.status === 401
-          ? "Please sign in before starting checkout."
+          ? "Unable to start checkout. Please try again."
           : error instanceof Error
             ? error.message
             : "Unable to start checkout.",
@@ -142,7 +138,7 @@ function PricingPage() {
       <Modal open={!!plan} onClose={() => setPlan(null)} title="Checkout">
         <p>
           {plan === "Member"
-            ? "Continue to Stripe’s secure checkout. Stripe shows cards, wallets, Link, and eligible local payment methods for the customer’s location."
+            ? "Continue to secure checkout. Available payment methods are shown by our payment provider. You can pay without signing in."
             : plan}
         </p>
         {plan === "Member" ? (
@@ -151,7 +147,7 @@ function PricingPage() {
             onClick={() => void startStripeCheckout()}
             disabled={starting}
           >
-            {starting ? "Opening secure checkout…" : "Continue with Stripe"}
+            {starting ? "Opening secure checkout…" : "Pay Now"}
           </Button>
         ) : (
           <Button className="mt-5 w-full" onClick={() => setPlan(null)}>

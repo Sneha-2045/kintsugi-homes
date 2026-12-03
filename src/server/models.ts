@@ -476,7 +476,8 @@ newsletterSchema.index({ email: 1 }, { unique: true });
 
 const paymentSchema = new Schema(
   {
-    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    userId: { type: ObjectId, ref: "User", index: true },
+    customerEmail: { type: String, lowercase: true, trim: true, maxlength: 254, index: true },
     bookingId: { type: ObjectId, ref: "Booking", index: true },
     kind: { type: String, enum: ["membership", "booking"], default: "membership", index: true },
     plan: { type: String, enum: ["monthly", "yearly"], required: true },

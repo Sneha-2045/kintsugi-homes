@@ -13,6 +13,7 @@ function PaymentSuccessPage() {
   const { session_id: sessionId } = Route.useSearch() as { session_id?: string };
   const [status, setStatus] = useState<PaymentStatus>("loading");
   const [message, setMessage] = useState("Verifying your payment securely…");
+  const [requiresAccount, setRequiresAccount] = useState(false);
 
   useEffect(() => {
     if (!sessionId) {
@@ -20,18 +21,21 @@ function PaymentSuccessPage() {
       setMessage("We could not find a payment reference.");
       return;
     }
-    void api<{ payment?: { status?: PaymentStatus } }>(
+    void api<{ payment?: { status?: PaymentStatus }; requiresAccount?: boolean }>(
       `/api/stripe/payment-status/${encodeURIComponent(sessionId)}`,
     )
       .then((data) => {
         const paymentStatus = data.payment?.status ?? "pending";
         setStatus(paymentStatus);
+        setRequiresAccount(data.requiresAccount === true);
         setMessage(
-          paymentStatus === "succeeded"
-            ? "Your membership payment is confirmed. A receipt has been sent to your email."
-            : paymentStatus === "pending"
-              ? "Your payment is still being confirmed. We’ll email you as soon as it is complete."
-              : "We could not confirm this payment. Please try again or contact support.",
+          paymentStatus === "succeeded" && data.requiresAccount
+            ? "Your payment is confirmed. Create an account with the same email you used at checkout to activate your membership."
+            : paymentStatus === "succeeded"
+              ? "Your membership payment is confirmed. A receipt has been sent to your email."
+              : paymentStatus === "pending"
+                ? "Your payment is still being confirmed. We’ll email you as soon as it is complete."
+                : "We could not confirm this payment. Please try again or contact support.",
         );
       })
       .catch((error: unknown) => {
@@ -56,7 +60,9 @@ function PaymentSuccessPage() {
         ) : null}
         <p className="mt-5 text-sm leading-6 text-muted-foreground">{message}</p>
         <Button className="mt-7" asChild>
-          <Link to="/pricing">Back to pricing</Link>
+          <Link to={requiresAccount ? "/signup" : "/pricing"}>
+            {requiresAccount ? "Create your account" : "Back to pricing"}
+          </Link>
         </Button>
       </div>
     </PageShell>

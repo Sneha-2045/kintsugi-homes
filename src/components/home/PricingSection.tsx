@@ -34,39 +34,32 @@ const plans = [
 ];
 
 export function PricingSection() {
-  const [checkout, setCheckout] = useState<{ plan: string; method: string } | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [stripePlan, setStripePlan] = useState<(typeof plans)[number] | null>(null);
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { user, loading } = useAuth();
 
   async function startStripeCheckout(plan: (typeof plans)[number]) {
     if (loading) return;
-    if (!user) {
-      setStripePlan(null);
-      setCheckout({
-        plan: plan.name,
-        method: "Sign in to your account before starting secure checkout.",
-      });
-      return;
-    }
     setStartingPlan(plan.id);
     try {
-      const payload = await api<{ url: string }>("/api/stripe/create-checkout-session", {
-        method: "POST",
-        body: JSON.stringify({ plan: plan.id }),
-      });
+      const payload = await api<{ url: string }>(
+        user ? "/api/stripe/create-checkout-session" : "/api/stripe/create-guest-checkout-session",
+        {
+          method: "POST",
+          body: JSON.stringify({ plan: plan.id }),
+        },
+      );
       window.location.assign(payload.url);
     } catch (error) {
       setStripePlan(null);
-      setCheckout({
-        plan: plan.name,
-        method:
-          error instanceof ApiError && error.status === 401
-            ? "Please sign in before starting checkout."
-            : error instanceof Error
-              ? error.message
-              : "Unable to start checkout.",
-      });
+      setCheckoutError(
+        error instanceof ApiError && error.status === 401
+          ? "Unable to start checkout. Please try again."
+          : error instanceof Error
+            ? error.message
+            : "Unable to start checkout.",
+      );
       setStartingPlan(null);
     }
   }
@@ -107,26 +100,11 @@ export function PricingSection() {
                 <Button
                   variant={plan.cardVariant}
                   size="lg"
-                  onClick={() => {
-                    if (!user) {
-                      void startStripeCheckout(plan);
-                      return;
-                    }
-                    setStripePlan(plan);
-                  }}
+                  onClick={() => (user ? setStripePlan(plan) : void startStripeCheckout(plan))}
                   disabled={startingPlan !== null}
                 >
                   <CreditCard className="h-4 w-4" />
-                  {startingPlan === plan.id
-                    ? "Opening secure checkout…"
-                    : "Pay securely with Stripe"}
-                </Button>
-                <Button
-                  variant="paypal"
-                  size="lg"
-                  onClick={() => setCheckout({ plan: plan.name, method: "PayPal" })}
-                >
-                  Start with <span className="font-bold italic">PayPal</span>
+                  {startingPlan === plan.id ? "Opening secure checkout…" : "Pay Now"}
                 </Button>
               </div>
             </div>
@@ -146,26 +124,10 @@ export function PricingSection() {
         </p>
       </div>
 
-      <Modal open={!!checkout} onClose={() => setCheckout(null)} title="Checkout">
-        <p>
-          {checkout?.method === "PayPal"
-            ? "PayPal is not connected yet. Choose Stripe for secure card, wallet, Link, and eligible local payment methods."
-            : checkout?.method}
-        </p>
-        <dl className="mt-4 space-y-2 rounded-lg border border-border bg-elevated p-4 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Plan</dt>
-            <dd className="font-semibold text-foreground">{checkout?.plan}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Method</dt>
-            <dd className="font-semibold text-foreground">
-              {checkout?.method === "PayPal" ? "PayPal" : "Stripe"}
-            </dd>
-          </div>
-        </dl>
-        <Button className="mt-5 w-full" onClick={() => setCheckout(null)}>
-          Got it
+      <Modal open={!!checkoutError} onClose={() => setCheckoutError(null)} title="Checkout issue">
+        <p className="text-sm leading-6 text-muted-foreground">{checkoutError}</p>
+        <Button className="mt-5 w-full" onClick={() => setCheckoutError(null)}>
+          Close
         </Button>
       </Modal>
 
@@ -205,7 +167,7 @@ export function PricingSection() {
           </div>
 
           <div>
-            <p className="text-sm font-semibold text-foreground">Pay with Stripe</p>
+            <p className="text-sm font-semibold text-foreground">Payment details</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               Stripe securely displays the payment methods available for your location.
             </p>
@@ -233,7 +195,7 @@ export function PricingSection() {
             onClick={() => stripePlan && void startStripeCheckout(stripePlan)}
           >
             <BadgeCheck className="h-4 w-4" />
-            {startingPlan ? "Opening secure checkout…" : "Continue to Stripe"}
+            {startingPlan ? "Opening secure checkout…" : "Pay Now"}
           </Button>
         </div>
       </Modal>

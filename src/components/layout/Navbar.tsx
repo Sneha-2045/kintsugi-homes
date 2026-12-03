@@ -32,6 +32,7 @@ const primaryNavItems = [
   { label: "Investment", href: "/us-properties?category=Investment" },
   { label: "Explore markets", href: "/map" },
   { label: "Live Intelligence", href: "/live-intelligence" },
+  { label: "Articles", href: "/articles" },
   { label: "Careers", href: "/careers" },
 ] as const;
 
@@ -86,6 +87,14 @@ export function Navbar() {
           activeProps={{ className: "!bg-elevated !text-foreground" }}
         >
           Careers
+        </Link>
+
+        <Link
+          to="/articles"
+          className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground transition-all hover:bg-elevated hover:text-foreground xl:inline-flex 2xl:hidden"
+          activeProps={{ className: "!bg-elevated !text-foreground" }}
+        >
+          Articles
         </Link>
 
         <div className="ml-auto hidden items-center gap-3 2xl:flex">

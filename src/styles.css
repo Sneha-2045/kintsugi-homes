@@ -185,7 +185,7 @@ body {
 }
 
 .article-reading {
-  font-family: "Lora", Georgia, serif;
+  font-family: var(--font-sans);
   font-size: 1.125rem;
   line-height: 1.9;
   letter-spacing: 0.005em;

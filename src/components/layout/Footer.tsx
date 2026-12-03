@@ -21,6 +21,7 @@ const companyLinks = [
   { label: "US Property Listings", to: "/us-properties" },
   { label: "US Rental Market Snapshot", to: "/rental-market-report" },
   { label: "Live Intelligence", to: "/live-intelligence" },
+  { label: "Articles & Guides", to: "/articles" },
   { label: "Auction Listing FAQs", to: "/" },
   { label: "About Us", to: "/consult" },
   { label: "Careers", to: "/careers" },
@@ -61,13 +62,33 @@ export function Footer() {
             current details and sale terms with the original listing source.
           </p>
           <div className="mt-5 flex gap-2">
-            <a href="https://www.linkedin.com/company/143959298/" target="_blank" rel="noreferrer noopener" aria-label="Rylestate on LinkedIn" className="inline-grid h-10 w-10 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary-light">
+            <a
+              href="https://www.linkedin.com/company/143959298/"
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label="Rylestate on LinkedIn"
+              className="inline-grid h-10 w-10 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary-light"
+            >
               <Linkedin className="h-5 w-5" />
             </a>
-            <a href="https://in.pinterest.com/Rylestate/" target="_blank" rel="noreferrer noopener" aria-label="Rylestate on Pinterest" className="inline-grid h-10 w-10 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary-light">
-              <span className="font-serif text-xl font-bold" aria-hidden="true">P</span>
+            <a
+              href="https://in.pinterest.com/Rylestate/"
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label="Rylestate on Pinterest"
+              className="inline-grid h-10 w-10 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary-light"
+            >
+              <span className="font-serif text-xl font-bold" aria-hidden="true">
+                P
+              </span>
             </a>
-            <a href="https://www.youtube.com/@Rylestate" target="_blank" rel="noreferrer noopener" aria-label="Rylestate on YouTube" className="inline-grid h-10 w-10 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary-light">
+            <a
+              href="https://www.youtube.com/@Rylestate"
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label="Rylestate on YouTube"
+              className="inline-grid h-10 w-10 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary-light"
+            >
               <Youtube className="h-5 w-5" />
             </a>
           </div>
