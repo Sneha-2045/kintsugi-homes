@@ -83,11 +83,13 @@ function PricingPage() {
       window.location.assign(payload.url);
     } catch (error) {
       setPlan(
-        error instanceof ApiError && error.status === 401
-          ? "Unable to start checkout. Please try again."
-          : error instanceof Error
-            ? error.message
-            : "Unable to start checkout.",
+        error instanceof ApiError && error.status === 404
+          ? "Guest checkout is not available on the configured payment server yet. Deploy the latest backend and try again."
+          : error instanceof ApiError && error.status === 401
+            ? "Unable to start checkout. Please try again."
+            : error instanceof Error
+              ? error.message
+              : "Unable to start checkout.",
       );
       setStarting(false);
     }
