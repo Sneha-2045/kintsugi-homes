@@ -4,6 +4,8 @@ import {
   AuthSession,
   ApiRateLimit,
   AgentSyncLog,
+  Booking,
+  CareerApplication,
   ChatSession,
   ChatMessage,
   ContactInquiry,
@@ -14,6 +16,8 @@ import {
   KnowledgeBase,
   NewsletterSubscription,
   PasswordResetToken,
+  Payment,
+  Membership,
   PropertyComparison,
   PropertyGeocodeCache,
   PropertyModel,
@@ -24,6 +28,7 @@ import {
   SavedSearchMatch,
   SearchCache,
   StorageObject,
+  StripeWebhookEvent,
   User,
   UserPreference,
   mongoModels,
@@ -37,6 +42,8 @@ test("all application collections are registered as Mongoose models", () => {
       "apiRateLimits",
       "real_estate_agent_sync_logs",
       "real_estate_agents",
+      "bookings",
+      "careerApplications",
       "chat_sessions",
       "chat_messages",
       "contactInquiries",
@@ -45,8 +52,10 @@ test("all application collections are registered as Mongoose models", () => {
       "jobLeases",
       "listingIssueReports",
       "knowledgeBase",
+      "memberships",
       "newsletterSubscriptions",
       "passwordResetTokens",
+      "payments",
       "properties",
       "propertyGeocodeCache",
       "propertyComparisons",
@@ -56,10 +65,21 @@ test("all application collections are registered as Mongoose models", () => {
       "savedSearchMatches",
       "searchCache",
       "storageObjects",
+      "stripeWebhookEvents",
       "userPreferences",
       "users",
     ].sort(),
   );
+});
+
+test("guest memberships can persist an email before a user account is linked", () => {
+  assert.notEqual(Payment.schema.path("userId").isRequired, true);
+  assert.equal(Payment.schema.path("customerEmail").options["lowercase"], true);
+  assert.equal(Payment.schema.path("customerEmail").options["maxlength"], 254);
+  assert.equal(Membership.schema.path("userId").isRequired, true);
+  assert.equal(Booking.schema.path("userId").isRequired, true);
+  assert.ok(CareerApplication);
+  assert.ok(StripeWebhookEvent);
 });
 
 test("properties have unique source IDs, searchable text and bounded coordinates", () => {

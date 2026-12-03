@@ -1,10 +1,8 @@
-// Keep this aligned with the existing AI client, which already uses
-// VITE_API_BASE_URL in deployed environments. VITE_API_URL remains supported
-// for deployments created during the auth/Stripe rollout.
-const apiBase = (import.meta.env["VITE_API_URL"] ?? import.meta.env["VITE_API_BASE_URL"] ?? "").replace(
-  /\/$/,
-  "",
-);
+// VITE_API_BASE_URL is the current setting; keep VITE_API_URL as a fallback
+// for older deployments while ensuring a stale alias cannot override it.
+const apiBase = (import.meta.env["VITE_API_BASE_URL"] ?? import.meta.env["VITE_API_URL"] ?? "")
+  .trim()
+  .replace(/\/+$/, "");
 const accessTokenKey = "rylestate_access_token";
 
 let accessToken =
@@ -40,7 +38,10 @@ export async function api<T>(path: string, init: RequestInit = {}) {
     });
   } catch {
     const apiLocation = apiBase || "this site";
-    throw new ApiError(0, `Unable to reach the Rylestate API at ${apiLocation}. Check the API deployment and browser access.`);
+    throw new ApiError(
+      0,
+      `Unable to reach the Rylestate API at ${apiLocation}. Check the API deployment and browser access.`,
+    );
   }
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok)
@@ -49,8 +50,16 @@ export async function api<T>(path: string, init: RequestInit = {}) {
 }
 
 export async function uploadApi<T>(path: string, file: File) {
-  const response = await fetch(`${apiBase}${path}`, { method: "POST", body: file, credentials: "include", headers: { "Content-Type": file.type, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) } });
-  const body = await response.json().catch(() => ({})) as T & { error?: string };
+  const response = await fetch(`${apiBase}${path}`, {
+    method: "POST",
+    body: file,
+    credentials: "include",
+    headers: {
+      "Content-Type": file.type,
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+  });
+  const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new ApiError(response.status, body.error ?? "Upload failed.");
   return body;
 }
@@ -72,6 +81,7 @@ export async function localApi<T>(path: string, init: RequestInit = {}) {
     throw new ApiError(0, "Unable to reach this site's admin API.");
   }
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new ApiError(response.status, body.error ?? "Something went wrong. Please try again.");
+  if (!response.ok)
+    throw new ApiError(response.status, body.error ?? "Something went wrong. Please try again.");
   return body;
 }

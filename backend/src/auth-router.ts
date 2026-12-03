@@ -4,6 +4,7 @@ import { Router, type Request, type RequestHandler, type Response } from "expres
 import jwt from "jsonwebtoken";
 import { connectMongo } from "./mongo.ts";
 import { AuthSession, User } from "./models.ts";
+import { claimGuestMembership } from "./membership-service.ts";
 
 const router = Router();
 const ACCESS_COOKIE = "rylestate_access";
@@ -232,6 +233,7 @@ async function signup(request: Request, response: Response) {
     roles: ["user"],
   });
   await user.save();
+  await claimGuestMembership(email, user._id);
   const safe = safeUser(user);
   const accessToken = await issueSession(request, response, safe);
   return response.status(201).json({ user: safe, accessToken });
@@ -248,6 +250,7 @@ router.post("/login", async (request, response) => {
   const matches = user?.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
   if (!user || !matches || user.disabledAt)
     throw new AuthError(401, "Email or password is incorrect.");
+  await claimGuestMembership(email, user._id);
   const safe = safeUser(user);
   const accessToken = await issueSession(request, response, safe);
   return response.json({ user: safe, accessToken });

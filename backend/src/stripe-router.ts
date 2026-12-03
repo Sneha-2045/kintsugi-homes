@@ -2,7 +2,8 @@ import { Router, type Request, type Response } from "express";
 import mongoose from "mongoose";
 import Stripe from "stripe";
 import { authenticate, type AuthenticatedRequest } from "./auth-router.ts";
-import { Membership, Payment, StripeWebhookEvent, User } from "./models.ts";
+import { Payment, StripeWebhookEvent, User } from "./models.ts";
+import { activateMembershipForPayment } from "./membership-service.ts";
 
 const router = Router();
 
@@ -53,27 +54,6 @@ function authenticatedUser(request: Request) {
   return user;
 }
 
-async function updateMembership(payment: {
-  userId: mongoose.Types.ObjectId;
-  plan: PlanId;
-  _id: unknown;
-  stripeSubscriptionId?: string;
-}) {
-  await Membership.findOneAndUpdate(
-    { userId: payment.userId },
-    {
-      $set: {
-        plan: payment.plan,
-        status: "active",
-        stripeSubscriptionId: payment.stripeSubscriptionId,
-        activatedAt: new Date(),
-        lastPaymentId: payment._id,
-      },
-    },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
-  );
-}
-
 async function markSucceeded(
   paymentId: string,
   values: {
@@ -81,6 +61,7 @@ async function markSucceeded(
     sessionId?: string;
     subscriptionId?: string;
     transactionId?: string;
+    customerEmail?: string;
   },
 ) {
   const payment = await Payment.findByIdAndUpdate(
@@ -93,6 +74,7 @@ async function markSucceeded(
         ...(values.sessionId ? { stripeCheckoutSessionId: values.sessionId } : {}),
         ...(values.subscriptionId ? { stripeSubscriptionId: values.subscriptionId } : {}),
         ...(values.transactionId ? { transactionId: values.transactionId } : {}),
+        ...(values.customerEmail ? { customerEmail: values.customerEmail.toLowerCase() } : {}),
       },
       $unset: { failureMessage: 1 },
     },
@@ -107,14 +89,16 @@ async function markSucceeded(
           ...(values.sessionId ? { stripeCheckoutSessionId: values.sessionId } : {}),
           ...(values.subscriptionId ? { stripeSubscriptionId: values.subscriptionId } : {}),
           ...(values.transactionId ? { transactionId: values.transactionId } : {}),
+          ...(values.customerEmail ? { customerEmail: values.customerEmail.toLowerCase() } : {}),
         },
       },
     );
     return;
   }
-  await updateMembership(
+  await activateMembershipForPayment(
     payment as unknown as {
-      userId: mongoose.Types.ObjectId;
+      userId?: mongoose.Types.ObjectId;
+      customerEmail?: string;
       plan: PlanId;
       _id: unknown;
       stripeSubscriptionId?: string;
@@ -182,6 +166,69 @@ router.post("/create-checkout-session", authenticate, async (request, response) 
   return response.status(201).json({ id: session.id, url: session.url });
 });
 
+router.post("/create-guest-checkout-session", async (request, response) => {
+  requireSameOrigin(request);
+  const planId = selectedPlan(request.body?.plan);
+  const plan = plans[planId];
+  const payment = await Payment.create({
+    plan: planId,
+    kind: "membership",
+    amount: plan.amount,
+    currency: "USD",
+    status: "pending",
+  });
+
+  try {
+    const session = await stripeClient().checkout.sessions.create(
+      {
+        mode: "subscription",
+        client_reference_id: String(payment._id),
+        metadata: { paymentId: String(payment._id), plan: planId, guest: "true" },
+        subscription_data: { metadata: { paymentId: String(payment._id), plan: planId } },
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "usd",
+              product_data: { name: plan.label },
+              unit_amount: plan.amount,
+              recurring: { interval: plan.interval },
+            },
+          },
+        ],
+        success_url: `${applicationUrl()}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${applicationUrl()}/payment/cancelled?payment_id=${payment._id}`,
+      },
+      { idempotencyKey: `guest-membership-checkout-${payment._id}` },
+    );
+
+    await Payment.updateOne(
+      { _id: payment._id },
+      { $set: { stripeCheckoutSessionId: session.id } },
+    );
+    return response.status(201).json({ id: session.id, url: session.url });
+  } catch (error) {
+    await Payment.updateOne(
+      { _id: payment._id, status: "pending" },
+      { $set: { status: "failed" } },
+    );
+    if (error instanceof StripeRouteError) throw error;
+    const stripeError = error as {
+      type?: string;
+      code?: string;
+      statusCode?: number;
+      requestId?: string;
+    };
+    console.error("[Stripe] guest checkout session creation failed", {
+      type: stripeError?.type,
+      code: stripeError?.code,
+      statusCode: stripeError?.statusCode,
+      requestId: stripeError?.requestId,
+    });
+    throw new StripeRouteError(502, "Secure checkout could not be started. Please try again.");
+  }
+});
+
 router.post("/create-payment-intent", authenticate, async (request, response) => {
   requireSameOrigin(request);
   const user = authenticatedUser(request);
@@ -208,21 +255,18 @@ router.post("/create-payment-intent", authenticate, async (request, response) =>
     .json({ paymentId: String(payment._id), clientSecret: intent.client_secret });
 });
 
-router.get("/payment-status/:id", authenticate, async (request, response) => {
-  const user = authenticatedUser(request);
+router.get("/payment-status/:id", async (request, response) => {
   const id = request.params["id"];
   const payment = await Payment.findOne({
-    userId: user.id,
-    $or: [
-      ...(mongoose.isObjectIdOrHexString(id) ? [{ _id: id }] : []),
-      { stripeCheckoutSessionId: id },
-      { stripePaymentIntentId: id },
-    ],
+    stripeCheckoutSessionId: id,
   }).select(
-    "plan amount currency status stripeCheckoutSessionId stripePaymentIntentId paidAt failureMessage",
+    "userId plan amount currency status stripeCheckoutSessionId stripePaymentIntentId paidAt failureMessage",
   );
   if (!payment) throw new StripeRouteError(404, "Payment not found.");
-  return response.json({ payment });
+  return response.json({
+    payment,
+    requiresAccount: payment.status === "succeeded" && !payment.userId,
+  });
 });
 
 export async function stripeWebhook(request: Request, response: Response) {
@@ -273,6 +317,7 @@ export async function stripeWebhook(request: Request, response: Response) {
     if (paymentId && session.payment_status === "paid")
       await markSucceeded(paymentId, {
         sessionId: session.id,
+        customerEmail: session.customer_details?.email ?? session.customer_email ?? undefined,
         ...(subscriptionId ? { subscriptionId } : {}),
       });
   } else if (event.type === "checkout.session.expired") {
