@@ -41,6 +41,7 @@ import { Route as ApiLiveIntelligenceRouteImport } from './routes/api.live-intel
 import { Route as ApiPropertiesRouteImport } from './routes/api.properties'
 import { Route as ApiPropertyIntelligenceRouteImport } from './routes/api.property-intelligence'
 import { Route as ApiRentalsRouteImport } from './routes/api.rentals'
+import { Route as ArticlesSlugRouteImport } from './routes/articles_.$slug'
 import { Route as CategorySlugRouteImport } from './routes/category.$slug'
 import { Route as NegotiationsIndexRouteImport } from './routes/negotiations.index'
 import { Route as NegotiationsIdRouteImport } from './routes/negotiations.$id'
@@ -231,6 +232,11 @@ const ApiPropertyIntelligenceRoute = ApiPropertyIntelligenceRouteImport.update({
 const ApiRentalsRoute = ApiRentalsRouteImport.update({
   id: '/api/rentals',
   path: '/api/rentals',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArticlesSlugRoute = ArticlesSlugRouteImport.update({
+  id: '/articles_/$slug',
+  path: '/articles/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CategorySlugRoute = CategorySlugRouteImport.update({
@@ -429,6 +435,7 @@ export interface FileRoutesByFullPath {
   '/api/properties': typeof ApiPropertiesRouteWithChildren
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
+  '/articles/$slug': typeof ArticlesSlugRoute
   '/category/$slug': typeof CategorySlugRoute
   '/negotiations/$id': typeof NegotiationsIdRoute
   '/negotiations/requests': typeof NegotiationsRequestsRoute
@@ -494,6 +501,7 @@ export interface FileRoutesByTo {
   '/api/properties': typeof ApiPropertiesRouteWithChildren
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
+  '/articles/$slug': typeof ArticlesSlugRoute
   '/category/$slug': typeof CategorySlugRoute
   '/negotiations/$id': typeof NegotiationsIdRoute
   '/negotiations/requests': typeof NegotiationsRequestsRoute
@@ -561,6 +569,7 @@ export interface FileRoutesById {
   '/api/properties': typeof ApiPropertiesRouteWithChildren
   '/api/property-intelligence': typeof ApiPropertyIntelligenceRouteWithChildren
   '/api/rentals': typeof ApiRentalsRouteWithChildren
+  '/articles_/$slug': typeof ArticlesSlugRoute
   '/category/$slug': typeof CategorySlugRoute
   '/negotiations/$id': typeof NegotiationsIdRoute
   '/negotiations/requests': typeof NegotiationsRequestsRoute
@@ -628,6 +637,7 @@ export interface FileRouteTypes {
     | '/api/properties'
     | '/api/property-intelligence'
     | '/api/rentals'
+    | '/articles/$slug'
     | '/category/$slug'
     | '/negotiations/$id'
     | '/negotiations/requests'
@@ -693,6 +703,7 @@ export interface FileRouteTypes {
     | '/api/properties'
     | '/api/property-intelligence'
     | '/api/rentals'
+    | '/articles/$slug'
     | '/category/$slug'
     | '/negotiations/$id'
     | '/negotiations/requests'
@@ -759,6 +770,7 @@ export interface FileRouteTypes {
     | '/api/properties'
     | '/api/property-intelligence'
     | '/api/rentals'
+    | '/articles_/$slug'
     | '/category/$slug'
     | '/negotiations/$id'
     | '/negotiations/requests'
@@ -825,6 +837,7 @@ export interface RootRouteChildren {
   ApiPropertiesRoute: typeof ApiPropertiesRouteWithChildren
   ApiPropertyIntelligenceRoute: typeof ApiPropertyIntelligenceRouteWithChildren
   ApiRentalsRoute: typeof ApiRentalsRouteWithChildren
+  ArticlesSlugRoute: typeof ArticlesSlugRoute
   CategorySlugRoute: typeof CategorySlugRoute
   NegotiationsIdRoute: typeof NegotiationsIdRoute
   NegotiationsRequestsRoute: typeof NegotiationsRequestsRoute
@@ -1067,6 +1080,13 @@ declare module '@tanstack/react-router' {
       path: '/api/rentals'
       fullPath: '/api/rentals'
       preLoaderRoute: typeof ApiRentalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/articles_/$slug': {
+      id: '/articles_/$slug'
+      path: '/articles/$slug'
+      fullPath: '/articles/$slug'
+      preLoaderRoute: typeof ArticlesSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/category/$slug': {
@@ -1450,6 +1470,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPropertiesRoute: ApiPropertiesRouteWithChildren,
   ApiPropertyIntelligenceRoute: ApiPropertyIntelligenceRouteWithChildren,
   ApiRentalsRoute: ApiRentalsRouteWithChildren,
+  ArticlesSlugRoute: ArticlesSlugRoute,
   CategorySlugRoute: CategorySlugRoute,
   NegotiationsIdRoute: NegotiationsIdRoute,
   NegotiationsRequestsRoute: NegotiationsRequestsRoute,

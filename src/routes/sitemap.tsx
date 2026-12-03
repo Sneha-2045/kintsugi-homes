@@ -5,13 +5,16 @@ import { propertyCategories, properties } from "@/data/properties";
 import { usListings } from "@/data/us-listings";
 import { regions } from "@/data/regions";
 import { prefectures } from "@/data/prefectures";
-import { articles } from "@/data/articles";
+import { blogPosts } from "@/data/blog-posts";
 import { bulkListings } from "@/data/bulk-listings";
 import { moreProperties } from "@/data/more-properties";
 import { getUsLocationDirectory } from "@/lib/rental-seo.functions";
 import { stateNames } from "@/lib/us-states";
 
-export const Route = createFileRoute("/sitemap")({ loader: () => getUsLocationDirectory(), component: SitemapPage });
+export const Route = createFileRoute("/sitemap")({
+  loader: () => getUsLocationDirectory(),
+  component: SitemapPage,
+});
 
 type SitemapLink = { label: string; href: string };
 
@@ -46,7 +49,10 @@ function LinkGroup({
                 className="group flex min-h-10 items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-elevated hover:text-primary-light"
               >
                 <span>{link.label}</span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
+                <ArrowUpRight
+                  className="h-4 w-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                  aria-hidden="true"
+                />
               </a>
             </li>
           ))}
@@ -66,10 +72,16 @@ function SitemapPage() {
   ]);
   const japanListingLinks = properties
     .filter((property) => property.sourceUrl && !demoJapanIds.has(property.id))
-    .map((property) => ({ label: property.title, href: `/property/${encodeURIComponent(property.id)}` }));
+    .map((property) => ({
+      label: property.title,
+      href: `/property/${encodeURIComponent(property.id)}`,
+    }));
   const usListingLinks = usListings
     .filter((property) => property.sourceUrl && property.lastCheckedAt)
-    .map((property) => ({ label: property.title, href: `/property/${encodeURIComponent(property.id)}` }));
+    .map((property) => ({
+      label: property.title,
+      href: `/property/${encodeURIComponent(property.id)}`,
+    }));
   const locationGroups = new Map<string, SitemapLink[]>();
   for (const location of locations) {
     const state = stateNames[location.state] ?? location.state;
@@ -77,7 +89,8 @@ function SitemapPage() {
     const links = locationGroups.get(location.state) ?? [];
     links.push({ label: `${location.city} Real Estate`, href });
     if (location.rentalCount) links.push({ label: `${location.city} Rental Properties`, href });
-    if (location.foreclosureCount) links.push({ label: `${location.city} Foreclosure Homes`, href });
+    if (location.foreclosureCount)
+      links.push({ label: `${location.city} Foreclosure Homes`, href });
     if (location.saleCount) links.push({ label: `${location.city} Homes for Sale`, href });
     locationGroups.set(location.state, links);
   }
@@ -90,7 +103,9 @@ function SitemapPage() {
       <section className="mb-7 rounded-2xl border border-border bg-card p-6">
         <h2 className="text-xl font-semibold">Browse US real estate by location</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Explore cities with available rental, foreclosure, and home-sale inventory from Rylestate’s connected listing feeds and active property records. Listings and availability vary by source.
+          Explore cities with available rental, foreclosure, and home-sale inventory from
+          Rylestate’s connected listing feeds and active property records. Listings and availability
+          vary by source.
         </p>
       </section>
       <div className="grid grid-cols-1 gap-5">
@@ -118,7 +133,10 @@ function SitemapPage() {
             { label: "🇯🇵 Japan properties", href: "/japan-properties" },
             ...propertyCategories
               .filter((category) => category.count > 0)
-              .map((category) => ({ label: `${category.title} in Japan`, href: `/category/${encodeURIComponent(category.slug)}` })),
+              .map((category) => ({
+                label: `${category.title} in Japan`,
+                href: `/category/${encodeURIComponent(category.slug)}`,
+              })),
           ]}
         />
         <LinkGroup
@@ -128,17 +146,28 @@ function SitemapPage() {
           links={[
             ...regions
               .filter((region) => region.count > 0)
-              .map((region) => ({ label: `${region.name} region`, href: `/region/${encodeURIComponent(region.slug)}` })),
+              .map((region) => ({
+                label: `${region.name} region`,
+                href: `/region/${encodeURIComponent(region.slug)}`,
+              })),
             ...prefectures
               .filter((prefecture) => prefecture.count > 0)
-              .map((prefecture) => ({ label: `${prefecture.name} Prefecture`, href: `/prefecture/${encodeURIComponent(prefecture.slug)}` })),
+              .map((prefecture) => ({
+                label: `${prefecture.name} Prefecture`,
+                href: `/prefecture/${encodeURIComponent(prefecture.slug)}`,
+              })),
           ]}
         />
         <LinkGroup
           title="Guides and articles"
-          description="Read practical guides and learn about Japanese homes."
+          description="Browse practical US housing guides and articles."
           icon={FileText}
-          links={articles.map((article) => ({ label: article.title, href: "/articles" }))}
+          links={[
+            ...blogPosts.map((post) => ({
+              label: post.title,
+              href: `/articles/${encodeURIComponent(post.slug)}`,
+            })),
+          ]}
         />
         {japanListingLinks.length > 0 ? (
           <LinkGroup
@@ -165,7 +194,11 @@ function SitemapPage() {
         ))}
       </div>
       <p className="mt-8 text-sm text-muted-foreground">
-        Search engines can use the <a href="/sitemap.xml" className="font-medium text-primary-light hover:underline">XML sitemap</a>.
+        Search engines can use the{" "}
+        <a href="/sitemap.xml" className="font-medium text-primary-light hover:underline">
+          XML sitemap
+        </a>
+        .
       </p>
     </PageShell>
   );

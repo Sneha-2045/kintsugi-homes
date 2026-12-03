@@ -13,28 +13,46 @@ export async function loadSitemapData() {
   });
 
   try {
-    const [japanModule, usModule, foreclosureModule, tranchiModule, articleModule, regionModule, prefectureModule, bulkModule, moreModule, rentalModule, statesModule, mongoModule, modelsModule] =
-      await Promise.all([
-        server.ssrLoadModule("/src/data/properties.ts"),
-        server.ssrLoadModule("/src/data/us-listings.ts"),
-        server.ssrLoadModule("/src/data/apify-foreclosures.ts"),
-        server.ssrLoadModule("/src/data/tranchi-properties.ts"),
-        server.ssrLoadModule("/src/data/articles.ts"),
-        server.ssrLoadModule("/src/data/regions.ts"),
-        server.ssrLoadModule("/src/data/prefectures.ts"),
-        server.ssrLoadModule("/src/data/bulk-listings.ts"),
-        server.ssrLoadModule("/src/data/more-properties.ts"),
-        server.ssrLoadModule("/src/lib/apify-rentals.server.ts"),
-        server.ssrLoadModule("/src/lib/us-states.ts"),
-        server.ssrLoadModule("/src/server/mongo.ts"),
-        server.ssrLoadModule("/src/server/models.ts"),
-      ]);
+    const [
+      japanModule,
+      usModule,
+      foreclosureModule,
+      tranchiModule,
+      articleModule,
+      blogModule,
+      regionModule,
+      prefectureModule,
+      bulkModule,
+      moreModule,
+      rentalModule,
+      statesModule,
+      mongoModule,
+      modelsModule,
+    ] = await Promise.all([
+      server.ssrLoadModule("/src/data/properties.ts"),
+      server.ssrLoadModule("/src/data/us-listings.ts"),
+      server.ssrLoadModule("/src/data/apify-foreclosures.ts"),
+      server.ssrLoadModule("/src/data/tranchi-properties.ts"),
+      server.ssrLoadModule("/src/data/articles.ts"),
+      server.ssrLoadModule("/src/data/blog-posts.ts"),
+      server.ssrLoadModule("/src/data/regions.ts"),
+      server.ssrLoadModule("/src/data/prefectures.ts"),
+      server.ssrLoadModule("/src/data/bulk-listings.ts"),
+      server.ssrLoadModule("/src/data/more-properties.ts"),
+      server.ssrLoadModule("/src/lib/apify-rentals.server.ts"),
+      server.ssrLoadModule("/src/lib/us-states.ts"),
+      server.ssrLoadModule("/src/server/mongo.ts"),
+      server.ssrLoadModule("/src/server/models.ts"),
+    ]);
 
     let rentals = [];
     try {
       rentals = await rentalModule.getApifyRentalInventory();
     } catch (error) {
-      console.warn("Could not load the live rental feed for sitemap generation:", error instanceof Error ? error.message : error);
+      console.warn(
+        "Could not load the live rental feed for sitemap generation:",
+        error instanceof Error ? error.message : error,
+      );
     }
 
     let databaseProperties = [];
@@ -45,9 +63,14 @@ export async function loadSitemapData() {
         status: { $in: ["published", "active"] },
         city: { $type: "string", $ne: "" },
         state: { $type: "string", $ne: "" },
-      }).select("city state listingType foreclosureStatus sourceListingId updatedAt").limit(50_000).lean();
+      })
+        .select("city state listingType foreclosureStatus sourceListingId updatedAt")
+        .limit(50_000)
+        .lean();
     } catch {
-      console.warn("Could not load active MongoDB listings for sitemap generation; continuing with feed data.");
+      console.warn(
+        "Could not load active MongoDB listings for sitemap generation; continuing with feed data.",
+      );
     }
 
     return {
@@ -57,6 +80,7 @@ export async function loadSitemapData() {
       tranchiProperties: tranchiModule.tranchiProperties,
       databaseProperties,
       articles: articleModule.articles,
+      blogPosts: blogModule.blogPosts,
       regions: regionModule.regions,
       prefectures: prefectureModule.prefectures,
       categories: japanModule.propertyCategories,
@@ -73,7 +97,7 @@ export async function loadSitemapData() {
 }
 
 function lastModified(record) {
-  const value = record.updated_at ?? record.updatedAt ?? record.lastModified;
+  const value = record.updated_at ?? record.updatedAt ?? record.lastModified ?? record.publishedAt;
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return undefined;
   return new Date(value).toISOString().slice(0, 10);
 }
@@ -107,12 +131,7 @@ export function buildSitemapGroups(data) {
   const propertyEntries = (properties) =>
     properties.flatMap((property) => {
       const id = property?.id;
-      if (
-        typeof id !== "string" ||
-        !id.trim() ||
-        /[/?#]/.test(id) ||
-        detailIds.has(id)
-      ) {
+      if (typeof id !== "string" || !id.trim() || /[/?#]/.test(id) || detailIds.has(id)) {
         return [];
       }
       detailIds.add(id);
@@ -137,12 +156,19 @@ export function buildSitemapGroups(data) {
     ),
   );
 
-  const databasePropertyEntries = propertyEntries((data.databaseProperties ?? []).map((property) => ({
-    id: String(property._id),
-    ...(property.updatedAt
-      ? { updatedAt: property.updatedAt instanceof Date ? property.updatedAt.toISOString() : property.updatedAt }
-      : {}),
-  })));
+  const databasePropertyEntries = propertyEntries(
+    (data.databaseProperties ?? []).map((property) => ({
+      id: String(property._id),
+      ...(property.updatedAt
+        ? {
+            updatedAt:
+              property.updatedAt instanceof Date
+                ? property.updatedAt.toISOString()
+                : property.updatedAt,
+          }
+        : {}),
+    })),
+  );
 
   const allLocationProperties = [
     ...data.usProperties,
@@ -163,34 +189,63 @@ export function buildSitemapGroups(data) {
   const groups = [
     { name: "pages", entries: uniqueEntries([...staticPages, ...categories]) },
     { name: "japan-properties", entries: uniqueEntries(japanProperties) },
-    { name: "us-properties", entries: uniqueEntries([...usProperties, ...databasePropertyEntries]) },
+    {
+      name: "us-properties",
+      entries: uniqueEntries([...usProperties, ...databasePropertyEntries]),
+    },
     {
       name: "rentals",
-      entries: uniqueEntries(data.rentals.flatMap((rental) => {
-        if (!rental.zpid || !/^[A-Za-z0-9_-]{1,100}$/.test(rental.zpid)) return [];
-        const path = `/rentals/${encodeURIComponent(rental.zpid)}`;
-        return [{ path, lastmod: lastModified(rental) }];
-      })),
+      entries: uniqueEntries(
+        data.rentals.flatMap((rental) => {
+          if (!rental.zpid || !/^[A-Za-z0-9_-]{1,100}$/.test(rental.zpid)) return [];
+          const path = `/rentals/${encodeURIComponent(rental.zpid)}`;
+          return [{ path, lastmod: lastModified(rental) }];
+        }),
+      ),
     },
     { name: "japan-locations", entries: uniqueEntries(locations) },
     {
       name: "locations",
-      entries: uniqueEntries([...new Map([...data.rentals, ...allLocationProperties].flatMap((listing) => {
-        const city = String(listing.city ?? listing.location?.split(",")[0] ?? "").trim().replace(/\s+/g, " ");
-        const rawState = String(listing.state ?? listing.prefecture ?? "").trim();
-        const stateCode = /^[A-Z]{2}$/i.test(rawState)
-          ? rawState.toUpperCase()
-          : Object.entries(data.stateNames).find(([, name]) => name.toLowerCase() === rawState.toLowerCase())?.[0];
-        const slug = (value) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-        if (!city || !stateCode) return [];
-        const stateName = data.stateNames[stateCode] ?? stateCode;
-        const path = `/real-estate/${slug(stateName)}/${slug(city)}`;
-        return [[path, { path }]];
-      })).values()]),
+      entries: uniqueEntries([
+        ...new Map(
+          [...data.rentals, ...allLocationProperties].flatMap((listing) => {
+            const city = String(listing.city ?? listing.location?.split(",")[0] ?? "")
+              .trim()
+              .replace(/\s+/g, " ");
+            const rawState = String(listing.state ?? listing.prefecture ?? "").trim();
+            const stateCode = /^[A-Z]{2}$/i.test(rawState)
+              ? rawState.toUpperCase()
+              : Object.entries(data.stateNames).find(
+                  ([, name]) => name.toLowerCase() === rawState.toLowerCase(),
+                )?.[0];
+            const slug = (value) =>
+              value
+                .normalize("NFKD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .trim()
+                .replace(/&/g, " and ")
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-|-$/g, "");
+            if (!city || !stateCode) return [];
+            const stateName = data.stateNames[stateCode] ?? stateCode;
+            const path = `/real-estate/${slug(stateName)}/${slug(city)}`;
+            return [[path, { path }]];
+          }),
+        ).values(),
+      ]),
     },
     {
       name: "articles",
-      entries: data.articles.length > 0 ? [{ path: "/articles" }] : [],
+      entries: uniqueEntries([
+        ...(data.articles.length > 0 || (data.blogPosts ?? []).length > 0
+          ? [{ path: "/articles" }]
+          : []),
+        ...(data.blogPosts ?? []).map((post) => ({
+          path: `/articles/${encodeURIComponent(post.slug)}`,
+          lastmod: lastModified(post),
+        })),
+      ]),
     },
   ].filter((group) => group.entries.length > 0);
 
