@@ -21,6 +21,7 @@ const companyLinks = [
   { label: "US Property Listings", to: "/us-properties" },
   { label: "US Rental Market Snapshot", to: "/rental-market-report" },
   { label: "Live Intelligence", to: "/live-intelligence" },
+  { label: "Land Intelligence", to: "/land-intelligence" },
   { label: "Articles & Guides", to: "/articles" },
   { label: "Auction Listing FAQs", to: "/" },
   { label: "About Us", to: "/consult" },

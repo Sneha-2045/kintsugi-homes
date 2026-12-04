@@ -11,6 +11,7 @@ const navItems = [
   { label: "MLS Listings", to: "/properties" },
   { label: "Property Intelligence", to: "/property-intelligence" },
   { label: "Live Intelligence", to: "/live-intelligence" },
+  { label: "Land Intelligence", to: "/land-intelligence" },
   { label: "Japan Properties", to: "/japan-properties", icon: "🇯🇵" },
   { label: "Search", to: "/search" },
   { label: "Find an Agent", to: "/find-an-agent" },
@@ -32,6 +33,7 @@ const primaryNavItems = [
   { label: "Investment", href: "/us-properties?category=Investment" },
   { label: "Explore markets", href: "/map" },
   { label: "Live Intelligence", href: "/live-intelligence" },
+  { label: "Land Intelligence", href: "/land-intelligence" },
   { label: "Articles", href: "/articles" },
   { label: "Careers", href: "/careers" },
 ] as const;

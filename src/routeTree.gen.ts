@@ -19,6 +19,7 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DataPrivacyRouteImport } from './routes/data-privacy'
 import { Route as FindAnAgentRouteImport } from './routes/find-an-agent'
 import { Route as JapanPropertiesRouteImport } from './routes/japan-properties'
+import { Route as LandIntelligenceRouteImport } from './routes/land-intelligence'
 import { Route as LiveIntelligenceRouteImport } from './routes/live-intelligence'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
@@ -122,6 +123,11 @@ const FindAnAgentRoute = FindAnAgentRouteImport.update({
 const JapanPropertiesRoute = JapanPropertiesRouteImport.update({
   id: '/japan-properties',
   path: '/japan-properties',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LandIntelligenceRoute = LandIntelligenceRouteImport.update({
+  id: '/land-intelligence',
+  path: '/land-intelligence',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LiveIntelligenceRoute = LiveIntelligenceRouteImport.update({
@@ -413,6 +419,7 @@ export interface FileRoutesByFullPath {
   '/data-privacy': typeof DataPrivacyRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
+  '/land-intelligence': typeof LandIntelligenceRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
@@ -479,6 +486,7 @@ export interface FileRoutesByTo {
   '/data-privacy': typeof DataPrivacyRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
+  '/land-intelligence': typeof LandIntelligenceRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
@@ -547,6 +555,7 @@ export interface FileRoutesById {
   '/data-privacy': typeof DataPrivacyRoute
   '/find-an-agent': typeof FindAnAgentRoute
   '/japan-properties': typeof JapanPropertiesRoute
+  '/land-intelligence': typeof LandIntelligenceRoute
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
@@ -615,6 +624,7 @@ export interface FileRouteTypes {
     | '/data-privacy'
     | '/find-an-agent'
     | '/japan-properties'
+    | '/land-intelligence'
     | '/live-intelligence'
     | '/login'
     | '/map'
@@ -681,6 +691,7 @@ export interface FileRouteTypes {
     | '/data-privacy'
     | '/find-an-agent'
     | '/japan-properties'
+    | '/land-intelligence'
     | '/live-intelligence'
     | '/login'
     | '/map'
@@ -748,6 +759,7 @@ export interface FileRouteTypes {
     | '/data-privacy'
     | '/find-an-agent'
     | '/japan-properties'
+    | '/land-intelligence'
     | '/live-intelligence'
     | '/login'
     | '/map'
@@ -816,6 +828,7 @@ export interface RootRouteChildren {
   DataPrivacyRoute: typeof DataPrivacyRoute
   FindAnAgentRoute: typeof FindAnAgentRoute
   JapanPropertiesRoute: typeof JapanPropertiesRoute
+  LandIntelligenceRoute: typeof LandIntelligenceRoute
   LiveIntelligenceRoute: typeof LiveIntelligenceRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
@@ -926,6 +939,13 @@ declare module '@tanstack/react-router' {
       path: '/japan-properties'
       fullPath: '/japan-properties'
       preLoaderRoute: typeof JapanPropertiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/land-intelligence': {
+      id: '/land-intelligence'
+      path: '/land-intelligence'
+      fullPath: '/land-intelligence'
+      preLoaderRoute: typeof LandIntelligenceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/live-intelligence': {
@@ -1449,6 +1469,7 @@ const rootRouteChildren: RootRouteChildren = {
   DataPrivacyRoute: DataPrivacyRoute,
   FindAnAgentRoute: FindAnAgentRoute,
   JapanPropertiesRoute: JapanPropertiesRoute,
+  LandIntelligenceRoute: LandIntelligenceRoute,
   LiveIntelligenceRoute: LiveIntelligenceRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,

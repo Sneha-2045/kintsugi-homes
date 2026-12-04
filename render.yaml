@@ -19,6 +19,12 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: REGRID_API_KEY
+        sync: false
+      - key: CENSUS_API_KEY
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
       - key: RENTCAST_API_KEY
         sync: false
       - key: REPLIERS_API_KEY

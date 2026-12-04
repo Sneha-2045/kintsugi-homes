@@ -6,6 +6,7 @@ import { bookingRouter } from "./booking-router.ts";
 import { apiErrorHandler, chatRouter, mongoRateLimit } from "./chat-router.ts";
 import { seedKnowledgeBase } from "./knowledge-base.ts";
 import { initializeMongo, isMongoConnectivityError, safeMongoError } from "./mongo.ts";
+import { landIntelligenceRouter } from "./land-intelligence-router.ts";
 import { propertyRouter } from "./property-router.ts";
 import { stripeRouter, stripeWebhook } from "./stripe-router.ts";
 import { userRouter } from "./user-router.ts";
@@ -19,7 +20,11 @@ const clientOrigins = new Set(clientOrigin ? [clientOrigin] : []);
 for (const configuredOrigin of (process.env["CLIENT_ORIGINS"] ?? "").split(",")) {
   const value = configuredOrigin.trim();
   if (!value) continue;
-  try { clientOrigins.add(new URL(value).origin); } catch { throw new Error("CLIENT_ORIGINS must contain comma-separated valid origins."); }
+  try {
+    clientOrigins.add(new URL(value).origin);
+  } catch {
+    throw new Error("CLIENT_ORIGINS must contain comma-separated valid origins.");
+  }
 }
 if (clientOrigin) {
   const originUrl = new URL(clientOrigin);
@@ -44,7 +49,8 @@ app.use("/api", (request, response, next) => {
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     response.setHeader("Vary", "Origin");
   }
-  if (request.method === "OPTIONS") return response.sendStatus(origin && clientOrigins.has(origin) ? 204 : 403);
+  if (request.method === "OPTIONS")
+    return response.sendStatus(origin && clientOrigins.has(origin) ? 204 : 403);
   if (origin && clientOrigin && !clientOrigins.has(origin))
     return response.status(403).json({ error: "Origin not allowed." });
   return next();
@@ -60,6 +66,12 @@ app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRoute
 app.use("/api/bookings", express.json({ limit: "32kb" }), mongoRateLimit, bookingRouter);
 app.use("/api/stripe", express.json({ limit: "32kb" }), mongoRateLimit, stripeRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
+app.use(
+  "/api/land-intelligence",
+  express.json({ limit: "32kb" }),
+  mongoRateLimit,
+  landIntelligenceRouter,
+);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);
 app.use("/api/admin/agents", express.json({ limit: "32kb" }), mongoRateLimit, adminAgentRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
