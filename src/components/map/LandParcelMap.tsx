@@ -38,7 +38,20 @@ const satelliteStyle = {
     { id: "labels", type: "raster" as const, source: "labels", paint: { "raster-opacity": 0.8 } },
   ],
 };
-const standardStyle = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+const standardStyle: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    openstreetmap: {
+      type: "raster",
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution:
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    },
+  },
+  layers: [{ id: "openstreetmap", type: "raster", source: "openstreetmap" }],
+};
 const parcelData: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 export function LandParcelMap({

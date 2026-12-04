@@ -19,16 +19,19 @@ const inputSchema = z
       message: "Enter a US address, APN, or map coordinates.",
     },
   );
+const suggestionSchema = z.object({
+  field: z.enum(["address", "apn"]),
+  query: z.string().trim().min(3).max(200),
+});
 const sources = {
   regrid: "https://support.regrid.com/docs/api-endpoint-overview",
-  censusGeocoder: "https://geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html",
+  osmGeocoder: "https://nominatim.openstreetmap.org/search",
+  osmAmenities: "https://overpass-api.de/api/interpreter",
   usgs: "https://epqs.nationalmap.gov/v1/docs/",
   fema: "https://hazards.fema.gov/gis/nfhl/rest/services/public/NFHL/MapServer",
   soil: "https://sdmdataaccess.nrcs.usda.gov/webservicehelp.aspx",
   usfs: "https://research.fs.usda.gov/firelab/products/dataandtools/wildfire-hazard-potential",
   epa: "https://www.epa.gov/enviro/envirofacts-data-service-api",
-  census: "https://www.census.gov/programs-surveys/acs/data/data-via-api.html",
-  google: "https://developers.google.com/maps/documentation/places/web-service/nearby-search",
 };
 type SourceResult<T = unknown> = {
   status: "available" | "unavailable";
@@ -115,6 +118,24 @@ function makeUrl(base: string, params: Record<string, string | number>) {
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
   return url.toString();
 }
+
+// Nominatim's public endpoint is for moderate, user-triggered traffic and allows
+// at most one request per second per application. Cache reports and serialize misses.
+let nominatimQueue: Promise<void> = Promise.resolve();
+let lastNominatimRequestAt = 0;
+function queryNominatim<T>(task: () => Promise<T>): Promise<T> {
+  const request = nominatimQueue.then(async () => {
+    const waitMs = Math.max(0, 1000 - (Date.now() - lastNominatimRequestAt));
+    if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    lastNominatimRequestAt = Date.now();
+    return task();
+  });
+  nominatimQueue = request.then(
+    () => undefined,
+    () => undefined,
+  );
+  return request;
+}
 function normalizeFeature(feature: GeoJsonFeature) {
   const p = feature.properties ?? {};
   const pick = (...keys: string[]) =>
@@ -146,41 +167,33 @@ function normalizeFeature(feature: GeoJsonFeature) {
   };
 }
 
-async function censusGeocode(address: string): Promise<{
+async function openStreetMapGeocode(address: string): Promise<{
   latitude: number;
   longitude: number;
   matchedAddress: string;
-  geographies: Record<string, unknown>;
 }> {
-  const url = makeUrl("https://geocoding.geo.census.gov/geocoder/locations/onelineaddress", {
-    address,
-    benchmark: "Public_AR_Current",
-    vintage: "Current_Current",
-    layers: "2020 Census Blocks,Census Tracts",
-    format: "json",
+  const url = makeUrl(sources.osmGeocoder, {
+    q: address,
+    countrycodes: "us",
+    format: "jsonv2",
+    addressdetails: 1,
+    limit: 1,
   });
-  const body = await fetchJson<{
-    result?: {
-      addressMatches?: Array<{
-        matchedAddress?: string;
-        coordinates?: { x?: number; y?: number };
-        geographies?: Record<string, unknown>;
-      }>;
-    };
-  }>(url);
-  const match = body.result?.addressMatches?.[0];
-  if (
-    !match?.coordinates ||
-    typeof match.coordinates.x !== "number" ||
-    typeof match.coordinates.y !== "number"
-  )
-    throw new Error("Census geocoder could not locate this US address.");
-  return {
-    latitude: match.coordinates.y,
-    longitude: match.coordinates.x,
-    matchedAddress: match.matchedAddress ?? address,
-    geographies: match.geographies ?? {},
-  };
+  return queryNominatim(async () => {
+    const body = await fetchJson<Array<{ lat?: string; lon?: string; display_name?: string }>>(
+      url,
+      {
+        headers: { "User-Agent": "RylestateLandIntelligence/1.0 (+https://rylestate.com/)" },
+      },
+      0,
+    );
+    const match = body[0];
+    const latitude = Number(match?.lat),
+      longitude = Number(match?.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude))
+      throw new Error("OpenStreetMap could not locate this US address.");
+    return { latitude, longitude, matchedAddress: match?.display_name ?? address };
+  });
 }
 
 async function lookupParcel(
@@ -433,78 +446,80 @@ async function wildfireAnalysis(coords: {
   }
 }
 
-async function censusAnalysis(geographies: Record<string, unknown>): Promise<SourceResult> {
-  const root = "https://api.census.gov/data/2024/acs/acs5/profile";
-  const apiKey = process.env["CENSUS_API_KEY"]?.trim();
-  if (!apiKey)
-    return unavailable(
-      "US Census ACS 5-year",
-      new Error("CENSUS_API_KEY is not configured."),
-      root,
-    );
-  const tracts = (geographies["Census Tracts"] ?? geographies["Census Tracts 2020"]) as
-    Array<{ STATE?: string; COUNTY?: string; TRACT?: string; NAME?: string }> | undefined;
-  const tract = tracts?.[0];
-  if (!tract?.STATE || !tract.COUNTY || !tract.TRACT)
-    return unavailable(
-      "US Census ACS 5-year",
-      new Error("Census tract could not be resolved for this location."),
-      root,
-    );
-  try {
-    const url = makeUrl(root, {
-      get: "NAME,DP05_0001E,DP03_0062E",
-      for: `tract:${tract.TRACT}`,
-      in: `state:${tract.STATE} county:${tract.COUNTY}`,
-      key: apiKey,
-    });
-    const body = await fetchJson<unknown>(url);
-    return available(
-      "US Census ACS 5-year",
-      { table: body, geography: tract.NAME },
-      root,
-      "2020–2024 ACS 5-year estimates",
-    );
-  } catch (error) {
-    return unavailable("US Census ACS 5-year", error, root);
-  }
-}
-
-async function googleAmenities(coords: {
+async function openStreetMapAmenities(coords: {
   latitude: number;
   longitude: number;
 }): Promise<SourceResult> {
-  const root = "https://places.googleapis.com/v1/places:searchNearby";
-  const key = process.env["GOOGLE_MAPS_API_KEY"]?.trim();
-  if (!key)
-    return unavailable(
-      "Google Maps Platform Places",
-      new Error("GOOGLE_MAPS_API_KEY is not configured."),
+  const root = sources.osmAmenities;
+  const radiusMeters = 5000;
+  const query = `[out:json][timeout:8];(nwr(around:${radiusMeters},${coords.latitude},${coords.longitude})[amenity~"^(school|college|university|kindergarten|hospital|clinic|doctors|pharmacy|marketplace|bank|library|community_centre)$"];nwr(around:${radiusMeters},${coords.latitude},${coords.longitude})[shop~"^(supermarket|convenience|mall)$"];);out center tags 100;`;
+  try {
+    const body = await fetchJson<{
+      elements?: Array<{
+        id: number;
+        type: string;
+        lat?: number;
+        lon?: number;
+        center?: { lat?: number; lon?: number };
+        tags?: Record<string, string>;
+      }>;
+    }>(
+      root,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "RylestateLandIntelligence/1.0 (+https://rylestate.com/)",
+        },
+        body: new URLSearchParams({ data: query }).toString(),
+      },
+      0,
+    );
+    const distance = (lat: number, lon: number) => {
+      const radians = (degrees: number) => (degrees * Math.PI) / 180;
+      const dLat = radians(lat - coords.latitude),
+        dLon = radians(lon - coords.longitude);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(radians(coords.latitude)) * Math.cos(radians(lat)) * Math.sin(dLon / 2) ** 2;
+      return Math.round(6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    };
+    const records = (body.elements ?? []).flatMap((element) => {
+      const latitude = element.lat ?? element.center?.lat;
+      const longitude = element.lon ?? element.center?.lon;
+      const tags = element.tags ?? {};
+      if (latitude === undefined || longitude === undefined) return [];
+      const category = tags.amenity ?? (tags.shop ? `shop: ${tags.shop}` : "place");
+      return [
+        {
+          id: `${element.type}/${element.id}`,
+          name: tags.name ?? tags.brand ?? category,
+          category,
+          latitude,
+          longitude,
+          distanceMeters: distance(latitude, longitude),
+          tags,
+        },
+      ];
+    });
+    records.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    return available(
+      "OpenStreetMap Overpass",
+      {
+        radiusMeters,
+        resultLimit: 100,
+        count: records.length,
+        categoryCounts: records.reduce<Record<string, number>>((counts, item) => {
+          counts[item.category] = (counts[item.category] ?? 0) + 1;
+          return counts;
+        }, {}),
+        records,
+        note: "Mapped amenities reflect OpenStreetMap coverage and may be incomplete; counts are not a measure of neighborhood quality or service capacity.",
+      },
       root,
     );
-  try {
-    const body = await fetchJson<{ places?: Array<Record<string, unknown>> }>(root, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask":
-          "places.displayName,places.types,places.location,places.formattedAddress",
-      },
-      body: JSON.stringify({
-        includedTypes: ["hospital", "school", "shopping_mall"],
-        maxResultCount: 20,
-        locationRestriction: {
-          circle: {
-            center: { latitude: coords.latitude, longitude: coords.longitude },
-            radius: 5000,
-          },
-        },
-      }),
-    });
-    return available("Google Maps Platform Places", body.places ?? [], root);
   } catch (error) {
-    return unavailable("Google Maps Platform Places", error, root);
+    return unavailable("OpenStreetMap Overpass", error, root);
   }
 }
 
@@ -729,7 +744,7 @@ async function generateAiNarrative(
   }
 }
 
-async function analyze(input: z.infer<typeof inputSchema>, userId: string, forceRefresh = false) {
+async function analyze(input: z.infer<typeof inputSchema>, userId?: string, forceRefresh = false) {
   await connectMongo();
   const keyInput = JSON.stringify({
     address: input.address?.toLowerCase(),
@@ -745,6 +760,7 @@ async function analyze(input: z.infer<typeof inputSchema>, userId: string, force
     }).lean();
     if (cached?.value && typeof cached.value === "object") {
       const cachedValue = cached.value as Record<string, unknown>;
+      if (!userId) return { ...cachedValue, cached: true };
       const existing = await LandIntelligenceReport.findOne({
         userId,
         parcelId: cachedValue["parcelId"],
@@ -763,16 +779,14 @@ async function analyze(input: z.infer<typeof inputSchema>, userId: string, force
     input.latitude !== undefined && input.longitude !== undefined
       ? { latitude: input.latitude, longitude: input.longitude }
       : undefined;
-  let geographies: Record<string, unknown> = {};
   let geocodeSource: SourceResult | undefined;
   if (!coords && input.address) {
     try {
-      const geocode = await censusGeocode(input.address);
+      const geocode = await openStreetMapGeocode(input.address);
       coords = { latitude: geocode.latitude, longitude: geocode.longitude };
-      geographies = geocode.geographies;
-      geocodeSource = available("US Census Geocoder", geocode, sources.censusGeocoder);
+      geocodeSource = available("OpenStreetMap Nominatim", geocode, sources.osmGeocoder);
     } catch (error) {
-      geocodeSource = unavailable("US Census Geocoder", error, sources.censusGeocoder);
+      geocodeSource = unavailable("OpenStreetMap Nominatim", error, sources.osmGeocoder);
     }
   }
   const { feature, parcel, sourceUrl } = await lookupParcel(input, coords);
@@ -781,24 +795,21 @@ async function analyze(input: z.infer<typeof inputSchema>, userId: string, force
     throw Object.assign(new Error("Parcel matched, but no usable map coordinates were returned."), {
       status: 422,
     });
-  const [flood, terrain, soil, wildfire, census, amenities, environment, market] =
-    await Promise.all([
-      floodAnalysis(feature.geometry, point),
-      elevationAnalysis(point),
-      soilAnalysis(point),
-      wildfireAnalysis(point),
-      censusAnalysis(geographies),
-      googleAmenities(point),
-      environmentalAnalysis(point),
-      nearbyParcelMarket(point),
-    ]);
+  const [flood, terrain, soil, wildfire, amenities, environment, market] = await Promise.all([
+    floodAnalysis(feature.geometry, point),
+    elevationAnalysis(point),
+    soilAnalysis(point),
+    wildfireAnalysis(point),
+    openStreetMapAmenities(point),
+    environmentalAnalysis(point),
+    nearbyParcelMarket(point),
+  ]);
   const analysisMap = {
     parcel: available("Regrid", parcel, sourceUrl),
     flood,
     terrain,
     soil,
     wildfire,
-    census,
     amenities,
     environment,
     market,
@@ -857,7 +868,7 @@ async function analyze(input: z.infer<typeof inputSchema>, userId: string, force
     },
     { upsert: true },
   );
-  const saved = await LandIntelligenceReport.create({ userId, ...response });
+  const saved = userId ? await LandIntelligenceReport.create({ userId, ...response }) : undefined;
   await SearchCache.updateOne(
     { key: cacheKey },
     {
@@ -869,7 +880,7 @@ async function analyze(input: z.infer<typeof inputSchema>, userId: string, force
     },
     { upsert: true },
   );
-  return { ...response, reportId: String(saved._id), cached: false };
+  return { ...response, ...(saved ? { reportId: String(saved._id) } : {}), cached: false };
 }
 
 function coordinatesFromGeometry(geometry?: GeoJsonFeature["geometry"]) {
@@ -897,33 +908,113 @@ function coordinatesFromGeometry(geometry?: GeoJsonFeature["geometry"]) {
   return { longitude: Number(coordinates[0]), latitude: Number(coordinates[1]) };
 }
 
-router.use(authenticate);
+function optionalAuthenticate(request: Request, response: Response, next: NextFunction) {
+  const hasToken = Boolean(
+    request.get("authorization") || /(?:^|;\s*)rylestate_access=/.test(request.get("cookie") ?? ""),
+  );
+  if (!hasToken) return next();
+  return authenticate(request, response, (error?: unknown) => {
+    if (!error) return next();
+    if (typeof error === "object" && error !== null && "status" in error && error.status === 401)
+      return next();
+    return next(error);
+  });
+}
+
+router.post(
+  "/suggestions",
+  optionalAuthenticate,
+  route(async (request, response) => {
+    const parsed = suggestionSchema.safeParse(request.body);
+    if (!parsed.success)
+      return response
+        .status(400)
+        .json({ error: "Enter at least 3 characters to see parcel suggestions." });
+    await connectMongo();
+    const key = `land-suggest:${createHash("sha256").update(`${parsed.data.field}:${parsed.data.query.toLowerCase()}`).digest("hex")}`;
+    const cached = await SearchCache.findOne({ key, expiresAt: { $gt: new Date() } }).lean();
+    if (Array.isArray(cached?.value)) return response.json({ suggestions: cached.value });
+
+    const token = process.env["REGRID_API_KEY"]?.trim();
+    if (!token)
+      return response.status(503).json({ error: "Parcel suggestions are not configured." });
+    const endpoint =
+      parsed.data.field === "address"
+        ? "https://app.regrid.com/api/v2/parcels/typeahead"
+        : "https://app.regrid.com/api/v2/parcels/apn";
+    const params: Record<string, string | number> =
+      parsed.data.field === "address"
+        ? { query: parsed.data.query }
+        : { parcelnumb: parsed.data.query, limit: 5, return_custom: "true" };
+    const body = await fetchJson<{
+      features?: GeoJsonFeature[];
+      parcel_centroids?: { features?: GeoJsonFeature[] };
+      parcels?: { features?: GeoJsonFeature[] } | GeoJsonFeature[];
+    }>(makeUrl(endpoint, params), { headers: { "x-regrid-token": token } }, 0);
+    const features =
+      body.parcel_centroids?.features ??
+      body.features ??
+      (Array.isArray(body.parcels) ? body.parcels : (body.parcels?.features ?? []));
+    const suggestions = features.slice(0, 5).flatMap((feature) => {
+      const properties = feature.properties ?? {};
+      const nested =
+        properties["fields"] && typeof properties["fields"] === "object"
+          ? (properties["fields"] as Record<string, unknown>)
+          : {};
+      const address = properties["address"] ?? properties["headline"] ?? nested["address"];
+      const apn =
+        properties["parcelnumb"] ?? properties["apn"] ?? nested["parcelnumb"] ?? nested["apn"];
+      const coordinates = coordinatesFromGeometry(feature.geometry);
+      if (typeof address !== "string" && typeof apn !== "string" && !coordinates) return [];
+      return [
+        {
+          ...(typeof address === "string" ? { address } : {}),
+          ...(typeof apn === "string" ? { apn } : {}),
+          ...(typeof properties["context"] === "string" ? { context: properties["context"] } : {}),
+          ...(coordinates
+            ? { latitude: coordinates.latitude, longitude: coordinates.longitude }
+            : {}),
+        },
+      ];
+    });
+    await SearchCache.updateOne(
+      { key },
+      { $set: { key, value: suggestions, expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000) } },
+      { upsert: true },
+    );
+    return response.json({ suggestions });
+  }),
+);
+
 router.post(
   "/analyze",
+  optionalAuthenticate,
   route(async (request, response) => {
     const parsed = inputSchema.safeParse(request.body);
     if (!parsed.success)
       return response
         .status(400)
         .json({ error: parsed.error.issues[0]?.message ?? "Invalid parcel search." });
-    const userId = (request as AuthenticatedRequest).authUser!.id;
+    const userId = (request as AuthenticatedRequest).authUser?.id;
     return response.json(await analyze(parsed.data, userId));
   }),
 );
 router.post(
   "/refresh",
+  optionalAuthenticate,
   route(async (request, response) => {
     const parsed = inputSchema.safeParse(request.body);
     if (!parsed.success)
       return response
         .status(400)
         .json({ error: parsed.error.issues[0]?.message ?? "Invalid parcel search." });
-    const userId = (request as AuthenticatedRequest).authUser!.id;
+    const userId = (request as AuthenticatedRequest).authUser?.id;
     return response.json(await analyze(parsed.data, userId, true));
   }),
 );
 router.get(
   "/reports",
+  authenticate,
   route(async (request, response) => {
     await connectMongo();
     const userId = (request as AuthenticatedRequest).authUser!.id;
@@ -941,6 +1032,7 @@ router.get(
 );
 router.get(
   "/reports/:id",
+  authenticate,
   route(async (request, response) => {
     await connectMongo();
     const userId = (request as AuthenticatedRequest).authUser!.id;
@@ -953,6 +1045,7 @@ router.get(
 );
 router.get(
   "/:parcelId/map-layers",
+  authenticate,
   route(async (request, response) => {
     await connectMongo();
     const userId = (request as AuthenticatedRequest).authUser!.id;
@@ -975,6 +1068,7 @@ router.get(
 );
 router.get(
   "/:parcelId",
+  authenticate,
   route(async (request, response) => {
     await connectMongo();
     const userId = (request as AuthenticatedRequest).authUser!.id;

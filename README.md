@@ -13,7 +13,7 @@ Rylestate is a React + TypeScript website built with Vite and TanStack Start. It
 
 Configure production secrets in Vercel and Render service settings. Do not commit secrets or expose API keys through `VITE_*` variables.
 
-Render requires `MONGODB_URI`, `JWT_ACCESS_SECRET`, `CLIENT_URL`, and `APIFY_TOKEN`, along with any integrations used by the enabled features (`RENTCAST_API_KEY`, `REPLIERS_API_KEY`, Stripe and Resend values). Land Intelligence uses backend-only `REGRID_API_KEY`, `CENSUS_API_KEY`, and `GOOGLE_MAPS_API_KEY`; its source-grounded narrative uses the existing `GEMINI_API_KEY`. Never add these secrets to Vite variables. `JWT_ACCESS_SECRET` must contain at least 32 random bytes. Set `API_PUBLIC_URL` to the public Render API origin when uploaded images need absolute URLs. The frontend uses `VITE_API_BASE_URL` to reach that API.
+Render requires `MONGODB_URI`, `JWT_ACCESS_SECRET`, `CLIENT_URL`, and `APIFY_TOKEN`, along with any integrations used by the enabled features (`RENTCAST_API_KEY`, `REPLIERS_API_KEY`, Stripe and Resend values). Land Intelligence uses backend-only `REGRID_API_KEY`; address geocoding and nearby mapped amenities use OpenStreetMap services and need no API key. Its source-grounded narrative uses the existing `GEMINI_API_KEY`. Never add secrets to Vite variables. `JWT_ACCESS_SECRET` must contain at least 32 random bytes. Set `API_PUBLIC_URL` to the public Render API origin when uploaded images need absolute URLs. The frontend uses `VITE_API_BASE_URL` to reach that API.
 
 Vercel should use the repository's default `npm install` and `npm run build` commands. No `cache-dir` or install override is defined in this repository. If an unsupported cache setting remains in the Vercel project dashboard, remove it there.
 

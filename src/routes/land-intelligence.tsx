@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
@@ -36,7 +36,7 @@ type Analysis = {
   dataVintage?: string;
 };
 type Report = {
-  reportId: string;
+  reportId?: string;
   parcelId: string;
   address: string;
   apn?: string | null;
@@ -62,6 +62,13 @@ type Report = {
 type SavedReport = Pick<Report, "reportId" | "parcelId" | "address" | "apn" | "retrievedAt"> & {
   feasibility?: Report["feasibility"];
 };
+type ParcelSuggestion = {
+  address?: string;
+  apn?: string;
+  context?: string;
+  latitude?: number;
+  longitude?: number;
+};
 
 export const Route = createFileRoute("/land-intelligence")({
   head: () => ({
@@ -85,9 +92,11 @@ function LandIntelligencePage() {
   const [longitude, setLongitude] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
+  const [addressSuggestions, setAddressSuggestions] = useState<ParcelSuggestion[]>([]);
+  const [apnSuggestions, setApnSuggestions] = useState<ParcelSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [satellite, setSatellite] = useState(true);
+  const [satellite, setSatellite] = useState(false);
   const [showBoundary, setShowBoundary] = useState(true);
 
   const selectMapPoint = useCallback((point: { latitude: number; longitude: number }) => {
@@ -110,14 +119,56 @@ function LandIntelligencePage() {
     void loadReports();
   }, [loadReports]);
 
+  useEffect(() => {
+    const query = address.trim();
+    if (query.length < 3 || addressSuggestions.some((item) => item.address === query)) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await api<{ suggestions: ParcelSuggestion[] }>(
+          "/api/land-intelligence/suggestions",
+          { method: "POST", body: JSON.stringify({ field: "address", query }) },
+        );
+        if (active) setAddressSuggestions(result.suggestions);
+      } catch {
+        if (active) setAddressSuggestions([]);
+      }
+    }, 450);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [address, addressSuggestions]);
+
+  useEffect(() => {
+    const query = apn.trim();
+    if (query.length < 3 || apnSuggestions.some((item) => item.apn === query)) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await api<{ suggestions: ParcelSuggestion[] }>(
+          "/api/land-intelligence/suggestions",
+          { method: "POST", body: JSON.stringify({ field: "apn", query }) },
+        );
+        if (active) setApnSuggestions(result.suggestions);
+      } catch {
+        if (active) setApnSuggestions([]);
+      }
+    }, 450);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [apn, apnSuggestions]);
+
+  const coordinateSuggestions = [...addressSuggestions, ...apnSuggestions].filter(
+    (item) => item.latitude !== undefined && item.longitude !== undefined,
+  );
+
   async function analyze(
     refresh = false,
     search?: { address?: string; apn?: string; latitude?: number; longitude?: number },
   ) {
-    if (!user) {
-      setError("Sign in to analyze a parcel and save its report.");
-      return;
-    }
     const input = search ?? {
       ...(address.trim() ? { address: address.trim() } : {}),
       ...(apn.trim() ? { apn: apn.trim() } : {}),
@@ -195,14 +246,6 @@ function LandIntelligencePage() {
               </p>
             </div>
           </div>
-          {!user ? (
-            <p className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm">
-              Sign in to run an analysis and revisit saved reports.{" "}
-              <Link to="/login" className="font-semibold text-primary-light underline">
-                Sign in
-              </Link>
-            </p>
-          ) : null}
           <form
             className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"
             onSubmit={(event) => {
@@ -213,43 +256,113 @@ function LandIntelligencePage() {
             <label className="text-sm font-medium">
               Street address
               <input
+                list="land-address-suggestions"
                 value={address}
-                onChange={(event) => setAddress(event.target.value)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setAddress(value);
+                  const selected = addressSuggestions.find((item) => item.address === value);
+                  if (selected) {
+                    if (selected.apn) setApn(selected.apn);
+                    if (selected.latitude !== undefined) setLatitude(String(selected.latitude));
+                    if (selected.longitude !== undefined) setLongitude(String(selected.longitude));
+                  }
+                }}
                 placeholder="123 Main St, Austin, TX"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
+              <datalist id="land-address-suggestions">
+                {addressSuggestions.map((item, index) => (
+                  <option
+                    key={`${item.address}-${index}`}
+                    value={item.address ?? ""}
+                    label={item.context ?? "Regrid parcel"}
+                  />
+                ))}
+              </datalist>
             </label>
             <label className="text-sm font-medium">
               APN (optional)
               <input
+                list="land-apn-suggestions"
                 value={apn}
-                onChange={(event) => setApn(event.target.value)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setApn(value);
+                  const selected = apnSuggestions.find((item) => item.apn === value);
+                  if (selected) {
+                    if (selected.address) setAddress(selected.address);
+                    if (selected.latitude !== undefined) setLatitude(String(selected.latitude));
+                    if (selected.longitude !== undefined) setLongitude(String(selected.longitude));
+                  }
+                }}
                 placeholder="County parcel number"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
+              <datalist id="land-apn-suggestions">
+                {apnSuggestions.map((item, index) => (
+                  <option
+                    key={`${item.apn}-${index}`}
+                    value={item.apn ?? ""}
+                    label={item.address ?? "Regrid parcel"}
+                  />
+                ))}
+              </datalist>
             </label>
             <label className="text-sm font-medium">
               Latitude
               <input
+                list="land-latitude-suggestions"
                 inputMode="decimal"
                 value={latitude}
-                onChange={(event) => setLatitude(event.target.value)}
+                onChange={(event) => {
+                  setLatitude(event.target.value);
+                  const selected = coordinateSuggestions.find(
+                    (item) => String(item.latitude) === event.target.value,
+                  );
+                  if (selected?.longitude !== undefined) setLongitude(String(selected.longitude));
+                }}
                 placeholder="30.2672"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
+              <datalist id="land-latitude-suggestions">
+                {coordinateSuggestions.map((item, index) => (
+                  <option
+                    key={`lat-${item.latitude}-${index}`}
+                    value={String(item.latitude)}
+                    label={item.address ?? item.context ?? "Regrid parcel"}
+                  />
+                ))}
+              </datalist>
             </label>
             <label className="text-sm font-medium">
               Longitude
               <input
+                list="land-longitude-suggestions"
                 inputMode="decimal"
                 value={longitude}
-                onChange={(event) => setLongitude(event.target.value)}
+                onChange={(event) => {
+                  setLongitude(event.target.value);
+                  const selected = coordinateSuggestions.find(
+                    (item) => String(item.longitude) === event.target.value,
+                  );
+                  if (selected?.latitude !== undefined) setLatitude(String(selected.latitude));
+                }}
                 placeholder="-97.7431"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
+              <datalist id="land-longitude-suggestions">
+                {coordinateSuggestions.map((item, index) => (
+                  <option
+                    key={`lon-${item.longitude}-${index}`}
+                    value={String(item.longitude)}
+                    label={item.address ?? item.context ?? "Regrid parcel"}
+                  />
+                ))}
+              </datalist>
             </label>
             <div className="flex items-end md:col-span-2 xl:col-span-4">
-              <Button type="submit" disabled={loading || !user} className="min-w-44">
+              <Button type="submit" disabled={loading} className="min-w-44">
                 {loading ? (
                   <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
@@ -260,8 +373,9 @@ function LandIntelligencePage() {
             </div>
           </form>
           <p className="mt-3 text-xs text-muted-foreground">
-            Regrid bills by parcel records returned. A nearby lookup is capped at 10 records;
-            repeated refreshes use the same plan quota when data is fetched again.
+            Address and APN suggestions are provided by Regrid. Selecting a match also fills its
+            mapped coordinates. Regrid bills by parcel records returned. A nearby lookup is capped
+            at 10 records; repeated refreshes use the same plan quota when data is fetched again.
           </p>
           {error ? (
             <p
@@ -340,7 +454,7 @@ function LandIntelligencePage() {
                       onClick={() => setSatellite(!satellite)}
                       className="rounded-lg border border-border px-3 py-2 text-sm"
                     >
-                      {satellite ? "Satellite" : "Standard map"}
+                      {satellite ? "Switch to OpenStreetMap" : "Switch to satellite"}
                     </button>
                     <button
                       type="button"
@@ -494,11 +608,25 @@ function LandIntelligencePage() {
               </DataCard>
               <DataCard title="Nearby amenities" result={amenities}>
                 <NearbyRecords
-                  value={amenities?.value}
-                  nameKeys={["displayName"]}
-                  detailKeys={["formattedAddress", "types"]}
+                  value={
+                    amenities?.value &&
+                    typeof amenities.value === "object" &&
+                    "records" in amenities.value
+                      ? (amenities.value as { records: unknown[] }).records
+                      : undefined
+                  }
+                  nameKeys={["name"]}
+                  detailKeys={["category", "distanceMeters"]}
                   empty="No nearby amenities were returned."
                 />
+                <a
+                  className="mt-2 inline-block text-xs text-primary-light underline"
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  © OpenStreetMap contributors
+                </a>
               </DataCard>
               <DataCard title="Nearby parcels & sale records" result={report.analyses["market"]}>
                 <ValueSummary
@@ -532,8 +660,20 @@ function LandIntelligencePage() {
                   sale dates and parcel characteristics before using them as comps.
                 </p>
               </DataCard>
-              <DataCard title="Market & area context" result={report.analyses["census"]}>
-                <ValueSummary value={report.analyses["census"]?.value} />
+              <DataCard title="Mapped area context" result={amenities}>
+                <ValueSummary
+                  value={amenities?.value}
+                  keys={[
+                    ["Mapped places", "count"],
+                    ["Categories", "categoryCounts"],
+                    ["Search radius (m)", "radiusMeters"],
+                    ["Coverage note", "note"],
+                  ]}
+                />
+                <p className="mt-2 text-xs text-muted-foreground">
+                  OpenStreetMap provides mapped places, not Census demographics, household income,
+                  rent estimates, or market statistics.
+                </p>
               </DataCard>
               <DataCard title="AI feasibility notes" result={report.analyses["aiNarrative"]}>
                 <ValueSummary
@@ -548,9 +688,9 @@ function LandIntelligencePage() {
               </DataCard>
               <DataCard title="Utilities & infrastructure" result={undefined}>
                 <p className="text-sm text-muted-foreground">
-                  Nearby amenities can be listed from Places data, but proximity does not establish
-                  water, electricity, sewer, road access, or service capacity. Confirm each with the
-                  relevant utility and local authority.
+                  Nearby amenities can be listed from OpenStreetMap, but proximity does not
+                  establish water, electricity, sewer, road access, or service capacity. Confirm
+                  each with the relevant utility and local authority.
                 </p>
               </DataCard>
             </section>
@@ -647,7 +787,9 @@ function ValueSummary({ value, keys }: { value?: unknown; keys?: Array<[string, 
               ? "Unavailable"
               : Array.isArray(record[key])
                 ? (record[key] as unknown[]).join(", ")
-                : String(record[key])}
+                : typeof record[key] === "object" && record[key] !== null
+                  ? JSON.stringify(record[key])
+                  : String(record[key])}
           </dd>
         </div>
       ))}
