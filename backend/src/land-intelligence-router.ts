@@ -460,15 +460,13 @@ router.get(
         ],
       };
       const params: Record<string, string | number> = {
-        geojson: JSON.stringify(geojson),
         limit: 25,
         return_geometry: "true",
-        return_count: "true",
         return_parcels: "true",
       };
       if (offsetId) params["offset_id"] = offsetId;
       const url = makeUrl(`${regridBase}/parcels/area`, params);
-      const cacheKey = `land-parcels:v2:${createHash("sha256")
+      const cacheKey = `land-parcels:v3:${createHash("sha256")
         .update(
           JSON.stringify({
             west: west.toFixed(3),
@@ -486,7 +484,12 @@ router.get(
       const fetched = cached
         ? undefined
         : await fetchJson<RegridFeatureCollection & { offset_id?: string; count?: number }>(url, {
-            headers: { "x-regrid-token": regridToken() },
+            method: "POST",
+            headers: {
+              "x-regrid-token": regridToken(),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ geojson }),
           });
       if (!cached && fetched && !hasRegridFeatureCollection(fetched) && fetched.count !== 0)
         throw new Error("Regrid response did not include a parcel feature collection.");

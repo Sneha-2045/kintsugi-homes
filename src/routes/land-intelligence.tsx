@@ -114,10 +114,10 @@ export const Route = createFileRoute("/land-intelligence")({
 
 function LandIntelligencePage() {
   const { user } = useAuth();
-  const [address, setAddress] = useState("Austin, Texas");
+  const [address, setAddress] = useState("Dallas, Texas");
   const [apn, setApn] = useState("");
-  const [latitude, setLatitude] = useState("30.2672");
-  const [longitude, setLongitude] = useState("-97.7431");
+  const [latitude, setLatitude] = useState("32.7767");
+  const [longitude, setLongitude] = useState("-96.7970");
   const [report, setReport] = useState<Report | null>(null);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [locationOptions, setLocationOptions] = useState<LocationOption[]>([]);
@@ -132,7 +132,7 @@ function LandIntelligencePage() {
     Array<{ code: string; latitude: number; longitude: number }>
   >([]);
   const [selectedState, setSelectedState] = useState("TX");
-  const [selectedCounty, setSelectedCounty] = useState("");
+  const [selectedCounty, setSelectedCounty] = useState("Dallas");
   const [geographyZoom, setGeographyZoom] = useState(15);
   const parcelRequestId = useRef(0);
   const loadedParcelAreas = useRef(new Set<string>());
@@ -311,7 +311,7 @@ function LandIntelligencePage() {
                 ? `${renderableFeatures.length} parcel boundaries loaded${result.hasMore ? ". More available below." : " in this map area."}`
                 : result.count
                   ? `Regrid found ${result.count} records, but none included a renderable parcel boundary.`
-                  : "Regrid returned no parcel records for this map area. Try a nearby populated area or zoom in.",
+                  : "Regrid returned no parcel records here. Trial tokens cover seven counties only; try one of those counties or check your Regrid plan.",
         );
         if (renderableFeatures.length) void loadGeographies(selectedState, selectedCounty);
       } catch {
@@ -957,7 +957,9 @@ function LandIntelligencePage() {
           <p className="mt-3 text-xs text-muted-foreground">
             State and county options use Regrid coverage metadata. City and ZIP choices appear as
             parcel data is loaded. Map requests are limited to 25 parcels per viewport and are
-            cached; Regrid may bill for each returned record.
+            cached; Regrid may bill for each returned record. Trial tokens cover Marion County, IN;
+            Dallas County, TX; Wilson County, TN; Durham County, NC; Fillmore County, NE; Clark
+            County, WI; and Gurabo, Puerto Rico.
           </p>
           {error ? (
             <p
