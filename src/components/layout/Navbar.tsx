@@ -1,20 +1,38 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, Menu, Phone, UserRound, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/common/Button";
 import { BrandMark } from "@/components/common/BrandMark";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { useAuth } from "@/components/auth/AuthProvider";
 
-const navItems = [
-  { label: "US Properties", to: "/us-properties", icon: "🇺🇸" },
+const leftLinks = [
+  { label: "Buy", to: "/us-properties" },
+  { label: "Rent", to: "/properties/search?type=rent" },
+  { label: "Sell", to: "/consult" },
+  { label: "Get a mortgage", to: "/pricing" },
+  { label: "Find an agent", to: "/find-an-agent" },
+] as const;
+
+const rightLinks = [
+  { label: "Manage rentals", to: "/rent-rewards" },
+  { label: "Advertise", to: "/careers" },
+  { label: "Get help", to: "/consult" },
+] as const;
+
+const menuLinks = [
+  ...leftLinks,
+  ...rightLinks,
+  { label: "Foreclosure", to: "/us-properties?category=Foreclosure%20Sale" },
+  { label: "Auctions", to: "/us-properties?category=Auction" },
+  { label: "Investment", to: "/us-properties?category=Investment" },
+  { label: "Explore markets", to: "/map" },
+  { label: "🇺🇸  US Properties", to: "/us-properties" },
   { label: "MLS Listings", to: "/properties" },
   { label: "Property Intelligence", to: "/property-intelligence" },
   { label: "Live Intelligence", to: "/live-intelligence" },
   { label: "Land Intelligence", to: "/land-intelligence" },
-  { label: "Japan Properties", to: "/japan-properties", icon: "🇯🇵" },
+  { label: "🇯🇵  Japan Properties", to: "/japan-properties" },
   { label: "Search", to: "/search" },
-  { label: "Find an Agent", to: "/find-an-agent" },
   { label: "Map", to: "/map" },
   { label: "Articles", to: "/articles" },
   { label: "Saved Searches", to: "/saved" },
@@ -26,26 +44,10 @@ const navItems = [
   { label: "Consult", to: "/consult" },
 ] as const;
 
-const primaryNavItems = [
-  { label: "Buy", href: "/us-properties" },
-  { label: "Foreclosure", href: "/us-properties?category=Foreclosure%20Sale" },
-  { label: "Auctions", href: "/us-properties?category=Auction" },
-  { label: "Investment", href: "/us-properties?category=Investment" },
-  { label: "Explore markets", href: "/map" },
-  { label: "Live Intelligence", href: "/live-intelligence" },
-  { label: "Land Intelligence", href: "/land-intelligence" },
-  { label: "Articles", href: "/articles" },
-  { label: "Careers", href: "/careers" },
-] as const;
-
 function Brand() {
   return (
-    <Link
-      to="/"
-      className="flex shrink-0 items-center leading-none"
-      aria-label="Rylestate.com — home"
-    >
-      <BrandMark className="h-auto w-28 min-[360px]:w-32 sm:w-40 md:w-48" />
+    <Link to="/" className="flex shrink-0 items-center" aria-label="Rylestate.com — home">
+      <BrandMark className="h-auto w-32 sm:w-36" />
     </Link>
   );
 }
@@ -55,113 +57,70 @@ export function Navbar() {
   const { user, logout } = useAuth();
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border bg-surface/95 backdrop-blur">
+    <header className="sticky top-0 z-50 w-full border-b border-slate-200 bg-white text-slate-900 shadow-sm">
       <nav
         aria-label="Main"
-        className="container-page flex h-16 min-w-0 items-center gap-2 py-2 sm:h-18 sm:gap-4 sm:py-3 xl:gap-6"
+        className="container-page relative flex h-[68px] items-center justify-between gap-3"
       >
-        <Brand />
-
-        <ul className="hidden flex-1 items-center justify-center gap-1 2xl:flex">
-          {primaryNavItems.map((item) => (
-            <li key={item.href}>
-              <a
-                href={item.href}
-                className="rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground transition-all hover:bg-elevated hover:text-foreground"
+        <ul className="hidden min-w-0 items-center gap-5 xl:flex 2xl:gap-7">
+          {leftLinks.map((item) => (
+            <li key={item.label}>
+              <Link
+                to={item.to}
+                className="whitespace-nowrap text-[15px] font-medium text-slate-800 transition-colors hover:text-blue-700"
               >
                 {item.label}
-              </a>
+              </Link>
             </li>
           ))}
         </ul>
 
-        <Link
-          to="/live-intelligence"
-          className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground transition-all hover:bg-elevated hover:text-foreground xl:inline-flex 2xl:hidden"
-          activeProps={{ className: "!bg-elevated !text-foreground" }}
-        >
-          Live Intelligence
-        </Link>
-
-        <Link
-          to="/careers"
-          className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground transition-all hover:bg-elevated hover:text-foreground xl:inline-flex 2xl:hidden"
-          activeProps={{ className: "!bg-elevated !text-foreground" }}
-        >
-          Careers
-        </Link>
-
-        <Link
-          to="/articles"
-          className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground transition-all hover:bg-elevated hover:text-foreground xl:inline-flex 2xl:hidden"
-          activeProps={{ className: "!bg-elevated !text-foreground" }}
-        >
-          Articles
-        </Link>
-
-        <div className="ml-auto hidden items-center gap-3 2xl:flex">
-          <a
-            href="tel:+18886933908"
-            className="inline-flex items-center gap-2 rounded-md px-2 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-elevated"
-            aria-label="Call +1 (888) 693-3908"
-          >
-            <Phone className="h-4 w-4" aria-hidden="true" />
-            Call (888) 693-3908
-          </a>
-          <ThemeToggle />
-          {user ? (
-            <>
-              <Link
-                to="/dashboard"
-                className="inline-flex items-center gap-2 px-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <UserRound className="h-4 w-4" />
-                {user.displayName ?? "Dashboard"}
-              </Link>
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="inline-flex items-center gap-2 px-2 text-sm font-medium text-muted-foreground hover:text-foreground"
-              >
-                <LogOut className="h-4 w-4" />
-                Log out
-              </button>
-            </>
-          ) : (
-            <>
-              <Link
-                to="/login"
-                className="px-2 text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Log in
-              </Link>
-              <Button asChild size="md">
-                <Link to="/signup">Start Free Trial</Link>
-              </Button>
-            </>
-          )}
+        <div className="xl:absolute xl:left-1/2 xl:-translate-x-1/2">
+          <Brand />
         </div>
 
-        <div className="ml-auto flex items-center gap-2 2xl:hidden">
+        <div className="ml-auto hidden items-center gap-4 xl:flex 2xl:gap-7">
+          {rightLinks.map((item) => (
+            <Link
+              key={item.label}
+              to={item.to}
+              className="whitespace-nowrap text-[15px] font-medium text-slate-800 transition-colors hover:text-blue-700"
+            >
+              {item.label}
+            </Link>
+          ))}
           <ThemeToggle />
-          <a
-            href="tel:+18886933908"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-foreground hover:bg-elevated"
-            aria-label="Call +1 (888) 693-3908"
+          <Link
+            to={user ? "/dashboard" : "/login"}
+            className="inline-flex min-h-9 items-center justify-center rounded-full bg-blue-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
           >
-            <Phone className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden min-[360px]:inline md:hidden">Call</span>
-            <span className="hidden md:inline">(888) 693-3908</span>
-          </a>
-          <Button asChild size="sm" className="hidden sm:inline-flex">
-            <Link to={user ? "/dashboard" : "/signup"}>{user ? "Dashboard" : "Free Trial"}</Link>
-          </Button>
+            {user ? "Dashboard" : "Sign in"}
+          </Link>
           <button
             type="button"
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="grid h-11 w-11 place-items-center rounded-md border border-border text-foreground"
+            onClick={() => setOpen((value) => !value)}
+            className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 text-slate-800 hover:bg-slate-50"
+          >
+            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+
+        <div className="ml-auto flex items-center gap-2 xl:hidden">
+          <ThemeToggle />
+          <Link
+            to={user ? "/dashboard" : "/login"}
+            className="hidden min-h-9 items-center justify-center rounded-full bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 sm:inline-flex"
+          >
+            {user ? "Dashboard" : "Sign in"}
+          </Link>
+          <button
+            type="button"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 text-slate-800 hover:bg-slate-50"
           >
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -169,54 +128,75 @@ export function Navbar() {
       </nav>
 
       {open ? (
-        <div className="border-t border-border bg-surface 2xl:hidden">
-          <ul className="container-page flex flex-col py-3">
-            {[
-              ...navItems,
-              ...(user
-                ? [
-                    { label: "My Dashboard", to: "/dashboard" as const },
-                    { label: "Profile Settings", to: "/profile" as const },
-                  ]
-                : [
-                    { label: "Log in", to: "/login" as const },
-                    { label: "Sign up", to: "/signup" as const },
-                  ]),
-            ].map((item) => (
-              <li key={item.to}>
+        <div className="max-h-[calc(100vh-68px)] overflow-y-auto border-t border-border bg-surface">
+          <ul className="container-page grid grid-cols-1 gap-1 py-3 sm:grid-cols-2 xl:grid-cols-3">
+            {menuLinks.map((item) => (
+              <li key={item.label}>
                 <Link
                   to={item.to}
                   onClick={() => setOpen(false)}
-                  className="block rounded-md px-2 py-3 text-base font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
-                  activeProps={{
-                    className:
-                      "!bg-primary !font-extrabold !text-primary-foreground shadow-sm ring-1 ring-inset ring-primary-light/50",
-                  }}
+                  className="block rounded-md px-3 py-3 text-sm font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
                 >
-                  {"icon" in item ? (
-                    <span aria-hidden="true" className="mr-2 inline-block align-[-1px]">
-                      {item.icon}
-                    </span>
-                  ) : null}
                   {item.label}
                 </Link>
               </li>
             ))}
             {user ? (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    void logout();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-3 text-left text-base font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
-                >
-                  <LogOut className="h-4 w-4" />
-                  Log out
-                </button>
-              </li>
-            ) : null}
+              <>
+                <li>
+                  <Link
+                    to="/dashboard"
+                    onClick={() => setOpen(false)}
+                    className="block rounded-md px-3 py-3 text-sm font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
+                  >
+                    My Dashboard
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/profile"
+                    onClick={() => setOpen(false)}
+                    className="block rounded-md px-3 py-3 text-sm font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
+                  >
+                    Profile Settings
+                  </Link>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      void logout();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-3 text-left text-sm font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Log out
+                  </button>
+                </li>
+              </>
+            ) : (
+              <>
+                <li>
+                  <Link
+                    to="/login"
+                    onClick={() => setOpen(false)}
+                    className="block rounded-md px-3 py-3 text-sm font-semibold text-muted-foreground hover:bg-elevated hover:text-foreground"
+                  >
+                    Sign in
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/signup"
+                    onClick={() => setOpen(false)}
+                    className="block rounded-md px-3 py-3 text-sm font-semibold text-muted-foreground hover:bg-elevated hover:text-foreground"
+                  >
+                    Sign up
+                  </Link>
+                </li>
+              </>
+            )}
           </ul>
         </div>
       ) : null}
