@@ -5,8 +5,18 @@ import {
   Gift, Hotel, LockKeyhole, Plane, Sparkles, Ticket, WalletCards,
 } from "lucide-react";
 import { Button } from "@/components/common/Button";
+import { canonicalLink } from "@/lib/seo";
 
-export const Route = createFileRoute("/rent-rewards")({ component: RentRewardsPage });
+export const Route = createFileRoute("/rent-rewards")({
+  head: () => ({
+    meta: [
+      { title: "Rent Rewards and Member Benefits | Rylestate" },
+      { name: "description", content: "Explore Rylestate rent rewards, member benefits and illustrative points estimates." },
+    ],
+    links: [canonicalLink("/rent-rewards")],
+  }),
+  component: RentRewardsPage,
+});
 
 const rewards = [
   { icon: BadgePercent, title: "Rent Discounts", text: "Use your points toward savings on a future rent payment.", style: "from-blue-500/20 to-cyan-400/5", accent: "text-sky-300", image: "photo-1600585154340-be6161a56a0c" },

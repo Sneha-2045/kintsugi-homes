@@ -26,6 +26,7 @@ export const Route = createFileRoute("/properties")({
     maxPrice: typeof search.maxPrice === "string" ? search.maxPrice : undefined,
     minBedrooms: typeof search.minBedrooms === "string" ? search.minBedrooms : undefined,
   }),
+  head: () => ({ meta: [{ name: "robots", content: "noindex,follow" }] }),
   component: PropertiesPage,
 });
 type Listing = {

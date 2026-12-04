@@ -4,7 +4,10 @@ import { useState, type FormEvent } from "react";
 import { useAuth, type AccountType } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/common/Button";
 
-export const Route = createFileRoute("/signup")({ component: SignupPage });
+export const Route = createFileRoute("/signup")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,follow" }] }),
+  component: SignupPage,
+});
 const input =
   "mt-2 h-12 w-full rounded-xl border border-border bg-elevated px-4 text-foreground outline-none focus:ring-2 focus:ring-primary";
 

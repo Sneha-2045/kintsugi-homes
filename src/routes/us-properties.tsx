@@ -70,15 +70,21 @@ export const Route = createFileRoute("/us-properties")({
     bedrooms: typeof search["bedrooms"] === "string" ? search["bedrooms"] : undefined,
     status: typeof search["status"] === "string" ? search["status"] : undefined,
   }),
-  head: () => ({
-    meta: [
-      { title },
-      { name: "description", content: description },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-    ],
-    links: [canonicalLink("/us-properties")],
-  }),
+  head: ({ match }) => {
+    const filtered = Object.values(match.search).some((value) =>
+      Array.isArray(value) ? value.length > 0 : value !== undefined && value !== "",
+    );
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        ...(filtered ? [{ name: "robots", content: "noindex,follow" }] : []),
+      ],
+      links: [canonicalLink("/us-properties")],
+    };
+  },
   component: USPropertiesPage,
 });
 

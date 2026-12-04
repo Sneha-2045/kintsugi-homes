@@ -7,7 +7,10 @@ import { api } from "@/lib/api";
 
 type PaymentStatus = "loading" | "succeeded" | "pending" | "failed" | "error";
 
-export const Route = createFileRoute("/payment/success")({ component: PaymentSuccessPage });
+export const Route = createFileRoute("/payment/success")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,follow" }] }),
+  component: PaymentSuccessPage,
+});
 
 function PaymentSuccessPage() {
   const { session_id: sessionId } = Route.useSearch() as { session_id?: string };

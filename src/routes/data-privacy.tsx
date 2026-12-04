@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/PageShell";
+import { canonicalLink } from "@/lib/seo";
 
 export const Route = createFileRoute("/data-privacy")({
   head: () => ({
@@ -10,6 +11,7 @@ export const Route = createFileRoute("/data-privacy")({
         content: "Learn what information Rylestate collects and how to contact us about privacy.",
       },
     ],
+    links: [canonicalLink("/data-privacy")],
   }),
   component: DataPrivacyPage,
 });

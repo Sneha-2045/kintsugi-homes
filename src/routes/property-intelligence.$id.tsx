@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, MapPin } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
+import { canonicalLink } from "@/lib/seo";
 
 type DataRecord = Record<string, unknown>;
 type DetailResult = { property: DataRecord | null; valuation: DataRecord; rent: DataRecord };
@@ -18,7 +19,14 @@ export const Route = createFileRoute("/property-intelligence/$id")({
     listingType: search["listingType"] === "rental" ? "rental" : "sale",
     sourceUrl: typeof search["sourceUrl"] === "string" ? search["sourceUrl"].slice(0, 2000) : undefined,
   }),
-  head: () => ({ meta: [{ title: "Property Investment Analysis | Rylestate" }, { name: "description", content: "Review RentCast property details, valuation, comparable listings and investment estimates." }] }),
+  head: () => ({
+    meta: [
+      { title: "Property Investment Analysis | Rylestate" },
+      { name: "description", content: "Review property details, valuation, comparable listings and investment estimates." },
+      { name: "robots", content: "noindex,follow" },
+    ],
+    links: [canonicalLink("/property-intelligence")],
+  }),
   component: PropertyIntelligenceDetailPage,
 });
 

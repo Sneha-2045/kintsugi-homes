@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
+import { canonicalLink } from "@/lib/seo";
 import { estimateBasisLabel, estimateMissingPrice } from "@/lib/property-price-estimate";
 import { RentCastActions } from "@/components/property/RentCastActions";
 import { DiscountedPrice } from "@/components/property/DiscountedPrice";
@@ -69,6 +70,7 @@ export const Route = createFileRoute("/property-intelligence")({
           "Search real US sale and rental listings and review property value, rent and investment estimates.",
       },
     ],
+    links: [canonicalLink("/property-intelligence")],
   }),
   component: PropertyIntelligencePage,
 });

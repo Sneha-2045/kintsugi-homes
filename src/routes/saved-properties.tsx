@@ -17,6 +17,7 @@ export const Route = createFileRoute("/saved-properties")({
     meta: [
       { title: "Saved Properties | Rylestate" },
       { name: "description", content: "Review properties saved from RentCast searches." },
+      { name: "robots", content: "noindex,follow" },
     ],
   }),
   component: SavedPropertiesPage,

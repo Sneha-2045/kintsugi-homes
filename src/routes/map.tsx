@@ -33,7 +33,7 @@ export const Route = createFileRoute("/map")({
     id: typeof search["id"] === "string" && search["id"].length > 0 ? search["id"] : undefined,
     market: search["market"] === "us" ? "us" : search["market"] === "japan" ? "japan" : undefined,
   }),
-  head: ({ match }) => ({
+  head: () => ({
     meta: [
       { title: "Interactive Property Investment Map | Rylestate" },
       {
@@ -46,9 +46,7 @@ export const Route = createFileRoute("/map")({
         property: "og:description",
         content: "Search property listings on an interactive map with filters and source details.",
       },
-      ...(match.search.id || match.search.market
-        ? [{ name: "robots", content: "noindex,follow" }]
-        : []),
+      { name: "robots", content: "noindex,follow" },
     ],
     links: [canonicalLink("/map")],
   }),

@@ -3,7 +3,7 @@ import { createServer } from "vite";
 export const SITE_ORIGIN = "https://rylestate.com";
 export const MAX_URLS_PER_SITEMAP = 50_000;
 
-export async function loadSitemapData() {
+export async function loadSitemapData({ includeExternalSources = true } = {}) {
   const server = await createServer({
     configFile: "vite.config.ts",
     mode: "production",
@@ -46,31 +46,39 @@ export async function loadSitemapData() {
     ]);
 
     let rentals = [];
-    try {
-      rentals = await rentalModule.getApifyRentalInventory();
-    } catch (error) {
-      console.warn(
-        "Could not load the live rental feed for sitemap generation:",
-        error instanceof Error ? error.message : error,
-      );
+    let rentalFeedAvailable = false;
+    if (includeExternalSources) {
+      try {
+        rentals = await rentalModule.getApifyRentalInventory();
+        rentalFeedAvailable = true;
+      } catch (error) {
+        console.warn(
+          "Could not load the live rental feed for sitemap generation:",
+          error instanceof Error ? error.message : error,
+        );
+      }
     }
 
     let databaseProperties = [];
-    try {
-      await mongoModule.connectMongo();
-      databaseProperties = await modelsModule.PropertyModel.find({
-        country: "United States",
-        status: { $in: ["published", "active"] },
-        city: { $type: "string", $ne: "" },
-        state: { $type: "string", $ne: "" },
-      })
-        .select("city state listingType foreclosureStatus sourceListingId updatedAt")
-        .limit(50_000)
-        .lean();
-    } catch {
-      console.warn(
-        "Could not load active MongoDB listings for sitemap generation; continuing with feed data.",
-      );
+    let mongoAvailable = false;
+    if (includeExternalSources) {
+      try {
+        await mongoModule.connectMongo();
+        databaseProperties = await modelsModule.PropertyModel.find({
+          country: "United States",
+          status: { $in: ["published", "active"] },
+          city: { $type: "string", $ne: "" },
+          state: { $type: "string", $ne: "" },
+        })
+          .select("city state listingType foreclosureStatus sourceListingId updatedAt")
+          .limit(50_000)
+          .lean();
+        mongoAvailable = true;
+      } catch {
+        console.warn(
+          "Could not load active MongoDB listings for sitemap generation; continuing with feed data.",
+        );
+      }
     }
 
     return {
@@ -89,6 +97,7 @@ export async function loadSitemapData() {
         ...moreModule.moreProperties.map((property) => property.id),
       ]),
       rentals,
+      sourceAvailability: { rentalFeed: rentalFeedAvailable, mongo: mongoAvailable },
       stateNames: statesModule.stateNames,
     };
   } finally {
@@ -97,7 +106,7 @@ export async function loadSitemapData() {
 }
 
 function lastModified(record) {
-  const value = record.updated_at ?? record.updatedAt ?? record.lastModified ?? record.publishedAt;
+  const value = record.updated_at ?? record.updatedAt ?? record.lastModified;
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return undefined;
   return new Date(value).toISOString().slice(0, 10);
 }
@@ -117,10 +126,12 @@ export function buildSitemapGroups(data) {
     "/japan-properties",
     "/us-properties",
     "/property-intelligence",
-    "/search",
-    "/map",
+    "/land-intelligence",
     "/consult",
     "/rental-market-report",
+    "/rent-rewards",
+    "/careers",
+    "/data-privacy",
   ].map((path) => ({ path }));
 
   const categories = data.categories
@@ -233,7 +244,7 @@ export function buildSitemapGroups(data) {
             return [[path, { path }]];
           }),
         ).values(),
-      ]),
+      ]).sort((a, b) => a.path.localeCompare(b.path)),
     },
     {
       name: "articles",

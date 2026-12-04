@@ -14,7 +14,10 @@ import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { api } from "@/lib/api";
 
-export const Route = createFileRoute("/dashboard")({ component: DashboardPage });
+export const Route = createFileRoute("/dashboard")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,nofollow" }] }),
+  component: DashboardPage,
+});
 const items = [
   {
     label: "Saved properties",

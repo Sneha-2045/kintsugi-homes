@@ -2,7 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 
-export const Route = createFileRoute("/payment/cancelled")({ component: PaymentCancelledPage });
+export const Route = createFileRoute("/payment/cancelled")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,follow" }] }),
+  component: PaymentCancelledPage,
+});
 
 function PaymentCancelledPage() {
   return (

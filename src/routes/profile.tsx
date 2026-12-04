@@ -6,7 +6,10 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 
-export const Route = createFileRoute("/profile")({ component: ProfilePage });
+export const Route = createFileRoute("/profile")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,nofollow" }] }),
+  component: ProfilePage,
+});
 function ProfilePage() {
   const { user, loading, logout, refresh } = useAuth();
   const navigate = useNavigate();

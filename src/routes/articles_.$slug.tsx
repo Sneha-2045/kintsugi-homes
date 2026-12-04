@@ -18,6 +18,23 @@ export const Route = createFileRoute("/articles_/$slug")({
         { name: "twitter:card", content: "summary_large_image" },
       ],
       links: [canonicalLink(`/articles/${post.slug}`)],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Article",
+            headline: post.title,
+            description: post.excerpt,
+            image: post.image,
+            datePublished: post.publishedAt,
+            dateModified: post.publishedAt,
+            author: { "@type": "Organization", name: "Rylestate" },
+            publisher: { "@type": "Organization", name: "Rylestate" },
+            mainEntityOfPage: `https://rylestate.com/articles/${post.slug}`,
+          }),
+        },
+      ],
     };
   },
   component: BlogArticlePage,

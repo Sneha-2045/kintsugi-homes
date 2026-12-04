@@ -164,7 +164,18 @@ export const Route = createFileRoute("/properties/search")({
         ? { amenity: [search["amenity"]] }
         : {}),
   }),
-  head: () => ({ meta: [{ title: "Property Search Results | Rylestate" }] }),
+  head: () => ({
+    meta: [
+      { title: "Property Search Results | Rylestate" },
+      {
+        name: "description",
+        content:
+          "Search current homes, rentals, foreclosures, auctions, and investment opportunities using Rylestate listing filters.",
+      },
+      { name: "robots", content: "noindex,follow" },
+    ],
+    links: [{ rel: "canonical", href: "https://rylestate.com/properties/search" }],
+  }),
   component: PropertySearchPage,
 });
 

@@ -13,6 +13,7 @@ import { tranchiProperties } from "@/data/tranchi-properties";
 import { canonicalLink, canonicalUrl } from "@/lib/seo";
 import { getMongoPropertyForPage } from "@/lib/mongo-property.functions";
 import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
+import { listingSeo } from "@/lib/seo-metadata";
 
 export const Route = createFileRoute("/property/$id")({
   loader: async ({ params }) => {
@@ -92,27 +93,16 @@ export const Route = createFileRoute("/property/$id")({
       };
     }
 
-    const priceLabel =
-      loaderData.property.priceUsd > 0
-        ? formatUsd(loaderData.property.priceUsd)
-        : "Price unavailable";
-    const t = `${loaderData.property.location} — ${priceLabel} | Real Estate`;
+    const seo = listingSeo(loaderData.property);
 
     return {
       meta: [
-        { title: t },
-        {
-          name: "description",
-          content: loaderData.property.description,
-        },
-        {
-          property: "og:title",
-          content: t,
-        },
-        {
-          property: "og:description",
-          content: loaderData.property.description,
-        },
+        { title: seo.title },
+        { name: "description", content: seo.description },
+        { property: "og:title", content: seo.title },
+        { property: "og:description", content: seo.description },
+        { property: "og:type", content: "product" },
+        { name: "twitter:card", content: "summary_large_image" },
       ],
       links: [canonicalLink(`/property/${encodeURIComponent(loaderData.property.id)}`)],
     };

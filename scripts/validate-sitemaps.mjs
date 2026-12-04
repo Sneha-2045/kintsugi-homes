@@ -73,7 +73,11 @@ function assertProductionUrl(value, filename) {
   if (/\b(?:localhost|staging|preview|dev)\b/i.test(value)) {
     fail(`${filename} contains a local, staging, or development URL: ${value}`);
   }
-  if (/^\/(?:login|signup|account|saved|settings|checkout|pricing|admin|_authenticated|api)(?:\/|$)/i.test(url.pathname)) {
+  if (
+    /^\/(?:login|signup|account|saved|settings|checkout|pricing|admin|_authenticated|api)(?:\/|$)/i.test(
+      url.pathname,
+    )
+  ) {
     fail(`${filename} contains a private or intentionally excluded route: ${value}`);
   }
 }
@@ -119,20 +123,45 @@ for (const reference of referencedSitemaps) {
   }
 }
 
-if (new Set(referencedFiles).size !== referencedFiles.length) fail("sitemap index has duplicate references");
+if (new Set(referencedFiles).size !== referencedFiles.length)
+  fail("sitemap index has duplicate references");
 
-const data = await loadSitemapData();
-const expectedPaths = new Set(buildSitemapGroups(data).flatMap((group) => group.entries.map((entry) => entry.path)));
+// Validate generated files without repeating MongoDB and Apify calls already made by generation.
+const data = await loadSitemapData({ includeExternalSources: false });
+const expectedGroups = buildSitemapGroups(data);
 const actualPaths = new Set([...allPropertyPageUrls].map((value) => new URL(value).pathname));
-for (const path of expectedPaths) {
-  if (!actualPaths.has(path)) fail(`expected route from current application data is missing: ${path}`);
+const requiredGroups =
+  data.sourceAvailability?.mongo && data.sourceAvailability?.rentalFeed
+    ? expectedGroups
+    : expectedGroups.filter((group) =>
+        ["pages", "articles", "japan-locations", "japan-properties"].includes(group.name),
+      );
+for (const path of new Set(
+  requiredGroups.flatMap((group) => group.entries.map((entry) => entry.path)),
+)) {
+  if (!actualPaths.has(path))
+    fail(`expected route from current application data is missing: ${path}`);
 }
-for (const path of actualPaths) {
-  if (!expectedPaths.has(path)) fail(`sitemap contains a route absent from current application data: ${path}`);
+if (data.sourceAvailability?.mongo && data.sourceAvailability?.rentalFeed) {
+  const expectedPaths = new Set(
+    expectedGroups.flatMap((group) => group.entries.map((entry) => entry.path)),
+  );
+  for (const path of actualPaths) {
+    if (!expectedPaths.has(path))
+      fail(`sitemap contains a route absent from current application data: ${path}`);
+  }
+} else {
+  console.warn(
+    "External listing sources were unavailable; URL completeness checks were limited to source-independent sitemap groups.",
+  );
 }
 
 const robots = await readFile(join(publicDirectory, "robots.txt"), "utf8");
-if (!/^User-agent: \*\nAllow: \/\n/m.test(robots)) fail("robots.txt must allow crawling for all user agents");
-if (!robots.includes(`Sitemap: ${SITE_ORIGIN}/sitemap.xml`)) fail("robots.txt is missing the production sitemap URL");
+if (!/^User-agent: \*\nAllow: \/\n/m.test(robots))
+  fail("robots.txt must allow crawling for all user agents");
+if (!robots.includes(`Sitemap: ${SITE_ORIGIN}/sitemap.xml`))
+  fail("robots.txt is missing the production sitemap URL");
 
-console.log(`Validated ${allPropertyPageUrls.size} unique URLs across ${referencedFiles.length} sitemap files.`);
+console.log(
+  `Validated ${allPropertyPageUrls.size} unique URLs across ${referencedFiles.length} sitemap files.`,
+);

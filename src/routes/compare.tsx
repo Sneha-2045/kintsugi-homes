@@ -24,6 +24,7 @@ export const Route = createFileRoute("/compare")({
         content:
           "Compare property facts, source prices, valuations, rental estimates and transparent investment assumptions side by side.",
       },
+      { name: "robots", content: "noindex,follow" },
     ],
   }),
   component: ComparePage,

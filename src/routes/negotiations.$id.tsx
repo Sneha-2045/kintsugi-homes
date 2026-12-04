@@ -5,7 +5,10 @@ import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { ApiError, api } from "@/lib/api";
 
-export const Route = createFileRoute("/negotiations/$id")({ component: NegotiationDetailPage });
+export const Route = createFileRoute("/negotiations/$id")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,nofollow" }] }),
+  component: NegotiationDetailPage,
+});
 
 type NegotiationDetail = {
   _id: string;

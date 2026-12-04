@@ -5,6 +5,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { getRentalDetailForPage } from "@/lib/rental-seo.functions";
 import { canonicalLink } from "@/lib/seo";
 import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
+import { rentalSeo } from "@/lib/seo-metadata";
 
 type RentalDetail = {
   id?: string;
@@ -52,19 +53,23 @@ export const Route = createFileRoute("/rentals/$id")({
     } satisfies RentalDetail;
   },
   head: ({ loaderData }) => {
-    const title = loaderData
-      ? `${loaderData.title} | Rylestate Rentals`
-      : "Rental property | Rylestate";
+    const seo = loaderData
+      ? rentalSeo(loaderData)
+      : {
+          title: "Rental property | Rylestate",
+          description:
+            "View current rental details, availability, and property features on Rylestate.",
+        };
+    const title = seo.title;
     return {
       meta: [
         { title },
         {
           name: "description",
-          content: loaderData
-            ? `View photos, rent, and home details for ${[loaderData.address, loaderData.city, loaderData.state].filter(Boolean).join(", ")}.`
-            : "View this rental property's current details on Rylestate.",
+          content: seo.description,
         },
         { property: "og:title", content: title },
+        { name: "twitter:card", content: "summary_large_image" },
       ],
       links: loaderData ? [canonicalLink(`/rentals/${encodeURIComponent(loaderData.id)}`)] : [],
     };

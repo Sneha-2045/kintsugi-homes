@@ -5,7 +5,10 @@ import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { ApiError, api } from "@/lib/api";
 
-export const Route = createFileRoute("/negotiate")({ component: NegotiatePage });
+export const Route = createFileRoute("/negotiate")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,nofollow" }] }),
+  component: NegotiatePage,
+});
 
 type NegotiableProperty = {
   id: string;

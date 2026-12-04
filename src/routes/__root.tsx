@@ -83,11 +83,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "US Foreclosure Properties & Auctions | Rylestate.com" },
+      { title: "Rylestate | Real Estate, Rentals and Property Research" },
       {
         name: "description",
         content:
-          "Browse US foreclosure properties and upcoming auctions across Florida, Georgia and North Carolina. Japan listings are also available. Confirm current details with the original source.",
+          "Explore real estate, rental homes, foreclosure opportunities, and property research from Rylestate. Confirm listing details with the original source.",
       },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Rylestate.com" },

@@ -3,15 +3,19 @@ import { useEffect, useState } from "react";
 import { PageShell } from "@/components/layout/PageShell";
 import { DiscountedPrice } from "@/components/property/DiscountedPrice";
 import { formatUsd } from "@/data/properties";
+import { canonicalLink } from "@/lib/seo";
+import { getRepliersListingForPage } from "@/lib/repliers-seo.functions";
 
-export const Route = createFileRoute("/properties/$id")({ component: PropertyDetailPage });
 type Listing = {
+  mlsNumber?: string;
   address?: {
     streetNumber?: string;
     streetName?: string;
     streetSuffix?: string;
+    display?: string;
     city?: string;
     state?: string;
+    zip?: string;
   };
   images?: Array<string | { url?: string; path?: string }>;
   details?: {
@@ -27,11 +31,84 @@ type Listing = {
   office?: { brokerageName?: string };
   listOfficeName?: string;
 };
+
+const clean = (value: unknown) =>
+  typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+const listingImage = (listing?: Listing | null) => {
+  const image = listing?.images
+    ?.map((value) => (typeof value === "string" ? value : (value.url ?? value.path)))
+    .find(Boolean);
+  if (!image) return "";
+  return image.startsWith("http")
+    ? image
+    : `https://cdn.repliers.io/${image.replace(/^\/+/, "")}?class=large`;
+};
+
+export const Route = createFileRoute("/properties/$id")({
+  loader: async ({ params }) => getRepliersListingForPage({ data: { id: params.id } }),
+  head: ({ params, loaderData }) => {
+    if (!loaderData) {
+      return {
+        meta: [
+          { title: "Property listing unavailable | Rylestate" },
+          { name: "robots", content: "noindex,follow" },
+        ],
+      };
+    }
+    const listing = loaderData as Listing;
+    const address = listing.address ?? {};
+    const city = clean(address.city);
+    const state = clean(address.state);
+    const place = [city, state].filter(Boolean).join(", ") || "United States";
+    const street =
+      clean(address.display) ||
+      [address.streetNumber, address.streetName, address.streetSuffix]
+        .map(clean)
+        .filter(Boolean)
+        .join(" ");
+    const type = clean(listing.details?.propertyType) || "Home";
+    const title = `${type}${street ? ` at ${street}` : " for Sale"}${city || state ? `, ${place}` : ""} | Rylestate`;
+    const price = Number(listing.listPrice ?? listing.price);
+    const facts = [
+      Number.isFinite(price) && price > 0 ? `${formatUsd(price)} asking price` : "",
+      listing.details?.numBedrooms != null ? `${listing.details.numBedrooms} bedrooms` : "",
+      listing.details?.numBathrooms != null ? `${listing.details.numBathrooms} bathrooms` : "",
+      listing.details?.sqft ? `${Number(listing.details.sqft).toLocaleString("en-US")} sq ft` : "",
+    ].filter(Boolean);
+    const remarks = clean(listing.publicRemarks);
+    const descriptionParts = [
+      `${type} for sale in ${place}`,
+      facts.join(", "),
+      remarks || "View listing photos and details on Rylestate.",
+    ];
+    const description = descriptionParts
+      .filter(Boolean)
+      .join(". ")
+      .slice(0, 160)
+      .replace(/[\s.,;:-]+$/, "");
+    const image = listingImage(listing);
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        ...(image ? [{ property: "og:image", content: image }] : []),
+        { property: "og:type", content: "product" },
+        { name: "twitter:card", content: image ? "summary_large_image" : "summary" },
+      ],
+      links: [canonicalLink(`/properties/${encodeURIComponent(params.id)}`)],
+    };
+  },
+  component: PropertyDetailPage,
+});
 function PropertyDetailPage() {
   const { id } = Route.useParams();
-  const [listing, setListing] = useState<Listing | null>(null);
+  const initialListing = Route.useLoaderData() as Listing | null;
+  const [listing, setListing] = useState<Listing | null>(initialListing);
   const [error, setError] = useState("");
   useEffect(() => {
+    if (initialListing) return;
     const controller = new AbortController();
     fetch(`/api/properties/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then(async (r) => {
@@ -48,7 +125,7 @@ function PropertyDetailPage() {
           setError(e instanceof Error ? e.message : "Listing unavailable.");
       });
     return () => controller.abort();
-  }, [id]);
+  }, [id, initialListing]);
   const address = listing?.address ?? {};
   const heading =
     [address.streetNumber, address.streetName, address.streetSuffix, address.city, address.state]

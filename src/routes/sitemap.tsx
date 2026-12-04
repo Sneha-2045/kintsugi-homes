@@ -12,6 +12,7 @@ import { getUsLocationDirectory } from "@/lib/rental-seo.functions";
 import { stateNames } from "@/lib/us-states";
 
 export const Route = createFileRoute("/sitemap")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex,follow" }] }),
   loader: () => getUsLocationDirectory(),
   component: SitemapPage,
 });

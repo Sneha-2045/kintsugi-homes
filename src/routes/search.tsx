@@ -15,7 +15,7 @@ export const Route = createFileRoute("/search")({
         ? (search["q"] as string)
         : undefined,
   }),
-  head: ({ match }) => ({
+  head: () => ({
     meta: [
       { title: "Search Japanese Property — Real Estate" },
       {
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/search")({
         property: "og:description",
         content: "Search houses, akiya, land and apartments across all 47 Japanese prefectures.",
       },
-      ...(match.search.q ? [{ name: "robots", content: "noindex,follow" }] : []),
+      { name: "robots", content: "noindex,follow" },
     ],
     links: [canonicalLink("/search")],
   }),
