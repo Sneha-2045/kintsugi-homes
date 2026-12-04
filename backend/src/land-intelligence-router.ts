@@ -466,7 +466,7 @@ router.get(
       };
       if (offsetId) params["offset_id"] = offsetId;
       const url = makeUrl(`${regridBase}/parcels/area`, params);
-      const cacheKey = `land-parcels:v3:${createHash("sha256")
+      const cacheKey = `land-parcels:v4:${createHash("sha256")
         .update(
           JSON.stringify({
             west: west.toFixed(3),
@@ -493,11 +493,30 @@ router.get(
           });
       if (!cached && fetched && !hasRegridFeatureCollection(fetched) && fetched.count !== 0)
         throw new Error("Regrid response did not include a parcel feature collection.");
+      let fetchedFeatures = regridFeatures(fetched ?? {}).filter(hasParcelPolygon);
+      // Area search can miss parcels when a viewport is mostly roads or its
+      // boundary just clips a parcel. Regrid's point endpoint supports a small
+      // radius around the viewport center; keep this fallback tightly capped.
+      if (!cached && fetchedFeatures.length === 0) {
+        const latitude = (south + north) / 2;
+        const longitude = (west + east) / 2;
+        const pointUrl = makeUrl(`${regridBase}/parcels/point`, {
+          lat: latitude,
+          lon: longitude,
+          radius: 50,
+          limit: 5,
+          return_geometry: "true",
+          return_parcels: "true",
+          token: regridToken(),
+        });
+        const pointResult = await fetchJson<RegridFeatureCollection>(pointUrl);
+        fetchedFeatures = regridFeatures(pointResult).filter(hasParcelPolygon);
+      }
       const result = (cached?.value as
         { features?: GeoJsonFeature[]; offsetId?: string; count?: number } | undefined) ?? {
-        features: regridFeatures(fetched ?? {}).filter(hasParcelPolygon),
+        features: fetchedFeatures,
         offsetId: fetched?.offset_id,
-        count: fetched?.count,
+        count: fetched?.count ?? fetchedFeatures.length,
       };
       const features = result.features ?? [];
       if (!cached) {
