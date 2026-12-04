@@ -188,10 +188,25 @@ function regridToken() {
 }
 type RegridFeatureCollection = {
   features?: GeoJsonFeature[];
-  parcels?: { features?: GeoJsonFeature[] };
+  parcels?: { features?: GeoJsonFeature[] } | GeoJsonFeature[];
 };
 function regridFeatures(body: RegridFeatureCollection) {
-  return body.parcels?.features ?? body.features ?? [];
+  return (
+    body.features ?? (Array.isArray(body.parcels) ? body.parcels : body.parcels?.features) ?? []
+  );
+}
+function hasRegridFeatureCollection(body: RegridFeatureCollection) {
+  return (
+    Array.isArray(body.features) ||
+    Array.isArray(body.parcels) ||
+    Boolean(body.parcels && !Array.isArray(body.parcels) && Array.isArray(body.parcels.features))
+  );
+}
+function hasParcelPolygon(feature: GeoJsonFeature) {
+  return (
+    (feature.geometry?.type === "Polygon" || feature.geometry?.type === "MultiPolygon") &&
+    Array.isArray(feature.geometry.coordinates)
+  );
 }
 
 // Regrid's Verse Table is non-billable metadata and is the authoritative list
@@ -445,15 +460,15 @@ router.get(
         ],
       };
       const params: Record<string, string | number> = {
-        token: regridToken(),
         geojson: JSON.stringify(geojson),
         limit: 25,
         return_geometry: "true",
-        return_custom: "true",
+        return_count: "true",
+        return_parcels: "true",
       };
       if (offsetId) params["offset_id"] = offsetId;
       const url = makeUrl(`${regridBase}/parcels/area`, params);
-      const cacheKey = `land-parcels:${createHash("sha256")
+      const cacheKey = `land-parcels:v2:${createHash("sha256")
         .update(
           JSON.stringify({
             west: west.toFixed(3),
@@ -470,10 +485,14 @@ router.get(
       }).lean();
       const fetched = cached
         ? undefined
-        : await fetchJson<RegridFeatureCollection & { offset_id?: string; count?: number }>(url);
+        : await fetchJson<RegridFeatureCollection & { offset_id?: string; count?: number }>(url, {
+            headers: { "x-regrid-token": regridToken() },
+          });
+      if (!cached && fetched && !hasRegridFeatureCollection(fetched) && fetched.count !== 0)
+        throw new Error("Regrid response did not include a parcel feature collection.");
       const result = (cached?.value as
         { features?: GeoJsonFeature[]; offsetId?: string; count?: number } | undefined) ?? {
-        features: regridFeatures(fetched ?? {}),
+        features: regridFeatures(fetched ?? {}).filter(hasParcelPolygon),
         offsetId: fetched?.offset_id,
         count: fetched?.count,
       };
@@ -541,12 +560,19 @@ router.get(
         offsetId: result.offsetId,
         count: result.count ?? features.length,
       });
-    } catch {
+    } catch (error) {
+      console.error(
+        "Regrid viewport parcel request failed:",
+        error instanceof Error ? error.message : "Unknown provider error",
+      );
       return response.json({
         features: [],
         hasMore: false,
         unavailable: true,
-        message: "Parcel boundaries are temporarily unavailable.",
+        message:
+          error instanceof Error
+            ? error.message.slice(0, 200)
+            : "Parcel boundaries are temporarily unavailable.",
       });
     }
   }),

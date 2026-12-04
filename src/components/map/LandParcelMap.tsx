@@ -111,6 +111,7 @@ export function LandParcelMap({
       map.addSource("parcels", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+        generateId: true,
       });
       map.addLayer({
         id: "parcel-fill",
@@ -119,11 +120,20 @@ export function LandParcelMap({
         paint: {
           "fill-color": [
             "case",
+            ["boolean", ["feature-state", "hover"], false],
+            "#fbbf24",
             ["==", ["get", "parcelId"], selectedParcelId ?? ""],
             "#38bdf8",
             "#377ff5",
           ],
-          "fill-opacity": ["case", ["==", ["get", "parcelId"], selectedParcelId ?? ""], 0.42, 0.16],
+          "fill-opacity": [
+            "case",
+            ["boolean", ["feature-state", "hover"], false],
+            0.5,
+            ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+            0.42,
+            0.16,
+          ],
         },
       });
       map.addLayer({
@@ -133,11 +143,20 @@ export function LandParcelMap({
         paint: {
           "line-color": [
             "case",
+            ["boolean", ["feature-state", "hover"], false],
+            "#fbbf24",
             ["==", ["get", "parcelId"], selectedParcelId ?? ""],
             "#7dd3fc",
             "#60a5fa",
           ],
-          "line-width": ["case", ["==", ["get", "parcelId"], selectedParcelId ?? ""], 3, 1],
+          "line-width": [
+            "case",
+            ["boolean", ["feature-state", "hover"], false],
+            2.5,
+            ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+            3,
+            1,
+          ],
         },
       });
       map.addSource("selected-boundary", {
@@ -167,6 +186,15 @@ export function LandParcelMap({
         const feature = event.features?.[0] as unknown as ParcelFeature | undefined;
         if (feature) callbacks.current.onParcelSelect?.(feature);
       });
+      let hoveredFeatureId: string | number | undefined;
+      map.on("mousemove", "parcel-fill", (event) => {
+        const featureId = event.features?.[0]?.id;
+        if (featureId === undefined || featureId === hoveredFeatureId) return;
+        if (hoveredFeatureId !== undefined)
+          map.setFeatureState({ source: "parcels", id: hoveredFeatureId }, { hover: false });
+        hoveredFeatureId = featureId;
+        map.setFeatureState({ source: "parcels", id: hoveredFeatureId }, { hover: true });
+      });
       map.on("mouseenter", "parcel-fill", (event) => {
         map.getCanvas().style.cursor = "pointer";
         const feature = event.features?.[0];
@@ -190,6 +218,9 @@ export function LandParcelMap({
       });
       map.on("mouseleave", "parcel-fill", () => {
         map.getCanvas().style.cursor = "crosshair";
+        if (hoveredFeatureId !== undefined)
+          map.setFeatureState({ source: "parcels", id: hoveredFeatureId }, { hover: false });
+        hoveredFeatureId = undefined;
         popupRef.current?.remove();
         popupRef.current = null;
       });
@@ -259,21 +290,35 @@ export function LandParcelMap({
     );
     map.setPaintProperty("parcel-fill", "fill-color", [
       "case",
+      ["boolean", ["feature-state", "hover"], false],
+      "#fbbf24",
       ["==", ["get", "parcelId"], selectedParcelId ?? ""],
       "#38bdf8",
       "#377ff5",
     ]);
     map.setPaintProperty("parcel-fill", "fill-opacity", [
       "case",
+      ["boolean", ["feature-state", "hover"], false],
+      0.5,
       ["==", ["get", "parcelId"], selectedParcelId ?? ""],
       0.42,
       0.16,
     ]);
     map.setPaintProperty("parcel-line", "line-color", [
       "case",
+      ["boolean", ["feature-state", "hover"], false],
+      "#fbbf24",
       ["==", ["get", "parcelId"], selectedParcelId ?? ""],
       "#7dd3fc",
       "#60a5fa",
+    ]);
+    map.setPaintProperty("parcel-line", "line-width", [
+      "case",
+      ["boolean", ["feature-state", "hover"], false],
+      2.5,
+      ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+      3,
+      1,
     ]);
     if (selectedParcelId) {
       const selected = parcelFeatures.find(
@@ -316,10 +361,10 @@ export function LandParcelMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !showMarker) return;
+    if (!map) return;
     map.flyTo({
       center: [coordinates.longitude, coordinates.latitude],
-      zoom: focusZoom,
+      zoom: showMarker ? focusZoom : 3.5,
       essential: true,
     });
   }, [coordinates.latitude, coordinates.longitude, focusZoom, showMarker]);
