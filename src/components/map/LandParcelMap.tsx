@@ -8,6 +8,7 @@ type LandParcelMapProps = {
   coordinates: { latitude: number; longitude: number };
   satellite: boolean;
   showBoundary: boolean;
+  showMarker?: boolean;
   onMapCoordinateSelect?: (point: { latitude: number; longitude: number }) => void;
 };
 
@@ -59,6 +60,7 @@ export function LandParcelMap({
   coordinates,
   satellite,
   showBoundary,
+  showMarker = false,
   onMapCoordinateSelect,
 }: LandParcelMapProps) {
   const nodeRef = useRef<HTMLDivElement>(null);
@@ -70,7 +72,7 @@ export function LandParcelMap({
       container: nodeRef.current,
       style: satellite ? (satelliteStyle as maplibregl.StyleSpecification) : standardStyle,
       center: [coordinates.longitude, coordinates.latitude],
-      zoom: 16,
+      zoom: showMarker ? 16 : 3.5,
       attributionControl: true,
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
@@ -82,6 +84,10 @@ export function LandParcelMap({
     }
     mapRef.current = map;
     map.on("load", () => {
+      if (showMarker)
+        new maplibregl.Marker({ color: "#377ff5" })
+          .setLngLat([coordinates.longitude, coordinates.latitude])
+          .addTo(map);
       if (boundary) {
         const source: GeoJSON.Feature = { type: "Feature", geometry: boundary, properties: {} };
         map.addSource("parcel", { type: "geojson", data: source });
@@ -115,7 +121,14 @@ export function LandParcelMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [boundary, coordinates.latitude, coordinates.longitude, onMapCoordinateSelect, satellite]);
+  }, [
+    boundary,
+    coordinates.latitude,
+    coordinates.longitude,
+    onMapCoordinateSelect,
+    satellite,
+    showMarker,
+  ]);
 
   useEffect(() => {
     const map = mapRef.current;

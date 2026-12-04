@@ -62,13 +62,18 @@ type Report = {
 type SavedReport = Pick<Report, "reportId" | "parcelId" | "address" | "apn" | "retrievedAt"> & {
   feasibility?: Report["feasibility"];
 };
-type ParcelSuggestion = {
-  address?: string;
-  apn?: string;
-  context?: string;
-  latitude?: number;
-  longitude?: number;
+type LocationOption = {
+  id: string;
+  title: string;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zipCode: string | null;
+  location: string;
+  latitude: number | null;
+  longitude: number | null;
 };
+const DEFAULT_MAP_CENTER = { latitude: 39.8283, longitude: -98.5795 };
 
 export const Route = createFileRoute("/land-intelligence")({
   head: () => ({
@@ -92,14 +97,16 @@ function LandIntelligencePage() {
   const [longitude, setLongitude] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
-  const [addressSuggestions, setAddressSuggestions] = useState<ParcelSuggestion[]>([]);
-  const [apnSuggestions, setApnSuggestions] = useState<ParcelSuggestion[]>([]);
+  const [locationOptions, setLocationOptions] = useState<LocationOption[]>([]);
+  const [locationsLoading, setLocationsLoading] = useState(false);
+  const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [satellite, setSatellite] = useState(false);
   const [showBoundary, setShowBoundary] = useState(true);
 
   const selectMapPoint = useCallback((point: { latitude: number; longitude: number }) => {
+    setReport(null);
     setLatitude(point.latitude.toFixed(6));
     setLongitude(point.longitude.toFixed(6));
     setAddress("");
@@ -121,54 +128,63 @@ function LandIntelligencePage() {
 
   useEffect(() => {
     const query = address.trim();
-    if (query.length < 3 || addressSuggestions.some((item) => item.address === query)) return;
+    if (!locationDropdownOpen) return;
     let active = true;
     const timer = window.setTimeout(async () => {
+      setLocationsLoading(true);
       try {
-        const result = await api<{ suggestions: ParcelSuggestion[] }>(
-          "/api/land-intelligence/suggestions",
-          { method: "POST", body: JSON.stringify({ field: "address", query }) },
+        const result = await api<{ properties: LocationOption[] }>(
+          `/api/properties/search?${query.length >= 2 ? `q=${encodeURIComponent(query)}&` : ""}limit=20&sortBy=updatedAt&sortOrder=desc`,
         );
-        if (active) setAddressSuggestions(result.suggestions);
+        if (active)
+          setLocationOptions(
+            result.properties.filter((item) => item.latitude !== null && item.longitude !== null),
+          );
       } catch {
-        if (active) setAddressSuggestions([]);
+        if (active) setLocationOptions([]);
+      } finally {
+        if (active) setLocationsLoading(false);
       }
     }, 450);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [address, addressSuggestions]);
+  }, [address, locationDropdownOpen]);
 
-  useEffect(() => {
-    const query = apn.trim();
-    if (query.length < 3 || apnSuggestions.some((item) => item.apn === query)) return;
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const result = await api<{ suggestions: ParcelSuggestion[] }>(
-          "/api/land-intelligence/suggestions",
-          { method: "POST", body: JSON.stringify({ field: "apn", query }) },
-        );
-        if (active) setApnSuggestions(result.suggestions);
-      } catch {
-        if (active) setApnSuggestions([]);
-      }
-    }, 450);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [apn, apnSuggestions]);
+  const hasCoordinates = Boolean(latitude.trim() && longitude.trim());
+  const canAnalyze = Boolean(apn.trim() || hasCoordinates || /\d/.test(address));
+  const parsedLatitude = Number(latitude);
+  const parsedLongitude = Number(longitude);
+  const hasValidMapCoordinates =
+    latitude.trim() !== "" &&
+    longitude.trim() !== "" &&
+    Number.isFinite(parsedLatitude) &&
+    Number.isFinite(parsedLongitude) &&
+    parsedLatitude >= -90 &&
+    parsedLatitude <= 90 &&
+    parsedLongitude >= -180 &&
+    parsedLongitude <= 180;
+  const mapCoordinates = hasValidMapCoordinates
+    ? { latitude: parsedLatitude, longitude: parsedLongitude }
+    : (report?.coordinates ?? DEFAULT_MAP_CENTER);
 
-  const coordinateSuggestions = [...addressSuggestions, ...apnSuggestions].filter(
-    (item) => item.latitude !== undefined && item.longitude !== undefined,
-  );
+  function selectLocation(option: LocationOption) {
+    if (option.latitude === null || option.longitude === null) return;
+    setReport(null);
+    setAddress(option.address ?? option.title);
+    setApn("");
+    setLatitude(String(option.latitude));
+    setLongitude(String(option.longitude));
+    setLocationDropdownOpen(false);
+    setError("");
+  }
 
   async function analyze(
     refresh = false,
     search?: { address?: string; apn?: string; latitude?: number; longitude?: number },
   ) {
+    if (!apn.trim() && !hasCoordinates && !/\d/.test(address)) return;
     const input = search ?? {
       ...(address.trim() ? { address: address.trim() } : {}),
       ...(apn.trim() ? { apn: apn.trim() } : {}),
@@ -209,6 +225,10 @@ function LandIntelligencePage() {
         ...loaded,
         reportId: String((loaded as Report & { _id?: string })._id ?? saved.reportId),
       });
+      setAddress(loaded.address);
+      setApn(loaded.apn ?? "");
+      setLatitude(String(loaded.coordinates.latitude));
+      setLongitude(String(loaded.coordinates.longitude));
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Saved report could not be loaded.");
     } finally {
@@ -254,115 +274,109 @@ function LandIntelligencePage() {
             }}
           >
             <label className="text-sm font-medium">
-              Street address
-              <input
-                list="land-address-suggestions"
-                value={address}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setAddress(value);
-                  const selected = addressSuggestions.find((item) => item.address === value);
-                  if (selected) {
-                    if (selected.apn) setApn(selected.apn);
-                    if (selected.latitude !== undefined) setLatitude(String(selected.latitude));
-                    if (selected.longitude !== undefined) setLongitude(String(selected.longitude));
-                  }
-                }}
-                placeholder="123 Main St, Austin, TX"
-                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
-              />
-              <datalist id="land-address-suggestions">
-                {addressSuggestions.map((item, index) => (
-                  <option
-                    key={`${item.address}-${index}`}
-                    value={item.address ?? ""}
-                    label={item.context ?? "Regrid parcel"}
-                  />
-                ))}
-              </datalist>
+              Location
+              <div className="relative mt-1.5">
+                <input
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={locationDropdownOpen}
+                  aria-controls="land-location-options"
+                  value={address}
+                  onFocus={() => setLocationDropdownOpen(true)}
+                  onBlur={() => window.setTimeout(() => setLocationDropdownOpen(false), 150)}
+                  onChange={(event) => {
+                    setAddress(event.target.value);
+                    setReport(null);
+                    setApn("");
+                    setLatitude("");
+                    setLongitude("");
+                    setLocationDropdownOpen(true);
+                    setError("");
+                  }}
+                  placeholder="Type a city or street address"
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
+                />
+                {locationDropdownOpen ? (
+                  <div
+                    id="land-location-options"
+                    role="listbox"
+                    className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-xl"
+                  >
+                    {locationsLoading ? (
+                      <p className="px-3 py-2 text-sm text-muted-foreground">
+                        Finding available locations…
+                      </p>
+                    ) : locationOptions.length ? (
+                      locationOptions.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => selectLocation(option)}
+                          className="block w-full rounded-lg px-3 py-2 text-left hover:bg-primary/10 focus:bg-primary/10 focus:outline-none"
+                        >
+                          <span className="block text-sm font-medium">
+                            {option.address ?? option.title}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {option.location ||
+                              [option.city, option.state, option.zipCode]
+                                .filter(Boolean)
+                                .join(", ")}
+                          </span>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="px-3 py-2 text-sm text-muted-foreground">
+                        No matching available locations. Keep typing or enter an APN or coordinates.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </div>
             </label>
             <label className="text-sm font-medium">
               APN (optional)
               <input
-                list="land-apn-suggestions"
                 value={apn}
                 onChange={(event) => {
-                  const value = event.target.value;
-                  setApn(value);
-                  const selected = apnSuggestions.find((item) => item.apn === value);
-                  if (selected) {
-                    if (selected.address) setAddress(selected.address);
-                    if (selected.latitude !== undefined) setLatitude(String(selected.latitude));
-                    if (selected.longitude !== undefined) setLongitude(String(selected.longitude));
-                  }
+                  setApn(event.target.value);
+                  setReport(null);
                 }}
                 placeholder="County parcel number"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
-              <datalist id="land-apn-suggestions">
-                {apnSuggestions.map((item, index) => (
-                  <option
-                    key={`${item.apn}-${index}`}
-                    value={item.apn ?? ""}
-                    label={item.address ?? "Regrid parcel"}
-                  />
-                ))}
-              </datalist>
             </label>
             <label className="text-sm font-medium">
               Latitude
               <input
-                list="land-latitude-suggestions"
                 inputMode="decimal"
                 value={latitude}
                 onChange={(event) => {
                   setLatitude(event.target.value);
-                  const selected = coordinateSuggestions.find(
-                    (item) => String(item.latitude) === event.target.value,
-                  );
-                  if (selected?.longitude !== undefined) setLongitude(String(selected.longitude));
+                  setReport(null);
                 }}
                 placeholder="30.2672"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
-              <datalist id="land-latitude-suggestions">
-                {coordinateSuggestions.map((item, index) => (
-                  <option
-                    key={`lat-${item.latitude}-${index}`}
-                    value={String(item.latitude)}
-                    label={item.address ?? item.context ?? "Regrid parcel"}
-                  />
-                ))}
-              </datalist>
             </label>
             <label className="text-sm font-medium">
               Longitude
               <input
-                list="land-longitude-suggestions"
                 inputMode="decimal"
                 value={longitude}
                 onChange={(event) => {
                   setLongitude(event.target.value);
-                  const selected = coordinateSuggestions.find(
-                    (item) => String(item.longitude) === event.target.value,
-                  );
-                  if (selected?.latitude !== undefined) setLatitude(String(selected.latitude));
+                  setReport(null);
                 }}
                 placeholder="-97.7431"
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted-foreground"
               />
-              <datalist id="land-longitude-suggestions">
-                {coordinateSuggestions.map((item, index) => (
-                  <option
-                    key={`lon-${item.longitude}-${index}`}
-                    value={String(item.longitude)}
-                    label={item.address ?? item.context ?? "Regrid parcel"}
-                  />
-                ))}
-              </datalist>
             </label>
             <div className="flex items-end md:col-span-2 xl:col-span-4">
-              <Button type="submit" disabled={loading} className="min-w-44">
+              <Button type="submit" disabled={loading || !canAnalyze} className="min-w-44">
                 {loading ? (
                   <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
@@ -373,9 +387,10 @@ function LandIntelligencePage() {
             </div>
           </form>
           <p className="mt-3 text-xs text-muted-foreground">
-            Address and APN suggestions are provided by Regrid. Selecting a match also fills its
-            mapped coordinates. Regrid bills by parcel records returned. A nearby lookup is capped
-            at 10 records; repeated refreshes use the same plan quota when data is fetched again.
+            Locations are matched against available property listings. Selecting one fills its
+            latitude and longitude automatically. Regrid bills by parcel records returned. A nearby
+            lookup is capped at 10 records; repeated refreshes use the same plan quota when data is
+            fetched again.
           </p>
           {error ? (
             <p
@@ -385,6 +400,51 @@ function LandIntelligencePage() {
               {error}
             </p>
           ) : null}
+        </section>
+
+        <section
+          className="overflow-hidden rounded-2xl border border-border bg-card"
+          aria-label="Location map"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
+            <div>
+              <h2 className="font-semibold">Location map</h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {hasValidMapCoordinates || report
+                  ? "Click the map to choose a different location."
+                  : "The map is ready. Click anywhere to set parcel coordinates, or choose a location above."}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSatellite(!satellite)}
+                className="rounded-lg border border-border px-3 py-2 text-sm"
+              >
+                {satellite ? "Switch to OpenStreetMap" : "Switch to satellite"}
+              </button>
+              {report?.boundary ? (
+                <button
+                  type="button"
+                  onClick={() => setShowBoundary(!showBoundary)}
+                  className="rounded-lg border border-border px-3 py-2 text-sm"
+                >
+                  <Layers3 className="mr-1 inline h-4 w-4" />
+                  {showBoundary ? "Hide boundary" : "Show boundary"}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <div className="h-[420px]">
+            <LandParcelMap
+              boundary={report?.boundary ?? null}
+              coordinates={mapCoordinates}
+              satellite={satellite}
+              showBoundary={showBoundary}
+              showMarker={hasValidMapCoordinates || Boolean(report)}
+              onMapCoordinateSelect={selectMapPoint}
+            />
+          </div>
         </section>
 
         {savedReports.length ? (
@@ -441,49 +501,7 @@ function LandIntelligencePage() {
               </div>
             </header>
 
-            <div className="grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
-              <section
-                className="overflow-hidden rounded-2xl border border-border bg-card"
-                aria-label="Parcel boundary map"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-4">
-                  <h3 className="font-semibold">Parcel map</h3>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSatellite(!satellite)}
-                      className="rounded-lg border border-border px-3 py-2 text-sm"
-                    >
-                      {satellite ? "Switch to OpenStreetMap" : "Switch to satellite"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowBoundary(!showBoundary)}
-                      className="rounded-lg border border-border px-3 py-2 text-sm"
-                    >
-                      <Layers3 className="mr-1 inline h-4 w-4" />
-                      {showBoundary ? "Hide boundary" : "Show boundary"}
-                    </button>
-                  </div>
-                </div>
-                <div className="h-[380px]">
-                  <LandParcelMap
-                    boundary={report.boundary}
-                    coordinates={report.coordinates}
-                    satellite={satellite}
-                    showBoundary={showBoundary}
-                    onMapCoordinateSelect={selectMapPoint}
-                  />
-                </div>
-                {!report.boundary ? (
-                  <p className="px-4 pb-4 text-xs text-muted-foreground">
-                    Regrid returned no parcel polygon; the map marks the matched location only.
-                  </p>
-                ) : null}
-                <p className="px-4 pb-4 text-xs text-muted-foreground">
-                  Click the map to enter coordinates for another parcel, then run a new analysis.
-                </p>
-              </section>
+            <div className="grid gap-5">
               <section className="rounded-2xl border border-border bg-card p-5">
                 <div className="flex items-center gap-2">
                   <Activity className="h-5 w-5 text-primary-light" />

@@ -19,10 +19,6 @@ const inputSchema = z
       message: "Enter a US address, APN, or map coordinates.",
     },
   );
-const suggestionSchema = z.object({
-  field: z.enum(["address", "apn"]),
-  query: z.string().trim().min(3).max(200),
-});
 const sources = {
   regrid: "https://support.regrid.com/docs/api-endpoint-overview",
   osmGeocoder: "https://nominatim.openstreetmap.org/search",
@@ -211,13 +207,12 @@ async function lookupParcel(
   if (input.apn) {
     endpoint = "https://app.regrid.com/api/v2/parcels/apn";
     params["query"] = input.apn;
-  } else if (input.address) params["query"] = input.address;
-  else if (coords) {
+  } else if (coords) {
     endpoint = "https://app.regrid.com/api/v2/parcels/point";
     params["lat"] = coords.latitude;
     params["lon"] = coords.longitude;
     params["radius"] = 10;
-  }
+  } else if (input.address) params["query"] = input.address;
   const url = makeUrl(endpoint, params);
   const body = await fetchJson<{
     features?: GeoJsonFeature[];
@@ -920,71 +915,6 @@ function optionalAuthenticate(request: Request, response: Response, next: NextFu
     return next(error);
   });
 }
-
-router.post(
-  "/suggestions",
-  optionalAuthenticate,
-  route(async (request, response) => {
-    const parsed = suggestionSchema.safeParse(request.body);
-    if (!parsed.success)
-      return response
-        .status(400)
-        .json({ error: "Enter at least 3 characters to see parcel suggestions." });
-    await connectMongo();
-    const key = `land-suggest:${createHash("sha256").update(`${parsed.data.field}:${parsed.data.query.toLowerCase()}`).digest("hex")}`;
-    const cached = await SearchCache.findOne({ key, expiresAt: { $gt: new Date() } }).lean();
-    if (Array.isArray(cached?.value)) return response.json({ suggestions: cached.value });
-
-    const token = process.env["REGRID_API_KEY"]?.trim();
-    if (!token)
-      return response.status(503).json({ error: "Parcel suggestions are not configured." });
-    const endpoint =
-      parsed.data.field === "address"
-        ? "https://app.regrid.com/api/v2/parcels/typeahead"
-        : "https://app.regrid.com/api/v2/parcels/apn";
-    const params: Record<string, string | number> =
-      parsed.data.field === "address"
-        ? { query: parsed.data.query }
-        : { parcelnumb: parsed.data.query, limit: 5, return_custom: "true" };
-    const body = await fetchJson<{
-      features?: GeoJsonFeature[];
-      parcel_centroids?: { features?: GeoJsonFeature[] };
-      parcels?: { features?: GeoJsonFeature[] } | GeoJsonFeature[];
-    }>(makeUrl(endpoint, params), { headers: { "x-regrid-token": token } }, 0);
-    const features =
-      body.parcel_centroids?.features ??
-      body.features ??
-      (Array.isArray(body.parcels) ? body.parcels : (body.parcels?.features ?? []));
-    const suggestions = features.slice(0, 5).flatMap((feature) => {
-      const properties = feature.properties ?? {};
-      const nested =
-        properties["fields"] && typeof properties["fields"] === "object"
-          ? (properties["fields"] as Record<string, unknown>)
-          : {};
-      const address = properties["address"] ?? properties["headline"] ?? nested["address"];
-      const apn =
-        properties["parcelnumb"] ?? properties["apn"] ?? nested["parcelnumb"] ?? nested["apn"];
-      const coordinates = coordinatesFromGeometry(feature.geometry);
-      if (typeof address !== "string" && typeof apn !== "string" && !coordinates) return [];
-      return [
-        {
-          ...(typeof address === "string" ? { address } : {}),
-          ...(typeof apn === "string" ? { apn } : {}),
-          ...(typeof properties["context"] === "string" ? { context: properties["context"] } : {}),
-          ...(coordinates
-            ? { latitude: coordinates.latitude, longitude: coordinates.longitude }
-            : {}),
-        },
-      ];
-    });
-    await SearchCache.updateOne(
-      { key },
-      { $set: { key, value: suggestions, expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000) } },
-      { upsert: true },
-    );
-    return response.json({ suggestions });
-  }),
-);
 
 router.post(
   "/analyze",
