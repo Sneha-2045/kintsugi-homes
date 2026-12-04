@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouterState } from "@tanstack/react-router";
+import { OPEN_AI_COPILOT_EVENT } from "@/lib/ai-copilot-events";
 import {
   ArrowUpRight,
   Bookmark,
@@ -39,9 +40,9 @@ type ChatMessage = {
 
 const apiRoot = (import.meta.env["VITE_API_BASE_URL"] ?? "").replace(/\/$/, "");
 const welcome =
-  "Hi! Welcome to Rylestate. I'm your AI Property Assistant.\n\nI can help you discover foreclosure properties, compare listings, understand auctions and explore real estate investment opportunities across the United States.\n\nTell me what you're looking for, and I'll help you find the right properties.";
+  "Hi! Welcome to Rylestate. I'm your AI Property Co-Pilot.\n\nI can search connected property listings, compare source-backed facts, explain auction basics, and run calculations from assumptions you provide.\n\nI'll identify when data is missing. Any estimates are for research only, not an appraisal or personal financial advice, and they don't guarantee an outcome.";
 const suggestions = [
-  "Find properties under $300K",
+  "Find rental properties under $300,000 in Texas",
   "Show foreclosure properties in Florida",
   "Find upcoming auctions",
   "Compare properties",
@@ -118,6 +119,16 @@ export function AIAssistant() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    const handleOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ prompt?: string }>).detail;
+      if (detail?.prompt) setDraft(detail.prompt);
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_AI_COPILOT_EVENT, handleOpen);
+    return () => window.removeEventListener(OPEN_AI_COPILOT_EVENT, handleOpen);
   }, []);
 
   useEffect(() => {
@@ -208,7 +219,7 @@ export function AIAssistant() {
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold text-foreground">Rylestate AI</h2>
               <p className="text-xs text-muted-foreground">
-                Property discovery and foreclosure research
+                Listing research and transparent estimates
               </p>
             </div>
             <button
@@ -492,7 +503,7 @@ export function AIAssistant() {
                 }}
                 rows={1}
                 maxLength={4000}
-                placeholder="Ask about a property or foreclosure…"
+                placeholder="Ask about current listings or property research…"
                 className="max-h-28 min-h-10 flex-1 resize-y bg-transparent px-2 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground"
                 aria-label="Message the property assistant"
               />

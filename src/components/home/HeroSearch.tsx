@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   BadgeDollarSign,
   CalendarDays,
+  Play,
   MapPin,
   Search,
   SlidersHorizontal,
@@ -14,6 +15,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/common/Button";
 import { usListings } from "@/data/us-listings";
 import { cn } from "@/lib/utils";
+import { openAiCopilot } from "@/lib/ai-copilot-events";
 
 const tabs = ["Buy", "Rent", "Foreclosure", "Auction", "Investment"] as const;
 const markets = [
@@ -163,8 +165,8 @@ export function HeroSearch() {
         fetchPriority="high"
         className="hero-photo absolute inset-0 h-full w-full object-cover object-center"
       />
-      <div className="absolute inset-0 z-[1] bg-[linear-gradient(90deg,rgba(5,12,23,.94)_0%,rgba(5,12,23,.82)_52%,rgba(5,12,23,.62)_100%)]" />
-      <div className="absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_78%_10%,rgba(42,91,157,.24),transparent_42%),linear-gradient(0deg,rgba(5,12,23,.45),transparent_48%)]" />
+      <div className="absolute inset-0 z-[1] bg-[linear-gradient(90deg,rgba(5,12,23,.96)_0%,rgba(5,12,23,.88)_52%,rgba(5,12,23,.68)_100%)]" />
+      <div className="absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_78%_10%,rgba(190,157,91,.2),transparent_42%),linear-gradient(0deg,rgba(5,12,23,.45),transparent_48%)]" />
 
       <div className="container-page relative z-10 py-12 sm:py-16 lg:py-20">
         <div className="grid min-w-0 items-center gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,.72fr)] lg:gap-14">
@@ -174,28 +176,48 @@ export function HeroSearch() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
               </span>
-              PROPERTY SIGNAL · LIVE INVENTORY
+              RYLESTATE INTELLIGENCE · REAL ESTATE, RESEARCHED
             </div>
             <h1
               id="hero-title"
               className="max-w-3xl break-words text-[clamp(2rem,8.5vw,3rem)] font-bold leading-[1.04] tracking-tight text-white sm:text-5xl lg:text-[68px]"
             >
-              {tab === "Rent" ? (
-                <span className="text-primary-light">Find Your Next Home to Rent.</span>
-              ) : (
-                <>
-                  More than a property.{" "}
-                  <span className="text-primary-light">Your next opportunity.</span>
-                </>
-              )}
+              The AI That Helps You{" "}
+              <span className="text-[#d9bc78]">Build Wealth Through Real Estate.</span>
             </h1>
-            <p className="mt-5 max-w-xl text-base leading-7 text-slate-300 sm:text-lg">
-              {tab === "Rent"
-                ? "Explore rental properties across all 50 U.S. states. Find a home that fits your lifestyle and budget."
-                : "Discover exceptional homes, explore foreclosure opportunities, and find smarter ways to invest — all in one place."}
+            <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">
+              Discover undervalued properties, analyze investment opportunities, uncover hidden land
+              potential, and manage rental investments — all powered by AI.
             </p>
 
-            <div className="mt-8 max-w-2xl overflow-hidden rounded-2xl border border-white/15 bg-[#111e30] shadow-2xl shadow-black/30">
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <a
+                href="#investment-strategies"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#d9bc78] px-5 text-sm font-bold text-[#101a29] shadow-lg shadow-black/20 transition hover:bg-[#ead49c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                Explore Investment Deals <ArrowRight className="h-4 w-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() =>
+                  openAiCopilot(
+                    "Show me how Rylestate can research a real property using its current connected listing data.",
+                  )
+                }
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/[.06] px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9bc78]"
+              >
+                <Play className="h-4 w-4 fill-current" /> Watch Demo
+              </button>
+              <button
+                type="button"
+                onClick={() => openAiCopilot()}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#ead49c] transition hover:bg-white/[.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9bc78]"
+              >
+                <Sparkles className="h-4 w-4" /> Launch AI Co-Pilot
+              </button>
+            </div>
+
+            <div className="mt-7 max-w-2xl overflow-hidden rounded-2xl border border-[#d9bc78]/25 bg-[#111e30] shadow-2xl shadow-black/30">
               <div
                 role="group"
                 aria-label="Choose property category"

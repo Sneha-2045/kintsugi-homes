@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { HeroSearch } from "@/components/home/HeroSearch";
+import { InvestmentPlatform } from "@/components/home/InvestmentPlatform";
 import { HomeDiscovery } from "@/components/home/HomeDiscovery";
 import { HomeValueSections } from "@/components/home/HomeValueSections";
 import { OpportunityCategories } from "@/components/home/OpportunityCategories";
@@ -17,9 +18,9 @@ import { RegionGrid } from "@/components/home/RegionGrid";
 import { faqs } from "@/data/faq";
 import { canonicalLink } from "@/lib/seo";
 
-const title = "US Foreclosure Properties & Auctions | Rylestate.com";
+const title = "AI Real Estate Investment Intelligence | Rylestate.com";
 const description =
-  "Browse US foreclosure properties and upcoming auctions across Florida, Georgia and North Carolina. Japan property listings are also available. Review listing sources and confirm current details with the publisher.";
+  "Discover property listings, compare rental markets, analyze investment assumptions, and research land parcels with Rylestate’s connected real estate tools.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -52,13 +53,14 @@ function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }}
       />
       <HeroSearch />
+      <InvestmentPlatform />
+      <RentRewardsPromo />
       <FreshListings />
       <RentalListings />
       <AgentSpotlight />
       <OpportunityCategories />
       <HomeDiscovery />
       <MemberPromo />
-      <RentRewardsPromo />
       <PricingSection />
       <MembershipComparison />
       <AudioArticles />
