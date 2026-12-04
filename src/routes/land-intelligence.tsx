@@ -125,6 +125,7 @@ function LandIntelligencePage() {
   const [selectedState, setSelectedState] = useState("");
   const [selectedCounty, setSelectedCounty] = useState("");
   const [geographyOnly, setGeographyOnly] = useState(false);
+  const [geographyZoom, setGeographyZoom] = useState(15);
   const [parcels, setParcels] = useState<AvailableParcel[]>([]);
   const [selectedParcelId, setSelectedParcelId] = useState<string | null>(null);
   const [parcelsLoading, setParcelsLoading] = useState(false);
@@ -148,6 +149,7 @@ function LandIntelligencePage() {
     setReport(null);
     setSelectedParcelId(null);
     setGeographyOnly(false);
+    setGeographyZoom(15);
     setLatitude(point.latitude.toFixed(6));
     setLongitude(point.longitude.toFixed(6));
     setAddress("");
@@ -256,7 +258,9 @@ function LandIntelligencePage() {
             ? "Parcel boundaries are temporarily unavailable."
             : result.skipped
               ? (result.reason ?? "Zoom in to load parcels.")
-              : `${result.features?.length ?? 0} parcels loaded${result.hasMore ? ". More available below." : " in this map area."}`,
+              : result.features?.length
+                ? `${result.features.length} parcels loaded${result.hasMore ? ". More available below." : " in this map area."}`
+                : "No parcel records were returned for this map area. Try a nearby populated area or zoom in.",
         );
         if (result.features?.length) void loadGeographies(selectedState, selectedCounty);
       } catch {
@@ -396,6 +400,7 @@ function LandIntelligencePage() {
   function selectLocation(option: LocationOption) {
     setError("");
     if (option.level === "state" && option.state) {
+      setGeographyZoom(6);
       setSelectedState(option.state);
       setSelectedCounty("");
       void loadGeographies(option.state);
@@ -404,6 +409,7 @@ function LandIntelligencePage() {
       return;
     }
     if (option.level === "county") {
+      setGeographyZoom(9);
       const countyName = option.title.replace(/ County$/, "");
       setSelectedCounty(countyName);
       void loadGeographies(selectedState, countyName);
@@ -418,6 +424,7 @@ function LandIntelligencePage() {
       return;
     }
     if (typeof option.latitude !== "number" || typeof option.longitude !== "number") {
+      setGeographyZoom(option.level === "city" || option.level === "zip" ? 15 : 12);
       void focusGeographicLocation(option.title, selectedCounty);
       setLocationDropdownOpen(false);
       return;
@@ -425,6 +432,7 @@ function LandIntelligencePage() {
     setReport(null);
     setSelectedParcelId(null);
     setGeographyOnly(false);
+    setGeographyZoom(15);
     setAddress(option.address ?? option.title);
     setApn("");
     setLatitude(String(option.latitude));
@@ -461,6 +469,7 @@ function LandIntelligencePage() {
     county = "",
     isGeography = false,
   ) {
+    setGeographyZoom(15);
     setAddress(label);
     setLatitude(String(point.latitude));
     setLongitude(String(point.longitude));
@@ -600,6 +609,7 @@ function LandIntelligencePage() {
                 value={selectedState}
                 onChange={(event) => {
                   const state = event.target.value;
+                  setGeographyZoom(state ? 6 : 3.5);
                   setSelectedState(state);
                   setSelectedCounty("");
                   setAddress("");
@@ -631,6 +641,7 @@ function LandIntelligencePage() {
                 disabled={!selectedState}
                 onChange={(event) => {
                   const name = event.target.value;
+                  setGeographyZoom(name ? 9 : 6);
                   setSelectedCounty(name);
                   setReport(null);
                   const county = counties.find((item) => item.name === name);
@@ -667,6 +678,7 @@ function LandIntelligencePage() {
                 onChange={(event) => {
                   const city = cities.find((item) => item.name === event.target.value);
                   if (city) {
+                    setGeographyZoom(15);
                     const stateName =
                       states.find((item) => item.code === selectedState)?.name ?? selectedState;
                     if (city.latitude !== null && city.longitude !== null)
@@ -702,13 +714,15 @@ function LandIntelligencePage() {
                 disabled={!zipCodes.length}
                 onChange={(event) => {
                   const zip = zipCodes.find((item) => item.code === event.target.value);
-                  if (zip)
+                  if (zip) {
+                    setGeographyZoom(15);
                     selectGeographicPoint(
                       `${zip.code}, ${selectedState}`,
                       zip,
                       selectedCounty,
                       true,
                     );
+                  }
                 }}
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground disabled:opacity-60"
               >
@@ -733,6 +747,7 @@ function LandIntelligencePage() {
                 setLongitude("");
                 setReport(null);
                 setGeographyOnly(false);
+                setGeographyZoom(3.5);
                 setSelectedParcelId(null);
                 setError("");
                 void loadGeographies();
@@ -935,6 +950,7 @@ function LandIntelligencePage() {
               satellite={satellite}
               showBoundary={showBoundary}
               showMarker={hasValidMapCoordinates || Boolean(report)}
+              focusZoom={geographyZoom}
               parcelFeatures={parcels}
               selectedParcelId={selectedParcelId}
               onParcelSelect={selectParcel}

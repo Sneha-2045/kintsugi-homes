@@ -11,6 +11,7 @@ type LandParcelMapProps = {
   satellite: boolean;
   showBoundary: boolean;
   showMarker?: boolean;
+  focusZoom?: number;
   parcelFeatures?: ParcelFeature[];
   selectedParcelId?: string | null;
   onParcelSelect?: (feature: ParcelFeature) => void;
@@ -66,6 +67,7 @@ export function LandParcelMap({
   satellite,
   showBoundary,
   showMarker = false,
+  focusZoom = 15,
   parcelFeatures = [],
   selectedParcelId,
   onParcelSelect,
@@ -90,7 +92,7 @@ export function LandParcelMap({
       container: nodeRef.current,
       style: satellite ? (satelliteStyle as maplibregl.StyleSpecification) : standardStyle,
       center: [coordinates.longitude, coordinates.latitude],
-      zoom: showMarker ? 16 : 3.5,
+      zoom: showMarker ? focusZoom : 3.5,
       attributionControl: {},
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
@@ -317,10 +319,10 @@ export function LandParcelMap({
     if (!map || !showMarker) return;
     map.flyTo({
       center: [coordinates.longitude, coordinates.latitude],
-      zoom: Math.max(map.getZoom(), 15),
+      zoom: focusZoom,
       essential: true,
     });
-  }, [coordinates.latitude, coordinates.longitude, showMarker]);
+  }, [coordinates.latitude, coordinates.longitude, focusZoom, showMarker]);
 
   return (
     <div
