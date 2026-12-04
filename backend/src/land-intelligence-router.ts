@@ -3,7 +3,12 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { z } from "zod";
 import { authenticate, type AuthenticatedRequest } from "./auth-router.ts";
 import { connectMongo } from "./mongo.ts";
-import { LandIntelligenceReport, LandParcelModel, SearchCache } from "./models.ts";
+import {
+  LandIntelligenceReport,
+  LandParcelModel,
+  LandParcelSearch,
+  SearchCache,
+} from "./models.ts";
 
 const router = Router();
 const inputSchema = z
@@ -12,6 +17,7 @@ const inputSchema = z
     apn: z.string().trim().min(2).max(80).optional(),
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
+    selectedParcelId: z.string().trim().min(3).max(120).optional(),
   })
   .refine(
     (v) => Boolean(v.address || v.apn || (v.latitude !== undefined && v.longitude !== undefined)),
@@ -41,6 +47,7 @@ type SourceResult<T = unknown> = {
 type GeoJsonFeature = {
   type: "Feature";
   geometry?: { type: string; coordinates: unknown };
+  id?: string | number;
   properties?: Record<string, unknown>;
 };
 
@@ -133,7 +140,13 @@ function queryNominatim<T>(task: () => Promise<T>): Promise<T> {
   return request;
 }
 function normalizeFeature(feature: GeoJsonFeature) {
-  const p = feature.properties ?? {};
+  const properties = feature.properties ?? {};
+  // Regrid's current GeoJSON parcel API nests standardized assessor fields.
+  const p = (
+    properties["fields"] && typeof properties["fields"] === "object"
+      ? properties["fields"]
+      : properties
+  ) as Record<string, unknown>;
   const pick = (...keys: string[]) =>
     keys.map((key) => p[key]).find((v) => v !== undefined && v !== null && v !== "");
   const numeric = (...keys: string[]) => {
@@ -142,13 +155,15 @@ function normalizeFeature(feature: GeoJsonFeature) {
     return Number.isFinite(value) ? value : undefined;
   };
   return {
-    regridId: pick("ll_uuid", "ll_uuid_1", "parcel_id"),
+    regridId: pick("ll_uuid", "ll_uuid_1", "parcel_id") ?? feature.id ?? properties["path"],
     apn: pick("parcelnumb", "parcel_number", "apn", "parcel_id"),
     address: pick("address", "situsaddress", "situs_address"),
     city: pick("scity", "situscity", "city"),
     state: pick("state2", "state", "sstate"),
     county: pick("county", "countyname", "county_name"),
-    postalCode: pick("szip", "situszip", "zip"),
+    postalCode: pick("szip5", "szip", "situszip", "zip"),
+    latitude: numeric("lat", "latitude"),
+    longitude: numeric("lon", "longitude"),
     acreage: numeric("ll_gisacre", "gisacre", "acreage"),
     landUse: pick("usedesc", "use_description", "landuse", "land_use"),
     assessedValue: numeric("parval", "assessed_value", "total_value"),
@@ -159,9 +174,409 @@ function normalizeFeature(feature: GeoJsonFeature) {
     zoningUse: pick("zoning_use", "permitted_uses", "zoningdesc"),
     lastUpdated: pick("last_updated", "data_date", "updated_at"),
     boundary: feature.geometry ?? null,
+    path: properties["path"],
     raw: p,
   };
 }
+
+const regridBase = "https://app.regrid.com/api/v2";
+function regridToken() {
+  const token = process.env["REGRID_API_KEY"]?.trim();
+  if (!token)
+    throw Object.assign(new Error("Parcel data is temporarily unavailable."), { status: 503 });
+  return token;
+}
+type RegridFeatureCollection = {
+  features?: GeoJsonFeature[];
+  parcels?: { features?: GeoJsonFeature[] };
+};
+function regridFeatures(body: RegridFeatureCollection) {
+  return body.parcels?.features ?? body.features ?? [];
+}
+
+// Regrid's Verse Table is non-billable metadata and is the authoritative list
+// of covered US counties. Cache it in-process to avoid repeat metadata calls.
+let verseCache: { expiresAt: number; locations: Array<Record<string, unknown>> } | undefined;
+const usStateNames: Record<string, string> = {
+  AL: "Alabama",
+  AK: "Alaska",
+  AZ: "Arizona",
+  AR: "Arkansas",
+  CA: "California",
+  CO: "Colorado",
+  CT: "Connecticut",
+  DE: "Delaware",
+  FL: "Florida",
+  GA: "Georgia",
+  HI: "Hawaii",
+  ID: "Idaho",
+  IL: "Illinois",
+  IN: "Indiana",
+  IA: "Iowa",
+  KS: "Kansas",
+  KY: "Kentucky",
+  LA: "Louisiana",
+  ME: "Maine",
+  MD: "Maryland",
+  MA: "Massachusetts",
+  MI: "Michigan",
+  MN: "Minnesota",
+  MS: "Mississippi",
+  MO: "Missouri",
+  MT: "Montana",
+  NE: "Nebraska",
+  NV: "Nevada",
+  NH: "New Hampshire",
+  NJ: "New Jersey",
+  NM: "New Mexico",
+  NY: "New York",
+  NC: "North Carolina",
+  ND: "North Dakota",
+  OH: "Ohio",
+  OK: "Oklahoma",
+  OR: "Oregon",
+  PA: "Pennsylvania",
+  RI: "Rhode Island",
+  SC: "South Carolina",
+  SD: "South Dakota",
+  TN: "Tennessee",
+  TX: "Texas",
+  UT: "Utah",
+  VT: "Vermont",
+  VA: "Virginia",
+  WA: "Washington",
+  WV: "West Virginia",
+  WI: "Wisconsin",
+  WY: "Wyoming",
+  DC: "District of Columbia",
+};
+const usStateOptions = Object.entries(usStateNames)
+  .map(([code, name]) => ({ code, name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+async function getVerseLocations() {
+  if (verseCache && verseCache.expiresAt > Date.now()) return verseCache.locations;
+  const url = makeUrl(`${regridBase}/verse`, { token: regridToken() });
+  const body = await fetchJson<{
+    verse?: { features?: Array<{ properties?: Record<string, unknown> }> };
+    features?: Array<{ properties?: Record<string, unknown> }>;
+  }>(url, {}, 1);
+  const features = body.verse?.features ?? body.features ?? [];
+  const locations = features.map((feature) => feature.properties ?? {});
+  verseCache = { expiresAt: Date.now() + 6 * 60 * 60 * 1000, locations };
+  return locations;
+}
+
+router.get(
+  "/locations",
+  route(async (request, response) => {
+    try {
+      await connectMongo();
+      const verse = await getVerseLocations();
+      const states = usStateOptions;
+      const requestedState = String(request.query["state"] ?? "").toUpperCase();
+      const counties = verse
+        .filter((item) => String(item["state"] ?? "").toUpperCase() === requestedState)
+        .map((item) => ({
+          name: String(item["county"] ?? "").trim(),
+          path: String(item["canonical_path"] ?? item["path"] ?? ""),
+          geoid: String(item["geoid"] ?? ""),
+          parcelCount: Number(item["total_objects"] ?? 0),
+          coverage: item["coverage_status"] ?? item["active"] ?? null,
+          latitude: null as number | null,
+          longitude: null as number | null,
+        }))
+        .filter((item) => item.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const known = await LandParcelModel.find({
+        ...(requestedState ? { state: requestedState } : {}),
+        ...(request.query["county"]
+          ? { county: String(request.query["county"]).toLowerCase() }
+          : {}),
+      })
+        .select(
+          "coordinates state county sourceData.scity sourceData.city sourceData.szip5 sourceData.szip",
+        )
+        .limit(requestedState ? 10000 : 2000)
+        .lean();
+      const cityMap = new Map<
+        string,
+        { name: string; latitude: number | null; longitude: number | null }
+      >();
+      const zipMap = new Map<string, { code: string; latitude: number; longitude: number }>();
+      for (const place of verse) {
+        if (String(place["state"] ?? "").toUpperCase() !== requestedState) continue;
+        if (
+          request.query["county"] &&
+          String(place["county"] ?? "").toLowerCase() !==
+            String(request.query["county"]).toLowerCase()
+        )
+          continue;
+        const city = String(place["city"] ?? "").trim();
+        if (city && !cityMap.has(city))
+          cityMap.set(city, { name: city, latitude: null, longitude: null });
+      }
+      for (const item of known) {
+        const data = item.sourceData as Record<string, unknown> | undefined;
+        if (!item.coordinates || !data) continue;
+        const city = String(data["scity"] ?? data["city"] ?? "").trim();
+        const zip = String(data["szip5"] ?? data["szip"] ?? "").slice(0, 5);
+        const existingCity = cityMap.get(city);
+        if (city && (!existingCity || existingCity.latitude === null))
+          cityMap.set(city, { name: city, ...item.coordinates });
+        if (/^\d{5}$/.test(zip) && !zipMap.has(zip))
+          zipMap.set(zip, { code: zip, ...item.coordinates });
+      }
+      const cities = [...cityMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+      const zipCodes = [...zipMap.values()].sort((a, b) => a.code.localeCompare(b.code));
+      const countyCenters = new Map<
+        string,
+        { latitude: number; longitude: number; count: number }
+      >();
+      for (const item of known) {
+        if (!item.coordinates || !item.county) continue;
+        const name = item.county.toLowerCase();
+        const center = countyCenters.get(name) ?? { latitude: 0, longitude: 0, count: 0 };
+        center.latitude += item.coordinates.latitude;
+        center.longitude += item.coordinates.longitude;
+        center.count += 1;
+        countyCenters.set(name, center);
+      }
+      for (const county of counties) {
+        const center = countyCenters.get(county.name.toLowerCase());
+        if (center?.count) {
+          county.latitude = center.latitude / center.count;
+          county.longitude = center.longitude / center.count;
+        }
+      }
+      return response.json({
+        states,
+        counties,
+        cities,
+        zipCodes,
+        provider: "Regrid Verse Table and cached Regrid parcel records",
+      });
+    } catch {
+      return response.json({
+        states: usStateOptions,
+        counties: [],
+        cities: [],
+        zipCodes: [],
+        provider: "Regrid",
+        unavailable: true,
+      });
+    }
+  }),
+);
+
+router.get(
+  "/location-center",
+  route(async (request, response) => {
+    const query = z.string().trim().min(2).max(160).safeParse(request.query["q"]);
+    if (!query.success) return response.json({ location: null });
+    const key = `land-center:${createHash("sha256").update(query.data.toLowerCase()).digest("hex")}`;
+    try {
+      await connectMongo();
+      const cached = await SearchCache.findOne({ key, expiresAt: { $gt: new Date() } }).lean();
+      if (cached?.value) return response.json({ location: cached.value });
+    } catch {
+      /* location search should remain usable when Mongo cache is unavailable */
+    }
+    try {
+      const match = await openStreetMapGeocode(query.data);
+      const location = {
+        latitude: match.latitude,
+        longitude: match.longitude,
+        label: match.matchedAddress,
+      };
+      try {
+        await SearchCache.updateOne(
+          { key },
+          { $set: { key, value: location, expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } },
+          { upsert: true },
+        );
+      } catch {
+        /* cache is optional */
+      }
+      return response.json({ location });
+    } catch {
+      return response.json({ location: null });
+    }
+  }),
+);
+
+const viewportSchema = z.object({
+  west: z.coerce.number().min(-180).max(180),
+  south: z.coerce.number().min(-90).max(90),
+  east: z.coerce.number().min(-180).max(180),
+  north: z.coerce.number().min(-90).max(90),
+  zoom: z.coerce.number().min(0).max(24),
+  offsetId: z.string().max(100).optional(),
+});
+router.get(
+  "/parcels",
+  route(async (request, response) => {
+    const parsed = viewportSchema.safeParse(request.query);
+    if (!parsed.success) return response.status(400).json({ error: "Invalid map bounds." });
+    const { west, south, east, north, zoom, offsetId } = parsed.data;
+    // Don't issue national/city-scale parcel scans. Regrid caps geometry searches
+    // at 80 square miles; a zoomed viewport keeps usage and payloads bounded.
+    const areaSqMiles = Math.abs(
+      (east - west) * 69 * (north - south) * 69 * Math.cos((((south + north) / 2) * Math.PI) / 180),
+    );
+    if (zoom < 11 || areaSqMiles > 75)
+      return response.json({
+        features: [],
+        hasMore: false,
+        skipped: true,
+        reason: "Zoom in to a smaller area to load parcel boundaries.",
+      });
+    await connectMongo();
+    try {
+      const geojson = {
+        type: "Polygon",
+        coordinates: [
+          [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+        ],
+      };
+      const params: Record<string, string | number> = {
+        token: regridToken(),
+        geojson: JSON.stringify(geojson),
+        limit: 25,
+        return_geometry: "true",
+        return_custom: "true",
+      };
+      if (offsetId) params["offset_id"] = offsetId;
+      const url = makeUrl(`${regridBase}/parcels/area`, params);
+      const cacheKey = `land-parcels:${createHash("sha256")
+        .update(
+          JSON.stringify({
+            west: west.toFixed(3),
+            south: south.toFixed(3),
+            east: east.toFixed(3),
+            north: north.toFixed(3),
+            offsetId,
+          }),
+        )
+        .digest("hex")}`;
+      const cached = await SearchCache.findOne({
+        key: cacheKey,
+        expiresAt: { $gt: new Date() },
+      }).lean();
+      const fetched = cached
+        ? undefined
+        : await fetchJson<RegridFeatureCollection & { offset_id?: string; count?: number }>(url);
+      const result = (cached?.value as
+        { features?: GeoJsonFeature[]; offsetId?: string; count?: number } | undefined) ?? {
+        features: regridFeatures(fetched ?? {}),
+        offsetId: fetched?.offset_id,
+        count: fetched?.count,
+      };
+      const features = result.features ?? [];
+      if (!cached) {
+        for (const feature of features) {
+          const parcel = normalizeFeature(feature);
+          const coords = coordinatesFromGeometry(feature.geometry);
+          const parcelId = String(parcel.regridId ?? parcel.apn ?? "");
+          if (!parcelId || !coords) continue;
+          const identityClauses = [
+            { parcelId },
+            ...(parcel.apn && parcel.county && parcel.state
+              ? [
+                  {
+                    apn: String(parcel.apn),
+                    county: String(parcel.county).toLowerCase(),
+                    state: String(parcel.state).toUpperCase(),
+                  },
+                ]
+              : []),
+          ];
+          const existing = await LandParcelModel.findOne({ $or: identityClauses })
+            .select("_id")
+            .lean();
+          await LandParcelModel.findOneAndUpdate(
+            existing ? { _id: existing._id } : { parcelId },
+            {
+              $set: {
+                parcelId,
+                apn: parcel.apn ? String(parcel.apn) : undefined,
+                state: parcel.state ? String(parcel.state) : undefined,
+                county: parcel.county ? String(parcel.county) : undefined,
+                address: String(parcel.address ?? `${coords.latitude}, ${coords.longitude}`),
+                coordinates: coords,
+                boundary: parcel.boundary,
+                acreage: parcel.acreage,
+                owner: parcel.owner,
+                landUse: parcel.landUse,
+                source: "Regrid",
+                sourceRetrievedAt: new Date(),
+                sourceData: parcel.raw,
+              },
+            },
+            { upsert: true, new: true, setDefaultsOnInsert: true },
+          );
+          feature.properties = { ...(feature.properties ?? {}), ...parcel, parcelId };
+        }
+        result.count = result.count ?? features.length;
+        await SearchCache.updateOne(
+          { key: cacheKey },
+          {
+            $set: {
+              key: cacheKey,
+              value: result,
+              expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+            },
+          },
+          { upsert: true },
+        );
+      }
+      return response.json({
+        features,
+        hasMore: Boolean(result.offsetId),
+        offsetId: result.offsetId,
+        count: result.count ?? features.length,
+      });
+    } catch {
+      return response.json({
+        features: [],
+        hasMore: false,
+        unavailable: true,
+        message: "Parcel boundaries are temporarily unavailable.",
+      });
+    }
+  }),
+);
+router.get(
+  "/parcels/:parcelId",
+  route(async (request, response) => {
+    await connectMongo();
+    const parcelId = Array.isArray(request.params["parcelId"])
+      ? request.params["parcelId"][0]
+      : request.params["parcelId"];
+    const parcel = await LandParcelModel.findOne({ parcelId }).lean();
+    if (!parcel)
+      return response.status(404).json({ error: "Parcel is not in the loaded map data." });
+    return response.json({
+      parcelId: parcel.parcelId,
+      apn: parcel.apn ?? null,
+      address: parcel.address,
+      state: parcel.state ?? null,
+      county: parcel.county ?? null,
+      coordinates: parcel.coordinates,
+      boundary: parcel.boundary,
+      acreage: parcel.acreage ?? null,
+      landUse: parcel.landUse ?? null,
+      owner: parcel.owner ?? null,
+      source: parcel.source,
+      retrievedAt: parcel.sourceRetrievedAt,
+    });
+  }),
+);
 
 async function openStreetMapGeocode(address: string): Promise<{
   latitude: number;
@@ -202,7 +617,7 @@ async function lookupParcel(
       new Error("Parcel lookup is not configured. Add REGRID_API_KEY to the backend environment."),
       { status: 503, expose: true },
     );
-  const params: Record<string, string | number> = { limit: 1, return_custom: "true" };
+  const params: Record<string, string | number> = { limit: 1, return_custom: "true", token };
   let endpoint = "https://app.regrid.com/api/v2/parcels/address";
   if (input.apn) {
     endpoint = "https://app.regrid.com/api/v2/parcels/apn";
@@ -217,9 +632,7 @@ async function lookupParcel(
   const body = await fetchJson<{
     features?: GeoJsonFeature[];
     parcels?: { features?: GeoJsonFeature[] } | GeoJsonFeature[];
-  }>(url, {
-    headers: { "x-regrid-token": token },
-  });
+  }>(url);
   const feature =
     body.features?.[0] ??
     (Array.isArray(body.parcels) ? body.parcels[0] : body.parcels?.features?.[0]);
@@ -250,11 +663,12 @@ async function nearbyParcelMarket(coords: {
       limit: 10,
       return_geometry: "false",
       return_custom: "true",
+      token,
     });
     const body = await fetchJson<{
       features?: GeoJsonFeature[];
       parcels?: { features?: GeoJsonFeature[] } | GeoJsonFeature[];
-    }>(url, { headers: { "x-regrid-token": token } });
+    }>(url);
     const features =
       body.features ??
       (Array.isArray(body.parcels) ? body.parcels : (body.parcels?.features ?? []));
@@ -746,6 +1160,7 @@ async function analyze(input: z.infer<typeof inputSchema>, userId?: string, forc
     apn: input.apn?.toLowerCase(),
     latitude: input.latitude,
     longitude: input.longitude,
+    selectedParcelId: input.selectedParcelId,
   });
   const cacheKey = `land-intel:${createHash("sha256").update(keyInput).digest("hex")}`;
   if (!forceRefresh) {
@@ -763,6 +1178,18 @@ async function analyze(input: z.infer<typeof inputSchema>, userId?: string, forc
         .sort({ createdAt: -1 })
         .lean();
       const saved = existing ?? (await LandIntelligenceReport.create({ ...cachedValue, userId }));
+      await LandParcelSearch.updateOne(
+        { userId, parcelId: String(cachedValue["parcelId"]) },
+        {
+          $set: {
+            userId,
+            parcelId: String(cachedValue["parcelId"]),
+            query: input.address ?? input.apn ?? "Map selection",
+            searchedAt: new Date(),
+          },
+        },
+        { upsert: true },
+      );
       return {
         ...cachedValue,
         reportId: String(saved._id),
@@ -784,7 +1211,30 @@ async function analyze(input: z.infer<typeof inputSchema>, userId?: string, forc
       geocodeSource = unavailable("OpenStreetMap Nominatim", error, sources.osmGeocoder);
     }
   }
-  const { feature, parcel, sourceUrl } = await lookupParcel(input, coords);
+  let feature: GeoJsonFeature;
+  let parcel: ReturnType<typeof normalizeFeature>;
+  let sourceUrl: string;
+  if (input.selectedParcelId) {
+    const savedParcel = await LandParcelModel.findOne({ parcelId: input.selectedParcelId }).lean();
+    if (!savedParcel?.boundary)
+      throw Object.assign(
+        new Error("The selected parcel is no longer available. Select it from the map again."),
+        { status: 404 },
+      );
+    feature = {
+      type: "Feature",
+      geometry: savedParcel.boundary as GeoJsonFeature["geometry"],
+      properties: { fields: savedParcel.sourceData as Record<string, unknown> },
+    };
+    parcel = normalizeFeature(feature);
+    coords = savedParcel.coordinates;
+    sourceUrl = sources.regrid;
+  } else {
+    const lookedUp = await lookupParcel(input, coords);
+    feature = lookedUp.feature;
+    parcel = lookedUp.parcel;
+    sourceUrl = lookedUp.sourceUrl;
+  }
   const point = coords ?? coordinatesFromGeometry(feature.geometry);
   if (!point)
     throw Object.assign(new Error("Parcel matched, but no usable map coordinates were returned."), {
@@ -844,12 +1294,29 @@ async function analyze(input: z.infer<typeof inputSchema>, userId?: string, forc
     dataSources,
     retrievedAt: new Date().toISOString(),
   };
-  await LandParcelModel.updateOne(
+  const parcelIdentity = [
     { parcelId: response.parcelId },
+    ...(response.apn && parcel["county"] && parcel["state"]
+      ? [
+          {
+            apn: String(response.apn),
+            county: String(parcel["county"]).toLowerCase(),
+            state: String(parcel["state"]).toUpperCase(),
+          },
+        ]
+      : []),
+  ];
+  const existingParcel = await LandParcelModel.findOne({ $or: parcelIdentity })
+    .select("_id")
+    .lean();
+  await LandParcelModel.updateOne(
+    existingParcel ? { _id: existingParcel._id } : { parcelId: response.parcelId },
     {
       $set: {
         parcelId: response.parcelId,
         apn: response.apn ?? undefined,
+        state: parcel["state"] ? String(parcel["state"]) : undefined,
+        county: parcel["county"] ? String(parcel["county"]) : undefined,
         address: response.address,
         coordinates: point,
         boundary: response.boundary,
@@ -864,6 +1331,19 @@ async function analyze(input: z.infer<typeof inputSchema>, userId?: string, forc
     { upsert: true },
   );
   const saved = userId ? await LandIntelligenceReport.create({ userId, ...response }) : undefined;
+  if (userId)
+    await LandParcelSearch.updateOne(
+      { userId, parcelId: response.parcelId },
+      {
+        $set: {
+          userId,
+          parcelId: response.parcelId,
+          query: input.address ?? input.apn ?? "Map selection",
+          searchedAt: new Date(),
+        },
+      },
+      { upsert: true },
+    );
   await SearchCache.updateOne(
     { key: cacheKey },
     {
@@ -971,6 +1451,19 @@ router.get(
     return report
       ? response.json({ ...report, reportId: String(report._id) })
       : response.status(404).json({ error: "Saved land report not found." });
+  }),
+);
+router.get(
+  "/history",
+  authenticate,
+  route(async (request, response) => {
+    await connectMongo();
+    const userId = (request as AuthenticatedRequest).authUser!.id;
+    const history = await LandParcelSearch.find({ userId })
+      .sort({ searchedAt: -1 })
+      .limit(100)
+      .lean();
+    return response.json({ history });
   }),
 );
 router.get(

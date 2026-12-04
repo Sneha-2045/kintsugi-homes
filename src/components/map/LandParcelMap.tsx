@@ -3,12 +3,18 @@ import * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
+type ParcelFeature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
+type Bounds = { west: number; south: number; east: number; north: number; zoom: number };
 type LandParcelMapProps = {
   boundary: GeoJSON.Geometry | null;
   coordinates: { latitude: number; longitude: number };
   satellite: boolean;
   showBoundary: boolean;
   showMarker?: boolean;
+  parcelFeatures?: ParcelFeature[];
+  selectedParcelId?: string | null;
+  onParcelSelect?: (feature: ParcelFeature) => void;
+  onViewportChange?: (bounds: Bounds) => void;
   onMapCoordinateSelect?: (point: { latitude: number; longitude: number }) => void;
 };
 
@@ -53,7 +59,6 @@ const standardStyle: maplibregl.StyleSpecification = {
   },
   layers: [{ id: "openstreetmap", type: "raster", source: "openstreetmap" }],
 };
-const parcelData: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 export function LandParcelMap({
   boundary,
@@ -61,11 +66,24 @@ export function LandParcelMap({
   satellite,
   showBoundary,
   showMarker = false,
+  parcelFeatures = [],
+  selectedParcelId,
+  onParcelSelect,
+  onViewportChange,
   onMapCoordinateSelect,
 }: LandParcelMapProps) {
   const nodeRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const markerRef = useRef<maplibregl.Marker | null>(null);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const callbacks = useRef({ onParcelSelect, onViewportChange, onMapCoordinateSelect });
+  const featuresRef = useRef(parcelFeatures);
+  const latest = useRef({ boundary, coordinates, showBoundary, showMarker, selectedParcelId });
+  callbacks.current = { onParcelSelect, onViewportChange, onMapCoordinateSelect };
+  featuresRef.current = parcelFeatures;
+  latest.current = { boundary, coordinates, showBoundary, showMarker, selectedParcelId };
 
+  // Create one map per basemap style; latest mutable refs keep event handlers fresh.
   useEffect(() => {
     if (!nodeRef.current) return;
     const map = new maplibregl.Map({
@@ -73,76 +91,242 @@ export function LandParcelMap({
       style: satellite ? (satelliteStyle as maplibregl.StyleSpecification) : standardStyle,
       center: [coordinates.longitude, coordinates.latitude],
       zoom: showMarker ? 16 : 3.5,
-      attributionControl: true,
+      attributionControl: {},
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
-    if (onMapCoordinateSelect) {
-      map.on("click", (event) =>
-        onMapCoordinateSelect({ latitude: event.lngLat.lat, longitude: event.lngLat.lng }),
-      );
-      map.getCanvas().style.cursor = "crosshair";
-    }
     mapRef.current = map;
+    const emitBounds = () => {
+      const bounds = map.getBounds();
+      callbacks.current.onViewportChange?.({
+        west: bounds.getWest(),
+        south: bounds.getSouth(),
+        east: bounds.getEast(),
+        north: bounds.getNorth(),
+        zoom: map.getZoom(),
+      });
+    };
     map.on("load", () => {
-      if (showMarker)
-        new maplibregl.Marker({ color: "#377ff5" })
-          .setLngLat([coordinates.longitude, coordinates.latitude])
+      map.addSource("parcels", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "parcel-fill",
+        type: "fill",
+        source: "parcels",
+        paint: {
+          "fill-color": [
+            "case",
+            ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+            "#38bdf8",
+            "#377ff5",
+          ],
+          "fill-opacity": ["case", ["==", ["get", "parcelId"], selectedParcelId ?? ""], 0.42, 0.16],
+        },
+      });
+      map.addLayer({
+        id: "parcel-line",
+        type: "line",
+        source: "parcels",
+        paint: {
+          "line-color": [
+            "case",
+            ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+            "#7dd3fc",
+            "#60a5fa",
+          ],
+          "line-width": ["case", ["==", ["get", "parcelId"], selectedParcelId ?? ""], 3, 1],
+        },
+      });
+      map.addSource("selected-boundary", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "selected-boundary-line",
+        type: "line",
+        source: "selected-boundary",
+        paint: { "line-color": "#fbbf24", "line-width": 4 },
+      });
+      (map.getSource("parcels") as maplibregl.GeoJSONSource).setData({
+        type: "FeatureCollection",
+        features: featuresRef.current.filter((feature) => feature.geometry),
+      });
+      (map.getSource("selected-boundary") as maplibregl.GeoJSONSource).setData(
+        latest.current.boundary
+          ? { type: "Feature", geometry: latest.current.boundary, properties: {} }
+          : { type: "FeatureCollection", features: [] },
+      );
+      if (latest.current.showMarker)
+        markerRef.current = new maplibregl.Marker({ color: "#377ff5" })
+          .setLngLat([latest.current.coordinates.longitude, latest.current.coordinates.latitude])
           .addTo(map);
-      if (boundary) {
-        const source: GeoJSON.Feature = { type: "Feature", geometry: boundary, properties: {} };
-        map.addSource("parcel", { type: "geojson", data: source });
-        map.addLayer({
-          id: "parcel-fill",
-          type: "fill",
-          source: "parcel",
-          paint: { "fill-color": "#377ff5", "fill-opacity": 0.16 },
+      map.on("click", "parcel-fill", (event) => {
+        const feature = event.features?.[0] as unknown as ParcelFeature | undefined;
+        if (feature) callbacks.current.onParcelSelect?.(feature);
+      });
+      map.on("mouseenter", "parcel-fill", (event) => {
+        map.getCanvas().style.cursor = "pointer";
+        const feature = event.features?.[0];
+        if (!feature) return;
+        const props = feature.properties ?? {};
+        const popupContent = document.createElement("div");
+        const addressLine = document.createElement("strong");
+        addressLine.textContent = String(props["address"] ?? "Parcel");
+        const apnLine = document.createElement("div");
+        apnLine.textContent = `APN ${String(props["apn"] ?? "not listed")}`;
+        popupContent.append(addressLine, apnLine);
+        popupRef.current?.remove();
+        popupRef.current = new maplibregl.Popup({
+          closeButton: false,
+          closeOnClick: false,
+          offset: 8,
+        })
+          .setLngLat(event.lngLat)
+          .setDOMContent(popupContent)
+          .addTo(map);
+      });
+      map.on("mouseleave", "parcel-fill", () => {
+        map.getCanvas().style.cursor = "crosshair";
+        popupRef.current?.remove();
+        popupRef.current = null;
+      });
+      map.on("click", (event) => {
+        if (map.queryRenderedFeatures(event.point, { layers: ["parcel-fill"] }).length) return;
+        callbacks.current.onMapCoordinateSelect?.({
+          latitude: event.lngLat.lat,
+          longitude: event.lngLat.lng,
         });
-        map.addLayer({
-          id: "parcel-line",
-          type: "line",
-          source: "parcel",
-          paint: { "line-color": "#59a0ff", "line-width": 3 },
-        });
-        if (boundary.type === "Polygon") {
-          const ring = boundary.coordinates[0];
-          if (ring?.length) {
-            const bounds = ring.reduce(
-              (b, point) => b.extend(point as [number, number]),
-              new maplibregl.LngLatBounds(ring[0] as [number, number], ring[0] as [number, number]),
-            );
-            map.fitBounds(bounds, { padding: 48, maxZoom: 18, duration: 0 });
-          }
-        }
-      } else {
-        map.addSource("parcel", { type: "geojson", data: parcelData });
-      }
+      });
+      map.on("moveend", emitBounds);
+      map.getCanvas().style.cursor = "crosshair";
+      emitBounds();
     });
     return () => {
+      markerRef.current?.remove();
+      markerRef.current = null;
+      popupRef.current?.remove();
+      popupRef.current = null;
       map.remove();
       mapRef.current = null;
     };
+    // Map style and initial setup only; changing parcel data updates its GeoJSON source below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [satellite]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!map.isStyleLoaded()) {
+      map.once("load", () => {
+        if (!map.getSource("parcels")) return;
+        (map.getSource("parcels") as maplibregl.GeoJSONSource).setData({
+          type: "FeatureCollection",
+          features: featuresRef.current.filter((feature) => feature.geometry),
+        });
+        (map.getSource("selected-boundary") as maplibregl.GeoJSONSource).setData(
+          latest.current.boundary
+            ? { type: "Feature", geometry: latest.current.boundary, properties: {} }
+            : { type: "FeatureCollection", features: [] },
+        );
+      });
+      return;
+    }
+    const collection: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: parcelFeatures.filter((feature) => feature.geometry),
+    };
+    (map.getSource("parcels") as maplibregl.GeoJSONSource | undefined)?.setData(collection);
+    if (boundary)
+      (map.getSource("selected-boundary") as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "Feature",
+        geometry: boundary,
+        properties: {},
+      });
+    else
+      (map.getSource("selected-boundary") as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features: [],
+      });
+    map.setLayoutProperty("parcel-fill", "visibility", showBoundary ? "visible" : "none");
+    map.setLayoutProperty("parcel-line", "visibility", showBoundary ? "visible" : "none");
+    map.setLayoutProperty(
+      "selected-boundary-line",
+      "visibility",
+      showBoundary ? "visible" : "none",
+    );
+    map.setPaintProperty("parcel-fill", "fill-color", [
+      "case",
+      ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+      "#38bdf8",
+      "#377ff5",
+    ]);
+    map.setPaintProperty("parcel-fill", "fill-opacity", [
+      "case",
+      ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+      0.42,
+      0.16,
+    ]);
+    map.setPaintProperty("parcel-line", "line-color", [
+      "case",
+      ["==", ["get", "parcelId"], selectedParcelId ?? ""],
+      "#7dd3fc",
+      "#60a5fa",
+    ]);
+    if (selectedParcelId) {
+      const selected = parcelFeatures.find(
+        (feature) => String(feature.properties?.["parcelId"] ?? "") === selectedParcelId,
+      );
+      const points: [number, number][] = [];
+      const collectPoints = (value: unknown) => {
+        if (!Array.isArray(value)) return;
+        if (value.length >= 2 && typeof value[0] === "number" && typeof value[1] === "number") {
+          points.push([value[0], value[1]]);
+          return;
+        }
+        value.forEach(collectPoints);
+      };
+      if (selected?.geometry && "coordinates" in selected.geometry)
+        collectPoints(selected.geometry.coordinates);
+      if (points.length) {
+        const parcelBounds = points.reduce(
+          (bounds, point) => bounds.extend(point),
+          new maplibregl.LngLatBounds(points[0]!, points[0]!),
+        );
+        map.fitBounds(parcelBounds, { padding: 64, maxZoom: 18, duration: 500 });
+      }
+    }
+    markerRef.current?.remove();
+    markerRef.current = null;
+    if (showMarker)
+      markerRef.current = new maplibregl.Marker({ color: "#377ff5" })
+        .setLngLat([coordinates.longitude, coordinates.latitude])
+        .addTo(map);
   }, [
     boundary,
     coordinates.latitude,
     coordinates.longitude,
-    onMapCoordinateSelect,
-    satellite,
+    parcelFeatures,
+    selectedParcelId,
+    showBoundary,
     showMarker,
   ]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map?.getLayer("parcel-fill"))
-      map.setLayoutProperty("parcel-fill", "visibility", showBoundary ? "visible" : "none");
-    if (map?.getLayer("parcel-line"))
-      map.setLayoutProperty("parcel-line", "visibility", showBoundary ? "visible" : "none");
-  }, [showBoundary]);
+    if (!map || !showMarker) return;
+    map.flyTo({
+      center: [coordinates.longitude, coordinates.latitude],
+      zoom: Math.max(map.getZoom(), 15),
+      essential: true,
+    });
+  }, [coordinates.latitude, coordinates.longitude, showMarker]);
 
   return (
     <div
       ref={nodeRef}
       className="h-full min-h-[320px] w-full overflow-hidden rounded-xl"
-      aria-label="Map showing the selected land parcel"
+      aria-label="Map showing US parcels"
     />
   );
 }

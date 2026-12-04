@@ -73,6 +73,15 @@ type LocationOption = {
   latitude: number | null;
   longitude: number | null;
 };
+type GeographicState = { code: string; name: string };
+type GeographicCounty = {
+  name: string;
+  path: string;
+  geoid: string;
+  latitude?: number;
+  longitude?: number;
+};
+type AvailableParcel = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const DEFAULT_MAP_CENTER = { latitude: 39.8283, longitude: -98.5795 };
 
 export const Route = createFileRoute("/land-intelligence")({
@@ -100,6 +109,31 @@ function LandIntelligencePage() {
   const [locationOptions, setLocationOptions] = useState<LocationOption[]>([]);
   const [locationsLoading, setLocationsLoading] = useState(false);
   const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
+  const [states, setStates] = useState<GeographicState[]>([]);
+  const [counties, setCounties] = useState<GeographicCounty[]>([]);
+  const [cities, setCities] = useState<
+    Array<{ name: string; latitude: number | null; longitude: number | null }>
+  >([]);
+  const [zipCodes, setZipCodes] = useState<
+    Array<{ code: string; latitude: number; longitude: number }>
+  >([]);
+  const [selectedState, setSelectedState] = useState("");
+  const [selectedCounty, setSelectedCounty] = useState("");
+  const [geographyOnly, setGeographyOnly] = useState(false);
+  const [parcels, setParcels] = useState<AvailableParcel[]>([]);
+  const [selectedParcelId, setSelectedParcelId] = useState<string | null>(null);
+  const [parcelsLoading, setParcelsLoading] = useState(false);
+  const [parcelLoadMessage, setParcelLoadMessage] = useState(
+    "Zoom in to load Regrid parcel boundaries.",
+  );
+  const [parcelOffsetId, setParcelOffsetId] = useState("");
+  const [mapBounds, setMapBounds] = useState<{
+    west: number;
+    south: number;
+    east: number;
+    north: number;
+    zoom: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [satellite, setSatellite] = useState(false);
@@ -107,6 +141,8 @@ function LandIntelligencePage() {
 
   const selectMapPoint = useCallback((point: { latitude: number; longitude: number }) => {
     setReport(null);
+    setSelectedParcelId(null);
+    setGeographyOnly(false);
     setLatitude(point.latitude.toFixed(6));
     setLongitude(point.longitude.toFixed(6));
     setAddress("");
@@ -125,6 +161,97 @@ function LandIntelligencePage() {
   useEffect(() => {
     void loadReports();
   }, [loadReports]);
+
+  const loadGeographies = useCallback(async (state = "", county = "") => {
+    try {
+      const params = new URLSearchParams();
+      if (state) params.set("state", state);
+      if (county) params.set("county", county);
+      const result = await api<{
+        states: GeographicState[];
+        counties: GeographicCounty[];
+        cities: typeof cities;
+        zipCodes: typeof zipCodes;
+      }>(`/api/land-intelligence/locations?${params.toString()}`);
+      setStates(result.states ?? []);
+      setCounties(result.counties ?? []);
+      setCities(result.cities ?? []);
+      setZipCodes(result.zipCodes ?? []);
+    } catch {
+      setStates([]);
+      setCounties([]);
+      setCities([]);
+      setZipCodes([]);
+    }
+  }, []);
+  useEffect(() => {
+    void loadGeographies();
+  }, [loadGeographies]);
+
+  const loadParcels = useCallback(
+    async (
+      bounds: { west: number; south: number; east: number; north: number; zoom: number },
+      offsetId?: string,
+    ) => {
+      if (bounds.zoom < 11) {
+        setParcelLoadMessage("Zoom in to a neighborhood to load parcel boundaries.");
+        setParcels([]);
+        setParcelOffsetId("");
+        return;
+      }
+      setParcelsLoading(true);
+      try {
+        const params = new URLSearchParams({
+          west: String(bounds.west),
+          south: String(bounds.south),
+          east: String(bounds.east),
+          north: String(bounds.north),
+          zoom: String(bounds.zoom),
+          ...(offsetId ? { offsetId } : {}),
+        });
+        const result = await api<{
+          features: AvailableParcel[];
+          hasMore: boolean;
+          offsetId?: string;
+          skipped?: boolean;
+          reason?: string;
+          unavailable?: boolean;
+        }>(`/api/land-intelligence/parcels?${params.toString()}`);
+        setParcels((old) =>
+          offsetId ? [...old, ...(result.features ?? [])] : (result.features ?? []),
+        );
+        setParcelOffsetId(result.offsetId ?? "");
+        setParcelLoadMessage(
+          result.unavailable
+            ? "Parcel boundaries are temporarily unavailable."
+            : result.skipped
+              ? (result.reason ?? "Zoom in to load parcels.")
+              : `${result.features?.length ?? 0} parcels loaded${result.hasMore ? ". More available below." : " in this map area."}`,
+        );
+        if (result.features?.length) void loadGeographies(selectedState, selectedCounty);
+      } catch {
+        setParcelLoadMessage(
+          "Parcel boundaries are temporarily unavailable. The map is still available.",
+        );
+      } finally {
+        setParcelsLoading(false);
+      }
+    },
+    [loadGeographies, selectedCounty, selectedState],
+  );
+  const viewportHandler = useCallback(
+    (bounds: { west: number; south: number; east: number; north: number; zoom: number }) => {
+      setMapBounds(bounds);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!mapBounds || mapBounds.zoom < 11) return;
+    const timer = window.setTimeout(() => {
+      void loadParcels(mapBounds);
+    }, 550);
+    return () => window.clearTimeout(timer);
+  }, [mapBounds, loadParcels]);
 
   useEffect(() => {
     const query = address.trim();
@@ -153,7 +280,9 @@ function LandIntelligencePage() {
   }, [address, locationDropdownOpen]);
 
   const hasCoordinates = Boolean(latitude.trim() && longitude.trim());
-  const canAnalyze = Boolean(apn.trim() || hasCoordinates || /\d/.test(address));
+  const canAnalyze = Boolean(
+    selectedParcelId || apn.trim() || (hasCoordinates && !geographyOnly) || /\d/.test(address),
+  );
   const parsedLatitude = Number(latitude);
   const parsedLongitude = Number(longitude);
   const hasValidMapCoordinates =
@@ -172,6 +301,8 @@ function LandIntelligencePage() {
   function selectLocation(option: LocationOption) {
     if (option.latitude === null || option.longitude === null) return;
     setReport(null);
+    setSelectedParcelId(null);
+    setGeographyOnly(false);
     setAddress(option.address ?? option.title);
     setApn("");
     setLatitude(String(option.latitude));
@@ -180,17 +311,97 @@ function LandIntelligencePage() {
     setError("");
   }
 
+  function selectParcel(feature: AvailableParcel) {
+    const props = feature.properties ?? {};
+    const point = feature.geometry?.type === "Point" ? feature.geometry.coordinates : null;
+    const parcelId = String(props["parcelId"] ?? props["regridId"] ?? props["apn"] ?? "");
+    setSelectedParcelId(parcelId);
+    setGeographyOnly(false);
+    setAddress(String(props["address"] ?? ""));
+    setApn(String(props["apn"] ?? ""));
+    const latitudeValue =
+      props["lat"] ?? props["latitude"] ?? (Array.isArray(point) ? point[1] : undefined);
+    const longitudeValue =
+      props["lon"] ?? props["longitude"] ?? (Array.isArray(point) ? point[0] : undefined);
+    if (latitudeValue !== undefined && longitudeValue !== undefined) {
+      setLatitude(String(latitudeValue));
+      setLongitude(String(longitudeValue));
+    }
+    setSelectedState(String(props["state"] ?? props["state2"] ?? "").toUpperCase());
+    setSelectedCounty(String(props["county"] ?? ""));
+    setReport(null);
+    setError("");
+  }
+
+  function selectGeographicPoint(
+    label: string,
+    point: { latitude: number; longitude: number },
+    county = "",
+    isGeography = false,
+  ) {
+    setAddress(label);
+    setLatitude(String(point.latitude));
+    setLongitude(String(point.longitude));
+    setApn("");
+    setReport(null);
+    setSelectedCounty(county);
+    setSelectedParcelId(null);
+    setGeographyOnly(isGeography);
+    setError("");
+  }
+
+  async function focusGeographicLocation(
+    label: string,
+    county = "",
+    knownPoint?: { latitude: number; longitude: number },
+  ) {
+    if (knownPoint) {
+      selectGeographicPoint(label, knownPoint, county, true);
+      return;
+    }
+    try {
+      const result = await api<{ location: { latitude: number; longitude: number } | null }>(
+        `/api/land-intelligence/location-center?q=${encodeURIComponent(label)}`,
+      );
+      if (result.location) selectGeographicPoint(label, result.location, county, true);
+      else {
+        setAddress(label);
+        setLatitude("");
+        setLongitude("");
+        setApn("");
+        setReport(null);
+        setSelectedParcelId(null);
+        setGeographyOnly(true);
+      }
+    } catch {
+      setAddress(label);
+      setLatitude("");
+      setLongitude("");
+      setApn("");
+      setReport(null);
+      setSelectedParcelId(null);
+      setGeographyOnly(true);
+    }
+  }
+
   async function analyze(
     refresh = false,
-    search?: { address?: string; apn?: string; latitude?: number; longitude?: number },
+    search?: {
+      address?: string;
+      apn?: string;
+      latitude?: number;
+      longitude?: number;
+      selectedParcelId?: string;
+    },
   ) {
-    if (!apn.trim() && !hasCoordinates && !/\d/.test(address)) return;
+    if (!canAnalyze) return;
     const input = search ?? {
       ...(address.trim() ? { address: address.trim() } : {}),
       ...(apn.trim() ? { apn: apn.trim() } : {}),
       ...(latitude.trim() && longitude.trim()
         ? { latitude: Number(latitude), longitude: Number(longitude) }
         : {}),
+      ...(selectedParcelId ? { selectedParcelId } : {}),
     };
     setLoading(true);
     setError("");
@@ -227,6 +438,8 @@ function LandIntelligencePage() {
       });
       setAddress(loaded.address);
       setApn(loaded.apn ?? "");
+      setSelectedParcelId(loaded.parcelId);
+      setGeographyOnly(false);
       setLatitude(String(loaded.coordinates.latitude));
       setLongitude(String(loaded.coordinates.longitude));
     } catch (cause) {
@@ -243,6 +456,10 @@ function LandIntelligencePage() {
   const environment = report?.analyses["environment"];
   const amenities = report?.analyses["amenities"];
   const zoning = report?.feasibility.zoningCompatibility;
+  const activeParcel = parcels.find(
+    (feature) => String(feature.properties?.["parcelId"] ?? "") === selectedParcelId,
+  );
+  const activeParcelDetails = activeParcel?.properties;
 
   return (
     <PageShell
@@ -254,6 +471,154 @@ function LandIntelligencePage() {
           className="rounded-2xl border border-border bg-card p-5 md:p-7"
           aria-label="Search for a land parcel"
         >
+          <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <label className="text-sm font-medium">
+              US location
+              <select
+                value={selectedState}
+                onChange={(event) => {
+                  const state = event.target.value;
+                  setSelectedState(state);
+                  setSelectedCounty("");
+                  setAddress("");
+                  setApn("");
+                  setLatitude("");
+                  setLongitude("");
+                  setParcels([]);
+                  setSelectedParcelId(null);
+                  setReport(null);
+                  setGeographyOnly(Boolean(state));
+                  void loadGeographies(state);
+                  const stateName = states.find((item) => item.code === state)?.name;
+                  if (stateName) void focusGeographicLocation(`${stateName}, USA`);
+                }}
+                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground"
+              >
+                <option value="">All US Locations</option>
+                {states.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-medium">
+              County
+              <select
+                value={selectedCounty}
+                disabled={!selectedState}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  setSelectedCounty(name);
+                  setReport(null);
+                  const county = counties.find((item) => item.name === name);
+                  const stateName =
+                    states.find((item) => item.code === selectedState)?.name ?? selectedState;
+                  if (name)
+                    void focusGeographicLocation(
+                      `${name} County, ${stateName}, USA`,
+                      name,
+                      county?.latitude !== null &&
+                        county?.latitude !== undefined &&
+                        county.longitude !== null &&
+                        county.longitude !== undefined
+                        ? { latitude: county.latitude, longitude: county.longitude }
+                        : undefined,
+                    );
+                  void loadGeographies(selectedState, name);
+                }}
+                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground disabled:opacity-60"
+              >
+                <option value="">All counties</option>
+                {counties.map((county) => (
+                  <option key={county.geoid || county.path} value={county.name}>
+                    {county.name} County
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-medium">
+              City
+              <select
+                value=""
+                disabled={!cities.length}
+                onChange={(event) => {
+                  const city = cities.find((item) => item.name === event.target.value);
+                  if (city) {
+                    const stateName =
+                      states.find((item) => item.code === selectedState)?.name ?? selectedState;
+                    if (city.latitude !== null && city.longitude !== null)
+                      selectGeographicPoint(
+                        `${city.name}, ${selectedState}`,
+                        { latitude: city.latitude, longitude: city.longitude },
+                        selectedCounty,
+                        true,
+                      );
+                    else
+                      void focusGeographicLocation(
+                        `${city.name}, ${stateName}, USA`,
+                        selectedCounty,
+                      );
+                  }
+                }}
+                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground disabled:opacity-60"
+              >
+                <option value="">
+                  {cities.length ? "Select a city" : "Zoom into parcels to load cities"}
+                </option>
+                {cities.map((city) => (
+                  <option key={city.name} value={city.name}>
+                    {city.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-medium">
+              ZIP code
+              <select
+                value=""
+                disabled={!zipCodes.length}
+                onChange={(event) => {
+                  const zip = zipCodes.find((item) => item.code === event.target.value);
+                  if (zip)
+                    selectGeographicPoint(
+                      `${zip.code}, ${selectedState}`,
+                      zip,
+                      selectedCounty,
+                      true,
+                    );
+                }}
+                className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-foreground disabled:opacity-60"
+              >
+                <option value="">
+                  {zipCodes.length ? "Select a ZIP code" : "Available from loaded parcels"}
+                </option>
+                {zipCodes.map((zip) => (
+                  <option key={zip.code} value={zip.code}>
+                    {zip.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedState("");
+                setSelectedCounty("");
+                setAddress("");
+                setApn("");
+                setLatitude("");
+                setLongitude("");
+                setReport(null);
+                setGeographyOnly(false);
+                setSelectedParcelId(null);
+                void loadGeographies();
+              }}
+              className="self-end rounded-lg border border-border px-3 py-2.5 text-sm text-primary-light hover:bg-primary/10"
+            >
+              All US Locations
+            </button>
+          </div>
           <div className="mb-5 flex items-start gap-3">
             <span className="rounded-xl bg-primary/10 p-3 text-primary-light">
               <MapPin className="h-5 w-5" />
@@ -286,6 +651,8 @@ function LandIntelligencePage() {
                   onBlur={() => window.setTimeout(() => setLocationDropdownOpen(false), 150)}
                   onChange={(event) => {
                     setAddress(event.target.value);
+                    setSelectedParcelId(null);
+                    setGeographyOnly(false);
                     setReport(null);
                     setApn("");
                     setLatitude("");
@@ -343,6 +710,8 @@ function LandIntelligencePage() {
                 value={apn}
                 onChange={(event) => {
                   setApn(event.target.value);
+                  setSelectedParcelId(null);
+                  setGeographyOnly(false);
                   setReport(null);
                 }}
                 placeholder="County parcel number"
@@ -356,6 +725,8 @@ function LandIntelligencePage() {
                 value={latitude}
                 onChange={(event) => {
                   setLatitude(event.target.value);
+                  setSelectedParcelId(null);
+                  setGeographyOnly(false);
                   setReport(null);
                 }}
                 placeholder="30.2672"
@@ -369,6 +740,8 @@ function LandIntelligencePage() {
                 value={longitude}
                 onChange={(event) => {
                   setLongitude(event.target.value);
+                  setSelectedParcelId(null);
+                  setGeographyOnly(false);
                   setReport(null);
                 }}
                 placeholder="-97.7431"
@@ -387,10 +760,9 @@ function LandIntelligencePage() {
             </div>
           </form>
           <p className="mt-3 text-xs text-muted-foreground">
-            Locations are matched against available property listings. Selecting one fills its
-            latitude and longitude automatically. Regrid bills by parcel records returned. A nearby
-            lookup is capped at 10 records; repeated refreshes use the same plan quota when data is
-            fetched again.
+            State and county options use Regrid coverage metadata. City and ZIP choices appear as
+            parcel data is loaded. Map requests are limited to 25 parcels per viewport and are
+            cached; Regrid may bill for each returned record.
           </p>
           {error ? (
             <p
@@ -410,9 +782,7 @@ function LandIntelligencePage() {
             <div>
               <h2 className="font-semibold">Location map</h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                {hasValidMapCoordinates || report
-                  ? "Click the map to choose a different location."
-                  : "The map is ready. Click anywhere to set parcel coordinates, or choose a location above."}
+                {parcelsLoading ? "Loading parcel boundaries…" : parcelLoadMessage}
               </p>
             </div>
             <div className="flex gap-2">
@@ -442,9 +812,69 @@ function LandIntelligencePage() {
               satellite={satellite}
               showBoundary={showBoundary}
               showMarker={hasValidMapCoordinates || Boolean(report)}
+              parcelFeatures={parcels}
+              selectedParcelId={selectedParcelId}
+              onParcelSelect={selectParcel}
+              onViewportChange={viewportHandler}
               onMapCoordinateSelect={selectMapPoint}
             />
           </div>
+          {selectedParcelId ? (
+            <div className="border-t border-border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">Selected parcel</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {address || "Address not available"} · APN {apn || "not available"} ·{" "}
+                    {selectedCounty && `${selectedCounty}, `}
+                    {selectedState || "US"}
+                  </p>
+                  {activeParcelDetails ? (
+                    <dl className="mt-3 grid gap-x-5 gap-y-2 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                      <Field label="City" value={activeParcelDetails["city"]} />
+                      <Field label="ZIP code" value={activeParcelDetails["postalCode"]} />
+                      <Field label="Acreage" value={activeParcelDetails["acreage"]} />
+                      <Field label="Land use" value={activeParcelDetails["landUse"]} />
+                      <Field label="Classification" value={activeParcelDetails["zoning"]} />
+                      <Field label="Owner" value={activeParcelDetails["owner"]} />
+                    </dl>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  disabled={loading || !canAnalyze}
+                  onClick={() => void analyze()}
+                >
+                  {loading ? (
+                    <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Search className="mr-2 h-4 w-4" />
+                  )}
+                  Analyze Selected Parcel
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {parcelOffsetId ? (
+            <div className="border-t border-border p-4">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={parcelsLoading || !mapBounds}
+                onClick={() => {
+                  if (mapBounds) void loadParcels(mapBounds, parcelOffsetId);
+                }}
+              >
+                Load next 25 parcels
+              </Button>
+            </div>
+          ) : null}
+          {user ? null : (
+            <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
+              Parcel search and map browsing are available without signing in. Sign in to save
+              parcel analysis reports.
+            </p>
+          )}
         </section>
 
         {savedReports.length ? (
@@ -578,7 +1008,8 @@ function LandIntelligencePage() {
               <DataCard title="Flood mapping" result={flood}>
                 <p className="text-sm">
                   {flood?.status === "available"
-                    ? (flood.value?.["mappedIntersections"] as unknown[] | undefined)?.length
+                    ? (flood.value as { mappedIntersections?: unknown[] } | undefined)
+                        ?.mappedIntersections?.length
                       ? "Mapped FEMA flood feature(s) intersect this parcel search."
                       : "No FEMA NFHL feature intersected this geometry."
                     : "Flood map data unavailable."}
@@ -860,7 +1291,7 @@ function DataCard({
   children,
 }: {
   title: string;
-  result?: Analysis;
+  result: Analysis | undefined;
   children: React.ReactNode;
 }) {
   const isAvailable = result?.status === "available";

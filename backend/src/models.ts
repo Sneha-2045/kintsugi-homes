@@ -600,6 +600,8 @@ const landParcelSchema = new Schema(
   {
     parcelId: { type: String, required: true, unique: true, trim: true },
     apn: { type: String, trim: true },
+    state: { type: String, uppercase: true, trim: true },
+    county: { type: String, lowercase: true, trim: true },
     address: { type: String, required: true, trim: true },
     coordinates: { latitude: Number, longitude: Number },
     boundary: { type: Mixed },
@@ -613,6 +615,18 @@ const landParcelSchema = new Schema(
   { timestamps: true, collection: "landParcels", strict: true },
 );
 export const LandParcelModel = model("LandParcel", landParcelSchema);
+
+const landParcelSearchSchema = new Schema(
+  {
+    userId: { type: ObjectId, required: true, index: true },
+    parcelId: { type: String, required: true, trim: true },
+    query: { type: String, trim: true, maxlength: 300 },
+    searchedAt: { type: Date, required: true, default: Date.now },
+  },
+  { timestamps: true, collection: "landParcelSearchHistory", strict: true },
+);
+landParcelSearchSchema.index({ userId: 1, parcelId: 1 }, { unique: true });
+export const LandParcelSearch = model("LandParcelSearch", landParcelSearchSchema);
 
 const landIntelligenceReportSchema = new Schema(
   {
@@ -668,6 +682,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   RealEstateAgent,
   AgentSyncLog,
   LandParcelModel,
+  LandParcelSearch,
   LandIntelligenceReport,
 ];
 
