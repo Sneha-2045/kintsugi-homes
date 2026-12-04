@@ -552,6 +552,51 @@ router.get(
   }),
 );
 router.get(
+  "/parcels/cached",
+  route(async (_request, response) => {
+    await connectMongo();
+    const cached = await LandParcelModel.find({
+      boundary: { $ne: null },
+      coordinates: { $exists: true },
+    })
+      .sort({ sourceRetrievedAt: -1 })
+      .limit(500)
+      .lean();
+    const features = cached.flatMap((record) => {
+      if (!record.boundary) return [];
+      const normalized = normalizeFeature({
+        type: "Feature",
+        id: record.parcelId,
+        geometry: record.boundary as GeoJsonFeature["geometry"],
+        properties: { fields: (record.sourceData ?? {}) as Record<string, unknown> },
+      });
+      return [
+        {
+          type: "Feature" as const,
+          id: record.parcelId,
+          geometry: record.boundary as GeoJsonFeature["geometry"],
+          properties: {
+            ...normalized,
+            parcelId: record.parcelId,
+            apn: record.apn ?? normalized.apn ?? null,
+            address: record.address || normalized.address || "Parcel address unavailable",
+            state: record.state ?? normalized.state ?? null,
+            county: record.county ?? normalized.county ?? null,
+            lat: record.coordinates?.latitude ?? normalized.latitude ?? null,
+            lon: record.coordinates?.longitude ?? normalized.longitude ?? null,
+          },
+        },
+      ];
+    });
+    return response.json({
+      features,
+      count: features.length,
+      source: "Previously loaded Regrid records",
+    });
+  }),
+);
+
+router.get(
   "/parcels/:parcelId",
   route(async (request, response) => {
     await connectMongo();

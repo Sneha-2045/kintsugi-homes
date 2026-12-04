@@ -17,6 +17,7 @@ import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { LandParcelMap } from "@/components/map/LandParcelMap";
 import { api, ApiError } from "@/lib/api";
+import { stateCodes } from "@/lib/us-states";
 
 type DataSource = {
   provider: string;
@@ -72,6 +73,7 @@ type LocationOption = {
   location: string;
   latitude: number | null;
   longitude: number | null;
+  level?: "state" | "county" | "city" | "zip";
 };
 type GeographicState = { code: string; name: string };
 type GeographicCounty = {
@@ -83,6 +85,9 @@ type GeographicCounty = {
 };
 type AvailableParcel = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const DEFAULT_MAP_CENTER = { latitude: 39.8283, longitude: -98.5795 };
+const FALLBACK_STATES = Object.entries(stateCodes)
+  .map(([name, code]) => ({ code, name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 export const Route = createFileRoute("/land-intelligence")({
   head: () => ({
@@ -109,7 +114,7 @@ function LandIntelligencePage() {
   const [locationOptions, setLocationOptions] = useState<LocationOption[]>([]);
   const [locationsLoading, setLocationsLoading] = useState(false);
   const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
-  const [states, setStates] = useState<GeographicState[]>([]);
+  const [states, setStates] = useState<GeographicState[]>(FALLBACK_STATES);
   const [counties, setCounties] = useState<GeographicCounty[]>([]);
   const [cities, setCities] = useState<
     Array<{ name: string; latitude: number | null; longitude: number | null }>
@@ -173,12 +178,12 @@ function LandIntelligencePage() {
         cities: typeof cities;
         zipCodes: typeof zipCodes;
       }>(`/api/land-intelligence/locations?${params.toString()}`);
-      setStates(result.states ?? []);
+      setStates(result.states?.length ? result.states : FALLBACK_STATES);
       setCounties(result.counties ?? []);
       setCities(result.cities ?? []);
       setZipCodes(result.zipCodes ?? []);
     } catch {
-      setStates([]);
+      setStates(FALLBACK_STATES);
       setCounties([]);
       setCities([]);
       setZipCodes([]);
@@ -188,6 +193,27 @@ function LandIntelligencePage() {
     void loadGeographies();
   }, [loadGeographies]);
 
+  useEffect(() => {
+    let active = true;
+    void api<{ features: AvailableParcel[] }>("/api/land-intelligence/parcels/cached")
+      .then((result) => {
+        if (!active) return;
+        const features = result.features ?? [];
+        setParcels(features);
+        setParcelLoadMessage(
+          features.length
+            ? `Showing ${features.length} previously loaded Regrid parcels. Zoom in to load more.`
+            : "Zoom in to load Regrid parcel boundaries.",
+        );
+      })
+      .catch(() => {
+        if (active) setParcelLoadMessage("Zoom in to load Regrid parcel boundaries.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadParcels = useCallback(
     async (
       bounds: { west: number; south: number; east: number; north: number; zoom: number },
@@ -195,7 +221,6 @@ function LandIntelligencePage() {
     ) => {
       if (bounds.zoom < 11) {
         setParcelLoadMessage("Zoom in to a neighborhood to load parcel boundaries.");
-        setParcels([]);
         setParcelOffsetId("");
         return;
       }
@@ -217,9 +242,14 @@ function LandIntelligencePage() {
           reason?: string;
           unavailable?: boolean;
         }>(`/api/land-intelligence/parcels?${params.toString()}`);
-        setParcels((old) =>
-          offsetId ? [...old, ...(result.features ?? [])] : (result.features ?? []),
-        );
+        setParcels((old) => {
+          const merged = new Map<string, AvailableParcel>();
+          for (const feature of [...old, ...(result.features ?? [])]) {
+            const id = String(feature.properties?.["parcelId"] ?? feature.id ?? "");
+            if (id) merged.set(id, feature);
+          }
+          return [...merged.values()].slice(-500);
+        });
         setParcelOffsetId(result.offsetId ?? "");
         setParcelLoadMessage(
           result.unavailable
@@ -279,6 +309,71 @@ function LandIntelligencePage() {
     };
   }, [address, locationDropdownOpen]);
 
+  const geographicSuggestions: LocationOption[] = [
+    ...states.map((state) => ({
+      id: `state-${state.code}`,
+      title: state.name,
+      address: state.name,
+      city: null,
+      state: state.code,
+      zipCode: null,
+      location: "US state",
+      latitude: null,
+      longitude: null,
+      level: "state" as const,
+    })),
+    ...counties.map((county) => ({
+      id: `county-${county.geoid || county.path}`,
+      title: `${county.name} County`,
+      address: `${county.name} County`,
+      city: null,
+      state: selectedState || null,
+      zipCode: null,
+      location: states.find((item) => item.code === selectedState)?.name ?? selectedState,
+      latitude: county.latitude ?? null,
+      longitude: county.longitude ?? null,
+      level: "county" as const,
+    })),
+    ...cities.map((city) => ({
+      id: `city-${city.name}`,
+      title: city.name,
+      address: city.name,
+      city: city.name,
+      state: selectedState || null,
+      zipCode: null,
+      location: states.find((item) => item.code === selectedState)?.name ?? selectedState,
+      latitude: city.latitude,
+      longitude: city.longitude,
+      level: "city" as const,
+    })),
+    ...zipCodes.map((zip) => ({
+      id: `zip-${zip.code}`,
+      title: zip.code,
+      address: zip.code,
+      city: null,
+      state: selectedState || null,
+      zipCode: zip.code,
+      location: states.find((item) => item.code === selectedState)?.name ?? selectedState,
+      latitude: zip.latitude,
+      longitude: zip.longitude,
+      level: "zip" as const,
+    })),
+  ];
+  const suggestionQuery = address.trim().toLocaleLowerCase();
+  const visibleLocationOptions = [...geographicSuggestions, ...locationOptions]
+    .filter((option, index, all) => {
+      const label = (option.address ?? option.title).toLocaleLowerCase();
+      return (
+        (!suggestionQuery ||
+          label.includes(suggestionQuery) ||
+          option.location.toLocaleLowerCase().includes(suggestionQuery)) &&
+        all.findIndex(
+          (candidate) => (candidate.address ?? candidate.title).toLocaleLowerCase() === label,
+        ) === index
+      );
+    })
+    .slice(0, 100);
+
   const hasCoordinates = Boolean(latitude.trim() && longitude.trim());
   const canAnalyze = Boolean(
     selectedParcelId || apn.trim() || (hasCoordinates && !geographyOnly) || /\d/.test(address),
@@ -299,7 +394,34 @@ function LandIntelligencePage() {
     : (report?.coordinates ?? DEFAULT_MAP_CENTER);
 
   function selectLocation(option: LocationOption) {
-    if (option.latitude === null || option.longitude === null) return;
+    setError("");
+    if (option.level === "state" && option.state) {
+      setSelectedState(option.state);
+      setSelectedCounty("");
+      void loadGeographies(option.state);
+      void focusGeographicLocation(`${option.title}, USA`);
+      setLocationDropdownOpen(false);
+      return;
+    }
+    if (option.level === "county") {
+      const countyName = option.title.replace(/ County$/, "");
+      setSelectedCounty(countyName);
+      void loadGeographies(selectedState, countyName);
+      void focusGeographicLocation(
+        `${countyName} County, ${selectedState}, USA`,
+        countyName,
+        option.latitude !== null && option.longitude !== null
+          ? { latitude: option.latitude, longitude: option.longitude }
+          : undefined,
+      );
+      setLocationDropdownOpen(false);
+      return;
+    }
+    if (typeof option.latitude !== "number" || typeof option.longitude !== "number") {
+      void focusGeographicLocation(option.title, selectedCounty);
+      setLocationDropdownOpen(false);
+      return;
+    }
     setReport(null);
     setSelectedParcelId(null);
     setGeographyOnly(false);
@@ -484,9 +606,9 @@ function LandIntelligencePage() {
                   setApn("");
                   setLatitude("");
                   setLongitude("");
-                  setParcels([]);
                   setSelectedParcelId(null);
                   setReport(null);
+                  setError("");
                   setGeographyOnly(Boolean(state));
                   void loadGeographies(state);
                   const stateName = states.find((item) => item.code === state)?.name;
@@ -612,6 +734,7 @@ function LandIntelligencePage() {
                 setReport(null);
                 setGeographyOnly(false);
                 setSelectedParcelId(null);
+                setError("");
                 void loadGeographies();
               }}
               className="self-end rounded-lg border border-border px-3 py-2.5 text-sm text-primary-light hover:bg-primary/10"
@@ -669,12 +792,8 @@ function LandIntelligencePage() {
                     role="listbox"
                     className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-xl"
                   >
-                    {locationsLoading ? (
-                      <p className="px-3 py-2 text-sm text-muted-foreground">
-                        Finding available locations…
-                      </p>
-                    ) : locationOptions.length ? (
-                      locationOptions.map((option) => (
+                    {visibleLocationOptions.length ? (
+                      visibleLocationOptions.map((option) => (
                         <button
                           key={option.id}
                           type="button"
@@ -695,9 +814,13 @@ function LandIntelligencePage() {
                           </span>
                         </button>
                       ))
+                    ) : locationsLoading ? (
+                      <p className="px-3 py-2 text-sm text-muted-foreground">
+                        Finding available locations…
+                      </p>
                     ) : (
                       <p className="px-3 py-2 text-sm text-muted-foreground">
-                        No matching available locations. Keep typing or enter an APN or coordinates.
+                        No matching locations. Choose a state above or enter an APN or coordinates.
                       </p>
                     )}
                   </div>
