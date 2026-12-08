@@ -13,7 +13,8 @@ import {
   propertyDto,
 } from "./property-service.ts";
 import { connectMongo } from "./mongo.ts";
-import { Favorite, KnowledgeBase, PropertyModel } from "./models.ts";
+import { ChatToolAudit, Favorite, KnowledgeBase, PropertyIntelligenceReport, PropertyModel } from "./models.ts";
+import { enqueueNewPropertyAnalyses, enqueuePropertyAnalysis } from "./property-intelligence.service.ts";
 
 const number = z.number().finite();
 const idSchema = z.string().trim().min(1).max(120);
@@ -92,7 +93,19 @@ const toolSchemas: Record<string, z.ZodTypeAny> = {
   get_saved_properties: z.object({}).strict(),
   get_conversation_context: z.object({}).strict(),
   search_foreclosure_guides: z.object({ query: z.string().trim().min(2).max(200) }).strict(),
+  analyse_property: z.object({ propertyId: idSchema }).strict(),
+  analyse_new_properties: z.object({}).strict(),
+  get_property_intelligence: z.object({ propertyId: idSchema }).strict(),
+  find_duplicate_properties: z.object({ limit: z.number().int().min(1).max(50).optional() }).strict(),
+  get_low_quality_properties: z.object({ limit: z.number().int().min(1).max(50).optional() }).strict(),
+  get_overpriced_properties: z.object({ location: z.string().trim().min(2).max(120), limit: z.number().int().min(1).max(50).optional() }).strict(),
+  generate_property_intelligence_report: z.object({ location: z.string().trim().min(2).max(120).optional(), category: z.string().trim().min(1).max(80).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
 };
+
+const adminToolNames = new Set([
+  "analyse_property", "analyse_new_properties", "get_property_intelligence", "find_duplicate_properties",
+  "get_low_quality_properties", "get_overpriced_properties", "generate_property_intelligence_report",
+]);
 
 const declarations = [
   [
@@ -274,6 +287,13 @@ const declarations = [
     "Search Rylestate's MongoDB foreclosure education knowledge base.",
     { type: "OBJECT", properties: { query: { type: "STRING" } }, required: ["query"] },
   ],
+  ["analyse_property", "Queue a real MongoDB property for analysis and return its execution status.", { type: "OBJECT", properties: { propertyId: { type: "STRING" } }, required: ["propertyId"] }],
+  ["analyse_new_properties", "Queue recently added or updated listings that do not yet have a current intelligence report. This is an admin action.", { type: "OBJECT", properties: {} }],
+  ["get_property_intelligence", "Retrieve the latest stored property intelligence report and analysis history by property ID.", { type: "OBJECT", properties: { propertyId: { type: "STRING" } }, required: ["propertyId"] }],
+  ["find_duplicate_properties", "List real stored reports that flag potential duplicate listings for human review.", { type: "OBJECT", properties: { limit: { type: "INTEGER" } } }],
+  ["get_low_quality_properties", "List analyzed properties with quality scores below 60 and their stored missing fields.", { type: "OBJECT", properties: { limit: { type: "INTEGER" } } }],
+  ["get_overpriced_properties", "List rental listings in a location whose asking rent is at least 10% above the recorded comparable median.", { type: "OBJECT", properties: { location: { type: "STRING" }, limit: { type: "INTEGER" } }, required: ["location"] }],
+  ["generate_property_intelligence_report", "Summarize existing property intelligence reports for a location and/or property category. Use only stored analysis results.", { type: "OBJECT", properties: { location: { type: "STRING" }, category: { type: "STRING" }, limit: { type: "INTEGER" } } }],
 ].map(([name, description, parameters]) => ({ name, description, parameters }));
 
 type User = { id: string; email: string; roles: string[] } | undefined;
@@ -281,15 +301,51 @@ type Context = {
   user: User;
   propertyId: string | undefined;
   priorMessages: Array<{ role: string; content: string }>;
+  sessionId?: string;
 };
 type GeminiFunctionCall = { name?: string; id?: string; args?: unknown };
 type GeminiPart = { text?: string; functionCall?: GeminiFunctionCall; functionResponse?: unknown };
 type GeminiResponse = { candidates?: Array<{ content?: { parts?: GeminiPart[] } }> };
 
+function toolLimit(args: Record<string, unknown>) { return (args["limit"] as number | undefined) ?? 20; }
+function escapeRegex(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function publicIntelligenceProperty(property: any) {
+  return {
+    id: String(property._id), title: property.title, city: property.city ?? null,
+    state: property.state ?? property.prefecture ?? null, propertyType: property.propertyType ?? null,
+    listingType: property.listingType ?? "unknown", price: property.price ?? null,
+    currency: property.currency ?? "USD", bedrooms: property.bedrooms ?? null,
+    buildingArea: property.buildingArea ?? null, status: property.status ?? null,
+    image: property.images?.[0]?.url ?? null,
+  };
+}
+async function latestIntelligenceReports(match: Record<string, unknown> = {}, limit = 20) {
+  return PropertyIntelligenceReport.aggregate([
+    { $sort: { createdAt: -1 } },
+    { $group: { _id: "$propertyId", report: { $first: "$$ROOT" } } },
+    { $replaceRoot: { newRoot: "$report" } },
+    { $match: match },
+    { $sort: { analyzedAt: -1 } },
+    { $limit: limit },
+  ]);
+}
+async function intelligenceRows(reports: any[]) {
+  const properties = await PropertyModel.find({ _id: { $in: reports.map((report) => report.propertyId) } })
+    .select("title city state prefecture propertyType listingType price currency bedrooms buildingArea status images")
+    .lean();
+  const byId = new Map(properties.map((property) => [String(property._id), publicIntelligenceProperty(property)]));
+  return reports.flatMap((report) => {
+    const property = byId.get(String(report.propertyId));
+    return property ? [{ property, status: report.status, quality: report.quality?.overall ?? null, pricing: report.pricing ?? null, missing: report.missing ?? [], inconsistencies: report.inconsistencies ?? [], duplicates: report.duplicates ?? { suspected: false, matches: [] }, recommendations: report.recommendations ?? [], analyzedAt: report.analyzedAt }] : [];
+  });
+}
+
 async function runTool(name: string, rawArgs: unknown, context: Context): Promise<unknown> {
   const schema = toolSchemas[name];
   if (!schema) throw new Error("Unsupported assistant tool.");
   const args = schema.parse(rawArgs) as Record<string, unknown>;
+  if (adminToolNames.has(name) && !context.user?.roles.includes("admin"))
+    throw Object.assign(new Error("Property intelligence reports are available to Rylestate admins only."), { code: "ADMIN_REQUIRED" });
   const text = (key: string) => args[key] as string;
   const number = (key: string) => args[key] as number;
   const optionalNumber = (key: string) => args[key] as number | undefined;
@@ -395,11 +451,52 @@ async function runTool(name: string, rawArgs: unknown, context: Context): Promis
           .lean(),
       };
     }
+    case "analyse_property": {
+      const queued = await enqueuePropertyAnalysis(text("propertyId"), true);
+      return queued ? { propertyId: String(queued.propertyId), reportId: String(queued._id), status: queued.status, message: "Analysis job queued. The background worker will update this report." } : { error: "Property not found in the current inventory." };
+    }
+    case "analyse_new_properties": {
+      const result = await enqueueNewPropertyAnalyses();
+      return { ...result, message: `Queued ${result.queued} never-analysed properties for background analysis.`, properties: result.properties.map((property) => ({ property: { id: property.propertyId, title: property.title, city: property.city, state: null, price: null, currency: "USD" }, status: "queued" })) };
+    }
+    case "get_property_intelligence": {
+      const propertyId = text("propertyId");
+      const property = await PropertyModel.findById(propertyId).select("title city state prefecture propertyType listingType price currency bedrooms buildingArea status images").lean();
+      if (!property) return { found: false, propertyId };
+      const [report, history] = await Promise.all([
+        PropertyIntelligenceReport.findOne({ propertyId: property._id }).sort({ createdAt: -1 }).lean(),
+        PropertyIntelligenceReport.find({ propertyId: property._id }).sort({ createdAt: -1 }).limit(10).select("status quality pricing analyzedAt modelVersion").lean(),
+      ]);
+      return { found: true, property: publicIntelligenceProperty(property), report: report ? { status: report.status, quality: report.quality, pricing: report.pricing, missing: report.missing, inconsistencies: report.inconsistencies, duplicates: report.duplicates, recommendations: report.recommendations, analyzedAt: report.analyzedAt, modelVersion: report.modelVersion } : null, history };
+    }
+    case "find_duplicate_properties": {
+      const reports = await latestIntelligenceReports({ status: "complete", "duplicates.suspected": true }, toolLimit(args));
+      return { count: reports.length, properties: await intelligenceRows(reports) };
+    }
+    case "get_low_quality_properties": {
+      const reports = await latestIntelligenceReports({ status: "complete", "quality.overall": { $lt: 60 } }, toolLimit(args));
+      return { count: reports.length, threshold: 60, properties: await intelligenceRows(reports) };
+    }
+    case "get_overpriced_properties": {
+      const location = text("location");
+      const reports = await latestIntelligenceReports({ status: "complete", "pricing.available": true }, 500);
+      const rows = await intelligenceRows(reports);
+      const filtered = rows.filter((row) => `${row.property.city ?? ""} ${row.property.state ?? ""}`.toLowerCase().includes(location.toLowerCase()) && typeof row.pricing?.estimate === "number" && row.property.price >= row.pricing.estimate * 1.1);
+      return { location, count: filtered.length, properties: filtered.slice(0, toolLimit(args)) };
+    }
+    case "generate_property_intelligence_report": {
+      const reports = await latestIntelligenceReports({ status: "complete" }, 500);
+      const rows = await intelligenceRows(reports);
+      const location = args["location"] as string | undefined;
+      const category = args["category"] as string | undefined;
+      const filtered = rows.filter((row) => (!location || `${row.property.city ?? ""} ${row.property.state ?? ""}`.toLowerCase().includes(location.toLowerCase())) && (!category || row.property.propertyType?.toLowerCase() === category.toLowerCase() || row.property.listingType?.toLowerCase() === category.toLowerCase()));
+      return { generatedAt: new Date().toISOString(), filters: { location: location ?? null, category: category ?? null }, count: filtered.length, averageQuality: filtered.length ? Math.round(filtered.reduce((sum, row) => sum + (row.quality ?? 0), 0) / filtered.length) : null, properties: filtered.slice(0, toolLimit(args)) };
+    }
   }
   return { error: "This action is not supported." };
 }
 
-const SYSTEM_INSTRUCTION = `You are Rylestate's helpful US real estate discovery assistant. Use function tools for all current listing facts, searches, comparisons, and calculations. Never invent or extrapolate listing facts, auction dates, prices, images, or market data. When no record supports an answer, say the listing is not currently available in Rylestate's connected inventory. Make the number of matches and result limits clear. When results are returned, describe a few accurately and let the UI show listing cards. Ask a concise follow-up only when key search criteria are missing. Clearly label user-entered repair, closing, income, discount, and ROI assumptions as estimates. Never guarantee returns or acceptance of an offer. Foreclosure and auction laws vary by jurisdiction; give general educational information only and recommend title, lien, occupancy, condition, redemption-period, deposit, and sale-terms checks with qualified local professionals. Do not give legal or financial guarantees. If asked about schools, safety, local services, neighborhood conditions, or rent/valuation data unavailable in the listing record or Rylestate knowledge base, say it is not verified here.`;
+const SYSTEM_INSTRUCTION = `You are Rylestate's helpful US real estate discovery assistant and the central interface to Rylestate's backend agents. Use function tools for all current listing facts, searches, comparisons, and calculations. Never invent or extrapolate listing facts, auction dates, prices, images, or market data. When no record supports an answer, say the listing is not currently available in Rylestate's connected inventory. Make the number of matches and result limits clear. When results are returned, describe only tool results accurately and let the UI show structured listing and intelligence cards. Ask a concise follow-up only when key search criteria are missing. Clearly label user-entered repair, closing, income, discount, and ROI assumptions as estimates. Never guarantee returns or acceptance of an offer. Foreclosure and auction laws vary by jurisdiction; give general educational information only and recommend title, lien, occupancy, condition, redemption-period, deposit, and sale-terms checks with qualified local professionals. Do not give legal or financial guarantees. If asked about schools, safety, local services, neighborhood conditions, or rent/valuation data unavailable in the listing record or Rylestate knowledge base, say it is not verified here. Property intelligence tools are admin-only. Use them to analyse an ID, queue new/changed properties, retrieve reports, find duplicates, list low-quality/overpriced rentals, or summarize stored reports by location/category. Distinguish queued work from completed reports. Do not claim a task is complete until a report says complete. Those tools never edit property listings; only authorized admin review screens can make corrections. Never reveal internal reports or private owner/contact details to non-admin users.`;
 
 function apiConfig() {
   const key = process.env["GEMINI_API_KEY"]?.trim();
@@ -447,7 +544,7 @@ export async function answerWithGemini(input: {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
           contents,
-          tools: [{ functionDeclarations: declarations }],
+          tools: [{ functionDeclarations: declarations.filter((tool) => !adminToolNames.has(String(tool.name)) || input.context.user?.roles.includes("admin")) }],
           toolConfig: { functionCallingConfig: { mode: "AUTO" } },
           generationConfig: { temperature: 0.2, maxOutputTokens: 900 },
         }),
@@ -482,6 +579,9 @@ export async function answerWithGemini(input: {
         throw Object.assign(new Error("The assistant returned an empty response."), {
           status: 502,
         });
+      const intelligence = input.context.user?.roles.includes("admin")
+        ? toolResults.filter((item) => adminToolNames.has(item.name))
+        : undefined;
       return {
         content,
         properties: [
@@ -489,6 +589,7 @@ export async function answerWithGemini(input: {
         ],
         toolCalls: tools,
         toolResults,
+        ...(intelligence?.length ? { intelligence } : {}),
       };
     }
     contents.push({ role: "model", parts });
@@ -496,6 +597,8 @@ export async function answerWithGemini(input: {
     for (const part of calls) {
       const name = String(part.functionCall.name ?? "");
       let result: unknown;
+      let auditStatus: "succeeded" | "failed" | "denied" = "succeeded";
+      let auditError: string | undefined;
       try {
         result = await runTool(name, part.functionCall.args ?? {}, input.context);
         tools.push(name);
@@ -507,9 +610,26 @@ export async function answerWithGemini(input: {
         } else if (Array.isArray(result) && name === "compare_properties")
           collectedProperties.push(...(result as ReturnType<typeof propertyDto>[]));
       } catch (error) {
+        auditStatus = error && typeof error === "object" && "code" in error && error.code === "ADMIN_REQUIRED" ? "denied" : "failed";
+        auditError = error instanceof Error ? error.message.slice(0, 1000) : "Unable to run this property action.";
         result = {
-          error: error instanceof Error ? error.message : "Unable to run this property action.",
+          error: auditError,
         };
+        toolResults.push({ name, result });
+      }
+      try {
+        await ChatToolAudit.create({
+          ...(input.context.sessionId ? { sessionId: input.context.sessionId } : {}),
+          ...(input.context.user?.id ? { userId: input.context.user.id } : {}),
+          toolName: name,
+          arguments: part.functionCall.args ?? {},
+          status: auditStatus,
+          ...(auditStatus === "succeeded" ? { result } : {}),
+          ...(auditError ? { error: auditError } : {}),
+          expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        });
+      } catch (error) {
+        console.error("[Gemini] Tool audit log failed", error);
       }
       functionResponses.push({
         functionResponse: {
@@ -527,5 +647,6 @@ export async function answerWithGemini(input: {
     properties: collectedProperties,
     toolCalls: tools,
     toolResults,
+    ...(input.context.user?.roles.includes("admin") ? { intelligence: toolResults.filter((item) => adminToolNames.has(item.name)) } : {}),
   };
 }

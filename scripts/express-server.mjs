@@ -3,6 +3,8 @@ import { middleware } from "../.output/server/index.mjs";
 import { authRouter } from "../src/server/auth-router.ts";
 import { chatRouter, mongoRateLimit } from "../src/server/chat-router.ts";
 import { propertyRouter } from "../src/server/property-router.ts";
+import { propertyAnalysisRouter } from "../src/server/property-analysis-router.ts";
+import { runPropertyIntelligenceWorker } from "../src/server/property-intelligence.service.ts";
 import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
 import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
 import { bookingRouter } from "../src/server/booking-router.ts";
@@ -77,6 +79,7 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), strip
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
+app.use("/api/admin/property-intelligence", express.json({ limit: "32kb" }), mongoRateLimit, propertyAnalysisRouter);
 app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
 app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
 app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);
@@ -88,6 +91,11 @@ app.use("/api/bookings", express.json({ limit: "32kb" }), mongoRateLimit, bookin
 app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRouter);
 
 const agentSyncDays = Number(process.env["AGENT_SYNC_INTERVAL_DAYS"] ?? 7);
+const intelligenceInterval = setInterval(() => {
+  void runPropertyIntelligenceWorker().catch((error) => console.error("[property-intelligence] Worker failed", error));
+}, 15_000);
+intelligenceInterval.unref();
+void runPropertyIntelligenceWorker().catch((error) => console.error("[property-intelligence] Worker startup failed", error));
 if (Number.isFinite(agentSyncDays) && agentSyncDays >= 1) {
   const intervalMs = agentSyncDays * 24 * 60 * 60 * 1000;
   setInterval(() => {

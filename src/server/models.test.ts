@@ -6,6 +6,7 @@ import {
   AgentSyncLog,
   ChatSession,
   ChatMessage,
+  ChatToolAudit,
   ContactInquiry,
   EmailVerificationToken,
   Favorite,
@@ -19,6 +20,7 @@ import {
   PropertyComparison,
   PropertyGeocodeCache,
   PropertyModel,
+  PropertyIntelligenceReport,
   PropertySyncLog,
   RealEstateAgent,
   RewardAccount,
@@ -48,6 +50,7 @@ test("all application collections are registered as Mongoose models", () => {
       "rentRewardTransactions",
       "chat_sessions",
       "chat_messages",
+      "chatToolAudits",
       "contactInquiries",
       "emailVerificationTokens",
       "favorites",
@@ -62,6 +65,7 @@ test("all application collections are registered as Mongoose models", () => {
       "payments",
       "properties",
       "propertyGeocodeCache",
+      "propertyIntelligenceReports",
       "propertyComparisons",
       "propertySyncLogs",
       "savedSearches",
@@ -74,6 +78,16 @@ test("all application collections are registered as Mongoose models", () => {
       "users",
     ].sort(),
   );
+});
+
+test("property intelligence reports preserve analysis history, job state and review data", () => {
+  assert.equal(PropertyIntelligenceReport.schema.options.collection, "propertyIntelligenceReports");
+  assert.ok(PropertyIntelligenceReport.schema.path("fingerprint"));
+  assert.ok(PropertyIntelligenceReport.schema.path("quality"));
+  assert.ok(PropertyIntelligenceReport.schema.path("pricing"));
+  assert.ok(PropertyIntelligenceReport.schema.path("duplicates"));
+  assert.ok(PropertyIntelligenceReport.schema.path("reviewedAt"));
+  assert.ok(PropertyIntelligenceReport.schema.indexes().some(([keys]) => keys["propertyId"] === 1 && keys["createdAt"] === -1));
 });
 
 test("properties have unique source IDs, searchable text and bounded coordinates", () => {
@@ -149,6 +163,9 @@ test("saved-search, favorite, report, storage and operational collections declar
   assert.equal(PropertyComparison.schema.path("userId").options["unique"], true);
   assert.ok(ChatSession.schema.indexes().some(([keys]) => keys["expiresAt"] === 1));
   assert.ok(ChatMessage.schema.path("sessionId"));
+  assert.ok(ChatToolAudit.schema.path("toolName"));
+  assert.ok(ChatToolAudit.schema.path("arguments"));
+  assert.ok(ChatToolAudit.schema.path("status"));
   assert.ok(KnowledgeBase.schema.path("content"));
   assert.ok(ApiRateLimit.schema.path("count"));
   assert.ok(SearchCache.schema.path("expiresAt"));

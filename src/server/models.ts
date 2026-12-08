@@ -415,6 +415,21 @@ const chatMessageSchema = new Schema(
 chatMessageSchema.index({ sessionId: 1, createdAt: -1 });
 chatMessageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+const chatToolAuditSchema = new Schema(
+  {
+    sessionId: { type: ObjectId, ref: "ChatSession", index: true },
+    userId: { type: ObjectId, ref: "User", index: true },
+    toolName: { type: String, required: true, trim: true, maxlength: 100, index: true },
+    arguments: { type: Mixed, default: {} },
+    status: { type: String, enum: ["succeeded", "failed", "denied"], required: true, index: true },
+    result: { type: Mixed },
+    error: { type: String, maxlength: 1000 },
+    expiresAt: { type: Date, required: true, index: true },
+  },
+  { timestamps: true, collection: "chatToolAudits", strict: true },
+);
+chatToolAuditSchema.index({ createdAt: -1 });
+
 const knowledgeBaseSchema = new Schema(
   {
     slug: { type: String, required: true, unique: true, trim: true },
@@ -701,6 +716,31 @@ backlinkOpportunitySchema.index({ followUpAt: 1, outreachStatus: 1 });
 
 export const User = model("User", userSchema);
 export const PropertyModel = model("Property", propertySchema);
+const propertyIntelligenceReportSchema = new Schema(
+  {
+    propertyId: { type: ObjectId, ref: "Property", required: true, index: true },
+    fingerprint: { type: String, required: true, index: true },
+    analyzedAt: { type: Date, required: true, default: Date.now },
+    status: { type: String, enum: ["queued", "processing", "complete", "failed"], required: true, index: true },
+    attempts: { type: Number, min: 0, default: 0 },
+    nextAttemptAt: { type: Date, index: true },
+    error: { type: String, maxlength: 1000 },
+    extracted: { type: Mixed, default: {} },
+    quality: { type: Mixed, default: {} },
+    pricing: { type: Mixed, default: {} },
+    duplicates: { type: Mixed, default: {} },
+    missing: { type: [String], default: [] },
+    inconsistencies: { type: [String], default: [] },
+    recommendations: { type: [String], default: [] },
+    modelVersion: { type: String, default: "deterministic-v1" },
+    reviewedAt: { type: Date },
+    reviewedBy: { type: ObjectId, ref: "User" },
+  },
+  { timestamps: true, collection: "propertyIntelligenceReports" },
+);
+propertyIntelligenceReportSchema.index({ propertyId: 1, createdAt: -1 });
+propertyIntelligenceReportSchema.index({ status: 1, nextAttemptAt: 1 });
+export const PropertyIntelligenceReport = model("PropertyIntelligenceReport", propertyIntelligenceReportSchema);
 const geocodeCacheSchema = new Schema(
   {
     addressKey: { type: String, required: true },
@@ -734,6 +774,7 @@ export const UserPreference = model("UserPreference", preferenceSchema);
 export const PropertyComparison = model("PropertyComparison", comparisonSchema);
 export const ChatSession = model("ChatSession", chatSessionSchema);
 export const ChatMessage = model("ChatMessage", chatMessageSchema);
+export const ChatToolAudit = model("ChatToolAudit", chatToolAuditSchema);
 export const KnowledgeBase = model("KnowledgeBase", knowledgeBaseSchema);
 export const ApiRateLimit = model("ApiRateLimit", apiRateLimitSchema);
 export const SearchCache = model("SearchCache", searchCacheSchema);
@@ -753,6 +794,7 @@ export const BacklinkOpportunity = model("BacklinkOpportunity", backlinkOpportun
 export const mongoModels: mongoose.Model<unknown>[] = [
   User,
   PropertyModel,
+  PropertyIntelligenceReport,
   PropertyGeocodeCache,
   AuthSession,
   PasswordResetToken,
@@ -771,6 +813,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   PropertyComparison,
   ChatSession,
   ChatMessage,
+  ChatToolAudit,
   KnowledgeBase,
   ApiRateLimit,
   SearchCache,

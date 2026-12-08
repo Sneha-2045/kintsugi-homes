@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AiInvestorRouteImport } from './routes/ai-investor'
 import { Route as ArticlesRouteImport } from './routes/articles'
 import { Route as CareersRouteImport } from './routes/careers'
 import { Route as CompareRouteImport } from './routes/compare'
@@ -83,6 +84,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiInvestorRoute = AiInvestorRouteImport.update({
+  id: '/ai-investor',
+  path: '/ai-investor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ArticlesRoute = ArticlesRouteImport.update({
@@ -411,6 +417,7 @@ const ApiAdminBacklinksAnalyticsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-investor': typeof AiInvestorRoute
   '/articles': typeof ArticlesRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -478,6 +485,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-investor': typeof AiInvestorRoute
   '/articles': typeof ArticlesRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -547,6 +555,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/ai-investor': typeof AiInvestorRoute
   '/articles': typeof ArticlesRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -616,6 +625,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-investor'
     | '/articles'
     | '/careers'
     | '/compare'
@@ -683,6 +693,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ai-investor'
     | '/articles'
     | '/careers'
     | '/compare'
@@ -751,6 +762,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/ai-investor'
     | '/articles'
     | '/careers'
     | '/compare'
@@ -820,6 +832,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AiInvestorRoute: typeof AiInvestorRoute
   ArticlesRoute: typeof ArticlesRoute
   CareersRoute: typeof CareersRoute
   CompareRoute: typeof CompareRoute
@@ -883,6 +896,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-investor': {
+      id: '/ai-investor'
+      path: '/ai-investor'
+      fullPath: '/ai-investor'
+      preLoaderRoute: typeof AiInvestorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/articles': {
@@ -1461,6 +1481,7 @@ const ApiAdminBacklinksRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AiInvestorRoute: AiInvestorRoute,
   ArticlesRoute: ArticlesRoute,
   CareersRoute: CareersRoute,
   CompareRoute: CompareRoute,

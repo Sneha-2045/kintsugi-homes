@@ -35,6 +35,7 @@ type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   properties?: PropertyCardData[] | undefined;
+  intelligence?: Array<{ name: string; result: any }> | undefined;
   id: string;
 };
 
@@ -73,6 +74,33 @@ function priceLabel(property: PropertyCardData) {
   }
 }
 
+function intelligencePrice(value: any, currency = "USD") {
+  if (!value || value.available !== true || typeof value.estimate !== "number") return "Unavailable";
+  try {
+    const format = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+    return `${format(value.low)}–${format(value.high)} · ${value.confidence ?? "unknown"} confidence`;
+  } catch { return `${value.low}–${value.high} · ${value.confidence ?? "unknown"} confidence`; }
+}
+function intelligenceMoney(value: number | null | undefined, currency = "USD") {
+  if (typeof value !== "number") return "—";
+  try { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value); }
+  catch { return String(Math.round(value)); }
+}
+
+function IntelligenceResult({ name, result }: { name: string; result: any }) {
+  const title = name.replaceAll("_", " ");
+  if (result?.error) return <section className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"><b>{title} failed:</b> {result.error}</section>;
+  const report = result?.report;
+  const rows = Array.isArray(result?.properties) ? result.properties : result?.property ? [{ property: result.property, ...(report ?? {}), status: report?.status ?? "complete" }] : [];
+  return <section className="overflow-hidden rounded-xl border border-primary/20 bg-surface text-xs">
+    <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5"><span className="font-semibold capitalize text-foreground">Property intelligence · {title}</span>{result?.status && <span className="rounded-full bg-primary/10 px-2 py-1 font-semibold capitalize text-primary">{result.status}</span>}</header>
+    {result?.message && <p className="px-3 pt-2 text-muted-foreground">{result.message}</p>}
+    {(result?.scanned != null || result?.queued != null || result?.count != null) && <p className="px-3 pt-2 text-muted-foreground">{result.scanned != null ? `Scanned ${result.scanned}; ` : ""}{result.queued != null ? `Queued ${result.queued} for analysis` : result.count != null ? `${result.count} result(s) from stored reports` : ""}</p>}
+    {rows.length > 0 ? <div className="overflow-x-auto px-3 pb-3 pt-2"><table className="w-full min-w-[650px] text-left"><thead><tr className="text-muted-foreground"><th className="py-1 pr-2">Property</th><th className="py-1 pr-2">Location</th><th className="py-1 pr-2">Score</th><th className="py-1 pr-2">Asking rent</th><th className="py-1 pr-2">Est. range</th><th className="py-1 pr-2">Issues / status</th></tr></thead><tbody>{rows.slice(0, 20).map((row: any, index: number) => { const property = row.property ?? row; const reportInfo = row.report ?? row; const id = property.id ?? property._id ?? result.propertyId; const issues = [...(row.missing ?? reportInfo.missing ?? []), ...(row.duplicates?.suspected || reportInfo.duplicates?.suspected ? ["possible duplicate"] : [])]; return <tr key={id ?? index} className="border-t border-border"><td className="py-2 pr-2 font-medium text-foreground">{property.title ?? "Property"}<a className="ml-1 inline-flex text-primary underline" href={`/admin?intelligence=${encodeURIComponent(String(id ?? ""))}`} aria-label="Open full intelligence report"><ArrowUpRight className="h-3 w-3"/></a></td><td className="py-2 pr-2 text-muted-foreground">{[property.city, property.state].filter(Boolean).join(", ") || "Unknown"}</td><td className="py-2 pr-2 text-foreground">{reportInfo.quality?.overall ?? row.quality ?? "—"}</td><td className="py-2 pr-2 text-foreground">{intelligenceMoney(property.price, property.currency)}</td><td className="py-2 pr-2 text-foreground">{intelligencePrice(reportInfo.pricing ?? row.pricing, property.currency)}</td><td className="py-2 pr-2 text-muted-foreground">{issues.length ? issues.join(", ") : row.status ?? "complete"}</td></tr>; })}</tbody></table></div> : result?.propertyId && <div className="px-3 pb-3 pt-2"><p className="text-muted-foreground">Property ID: {result.propertyId}</p><a className="mt-2 inline-block font-semibold text-primary underline" href={`/admin?intelligence=${encodeURIComponent(result.propertyId)}`}>Open full intelligence report</a></div>}
+    {result?.report && <div className="space-y-2 border-t border-border px-3 py-3"><p className="text-foreground">Quality score <b>{result.report.quality?.overall ?? "—"}/100</b></p><p className="text-muted-foreground">Estimated rent: {intelligencePrice(result.report.pricing, result.property?.currency)}{result.report.pricing?.sampleSize != null ? ` · ${result.report.pricing.sampleSize} recorded comparables` : ""}</p>{result.report.missing?.length ? <p className="text-muted-foreground">Missing: {result.report.missing.join(", ")}</p> : null}{result.report.duplicates?.suspected && <p className="font-medium text-amber-700">Possible duplicate matches require admin review.</p>}{result.report.recommendations?.length ? <p className="text-muted-foreground">Recommendations: {result.report.recommendations.slice(0, 4).join(" · ")}</p> : null}<a className="inline-block font-semibold text-primary underline" href={`/admin?intelligence=${encodeURIComponent(String(result.property?.id ?? result.propertyId))}`}>Open full intelligence report</a></div>}
+  </section>;
+}
+
 export function AIAssistant() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const propertyId = useMemo(() => propertyContextFromPath(pathname), [pathname]);
@@ -107,6 +135,7 @@ export function AIAssistant() {
             role: "user" | "assistant";
             content: string;
             properties?: PropertyCardData[];
+            intelligence?: Array<{ name: string; result: any }>;
           }>;
         };
         if (!cancelled && history.messages?.length) {
@@ -158,7 +187,7 @@ export function AIAssistant() {
       });
       const result = (await response.json()) as {
         sessionId?: string;
-        message?: { content: string; properties?: PropertyCardData[] };
+        message?: { content: string; properties?: PropertyCardData[]; intelligence?: Array<{ name: string; result: any }> };
         error?: string;
       };
       if (!response.ok || !result.message)
@@ -171,6 +200,7 @@ export function AIAssistant() {
           role: "assistant",
           content: result.message!.content,
           properties: result.message!.properties,
+          intelligence: result.message!.intelligence,
         },
       ]);
     } catch (error) {
@@ -258,6 +288,7 @@ export function AIAssistant() {
                 >
                   {message.content}
                 </div>
+                {message.intelligence?.length ? <div className="mt-3 space-y-3">{message.intelligence.map((item, index) => <IntelligenceResult key={`${item.name}-${index}`} name={item.name} result={item.result}/>)}</div> : null}
                 {message.properties?.length ? (
                   <div className="mt-3 space-y-3">
                     {message.role === "assistant" &&

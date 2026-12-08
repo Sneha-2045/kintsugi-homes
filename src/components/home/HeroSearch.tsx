@@ -16,6 +16,7 @@ import { Button } from "@/components/common/Button";
 import { usListings } from "@/data/us-listings";
 import { cn } from "@/lib/utils";
 import { openAiCopilot } from "@/lib/ai-copilot-events";
+import { AIAssistantLauncher } from "@/components/ai-investor/AIInvestorExperience";
 
 const tabs = ["Buy", "Rent", "Foreclosure", "Auction", "Investment"] as const;
 const markets = [
@@ -191,6 +192,7 @@ export function HeroSearch() {
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
+              <AIAssistantLauncher />
               <a
                 href="#investment-strategies"
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#d9bc78] px-5 text-sm font-bold text-[#101a29] shadow-lg shadow-black/20 transition hover:bg-[#ead49c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"

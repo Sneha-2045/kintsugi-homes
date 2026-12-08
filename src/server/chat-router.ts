@@ -68,9 +68,8 @@ function ownerFilter(
   sessionId: string,
   identity: { user: { id: string } | undefined; visitorId: string },
 ) {
-  const owners: Record<string, unknown>[] = [{ visitorId: identity.visitorId }];
-  if (identity.user) owners.push({ userId: identity.user.id });
-  return { _id: sessionId, expiresAt: { $gt: new Date() }, $or: owners };
+  const owner = identity.user ? { userId: identity.user.id } : { visitorId: identity.visitorId };
+  return { _id: sessionId, expiresAt: { $gt: new Date() }, ...owner };
 }
 
 async function ensureConversation(
@@ -93,7 +92,7 @@ router.get("/session", async (request, response, next) => {
     await connectMongo();
     const who = await identity(request, response);
     const existing = await ChatSession.findOne({
-      visitorId: who.visitorId,
+      ...(who.user ? { userId: who.user.id } : { visitorId: who.visitorId }),
       expiresAt: { $gt: new Date() },
     })
       .sort({ updatedAt: -1 })
@@ -141,6 +140,7 @@ router.post("/", async (request, response, next) => {
         user: who.user,
         propertyId: currentProperty ? contextPropertyId : undefined,
         priorMessages: prior,
+        sessionId: String(conversation._id),
       },
     });
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
@@ -163,6 +163,7 @@ router.post("/", async (request, response, next) => {
         metadata: {
           properties: result.properties,
           toolResults: result.toolResults,
+          intelligence: result.intelligence,
           propertyId: currentProperty ? contextPropertyId : undefined,
         },
         expiresAt,
@@ -176,6 +177,7 @@ router.post("/", async (request, response, next) => {
         content: result.content,
         properties: result.properties,
         toolCalls: result.toolCalls,
+        intelligence: result.intelligence,
       },
     });
   } catch (error) {
@@ -202,6 +204,7 @@ router.get("/history/:sessionId", async (request, response, next) => {
         content: item.content,
         createdAt: item.createdAt,
         properties: item.metadata?.properties ?? [],
+        intelligence: item.metadata?.intelligence ?? [],
       })),
     });
   } catch (error) {

@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
+import { PropertyIntelligence } from "@/components/admin/PropertyIntelligence";
 import { fetchAdminProperties, isCurrentUserAdmin } from "@/lib/property-db";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
@@ -61,6 +62,8 @@ function List() {
           <Link to="/admin/backlinks">Backlink outreach</Link>
         </Button>
       </div>
+
+      <PropertyIntelligence />
 
       {error ? <p className="text-sm text-destructive">{(error as Error).message}</p> : null}
       {isPending ? <p className="text-sm text-muted-foreground">Loading listings…</p> : null}

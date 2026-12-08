@@ -1557,3 +1557,51 @@ body {
 .intel-source-link:hover {
   text-decoration: underline;
 }
+
+.ai-investor-bg {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 76% 13%, rgba(201, 168, 93, 0.13), transparent 34%),
+    radial-gradient(ellipse at 10% 84%, rgba(35, 74, 111, 0.22), transparent 38%),
+    linear-gradient(135deg, #07111f 0%, #0c1a2a 54%, #101a29 100%);
+}
+.ai-investor-bg > * { position: relative; z-index: 1; }
+.ai-orb {
+  position: absolute !important;
+  z-index: 0 !important;
+  width: min(36vw, 24rem);
+  aspect-ratio: 1;
+  border-radius: 999px;
+  filter: blur(70px);
+  pointer-events: none;
+  opacity: .2;
+  animation: ai-orb-drift 12s ease-in-out infinite alternate;
+}
+.ai-orb-one { top: 8%; right: 7%; background: #c9a85d; }
+.ai-orb-two { bottom: 7%; left: 6%; background: #1f5b86; animation-delay: -5s; }
+.ai-enter { animation: ai-enter .65s cubic-bezier(.2,.8,.2,1) both; }
+.ai-delay-1 { animation-delay: .13s; }
+.ai-question-enter { animation: ai-question-enter .35s ease-out both; }
+.ai-input {
+  display: block;
+  min-height: 2.9rem;
+  width: 100%;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: .75rem;
+  background: rgba(255,255,255,.06);
+  padding: .65rem .8rem;
+  color: #fff;
+  font-size: .875rem;
+  outline: none;
+}
+.ai-input:focus { border-color: #d9bc78; box-shadow: 0 0 0 2px rgba(217,188,120,.15); }
+.ai-input option { background: #102033; color: #fff; }
+.ai-indeterminate { animation: ai-indeterminate 1.4s ease-in-out infinite; }
+@keyframes ai-enter { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ai-question-enter { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ai-orb-drift { from { transform: translate3d(-8px,0,0) scale(.94); } to { transform: translate3d(12px,14px,0) scale(1.04); } }
+@keyframes ai-indeterminate { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ai-orb, .ai-enter, .ai-question-enter, .ai-indeterminate { animation: none !important; }
+}

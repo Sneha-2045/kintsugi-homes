@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authenticate, requireRole, type AuthenticatedRequest } from "./auth-router.ts";
 import { connectMongo } from "./mongo.ts";
 import { Favorite, ListingIssueReport, PropertyModel } from "./models.ts";
+import { enqueuePropertyAnalysis } from "./property-intelligence.service.ts";
 import {
   calculatePricePerSqft,
   calculateTargetOffer,
@@ -185,6 +186,7 @@ router.post(
     const input = propertyInput.parse(request.body);
     const user = (request as AuthenticatedRequest).authUser!;
     const doc = await PropertyModel.create(propertyDocument(input, user.id));
+    void enqueuePropertyAnalysis(String(doc._id)).catch((error) => console.error("[property-intelligence] Could not queue new listing", error));
     return response.status(201).json({ property: propertyRow(doc.toObject()) });
   }),
 );
@@ -203,6 +205,7 @@ router.patch(
       { $set: propertyDocument(input) },
       { new: true, runValidators: true },
     ).lean();
+    if (doc) void enqueuePropertyAnalysis(String(doc._id)).catch((error) => console.error("[property-intelligence] Could not queue updated listing", error));
     return doc
       ? response.json({ property: propertyRow(doc) })
       : response.status(404).json({ error: "Property not found." });

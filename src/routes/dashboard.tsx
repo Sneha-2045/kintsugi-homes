@@ -13,6 +13,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { api } from "@/lib/api";
+import { AIAssistantLauncher } from "@/components/ai-investor/AIInvestorExperience";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex,nofollow" }] }),
@@ -76,6 +77,10 @@ function DashboardPage() {
       title={`Welcome${user.displayName ? `, ${user.displayName}` : ""}`}
       description={`${user.accountType ?? "Member"} account dashboard`}
     >
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#c8a95e]/35 bg-gradient-to-r from-[#102033] to-[#1a2b40] p-5 text-white sm:p-6">
+        <div><p className="text-xs font-bold uppercase tracking-[.18em] text-[#d9bc78]">Personalized property search</p><h2 className="mt-2 text-xl font-semibold">Tell Rylestate what you’re looking for.</h2><p className="mt-1 text-sm text-slate-300">Build a preference profile and preview connected listings.</p></div>
+        <AIAssistantLauncher />
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {items.map(({ label, text, to, icon: Icon }) => (
           <Link
