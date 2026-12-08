@@ -15,6 +15,9 @@ import {
   KnowledgeBase,
   NewsletterSubscription,
   Negotiation,
+  TenantCommunication,
+  TenantMatch,
+  TenantProfile,
   Notification,
   PasswordResetToken,
   PropertyComparison,
@@ -60,6 +63,9 @@ test("all application collections are registered as Mongoose models", () => {
       "newsletterSubscriptions",
       "memberships",
       "negotiations",
+      "tenantCommunications",
+      "tenantMatches",
+      "tenantProfiles",
       "notifications",
       "passwordResetTokens",
       "payments",
@@ -212,4 +218,19 @@ test("negotiations retain offer history, status and a unique active pair key", (
   );
   assert.equal(Notification.schema.path("userId").isRequired, true);
   assert.ok(Notification.schema.path("readAt"));
+});
+
+test("tenant matching data keeps profiles private and stores review and communication audit state", () => {
+  assert.equal(TenantProfile.schema.options.collection, "tenantProfiles");
+  assert.equal(TenantProfile.schema.path("tenantId").isRequired, true);
+  assert.ok(TenantProfile.schema.indexes().some(([keys, options]) => keys["tenantId"] === 1 && options.unique === true));
+  assert.ok(TenantProfile.schema.path("contactConsent"));
+  assert.ok(TenantProfile.schema.path("locations"));
+  assert.ok(TenantProfile.schema.path("maxBudget"));
+  assert.equal(TenantMatch.schema.options.collection, "tenantMatches");
+  assert.ok(TenantMatch.schema.path("results"));
+  assert.ok(TenantMatch.schema.path("status"));
+  assert.equal(TenantCommunication.schema.options.collection, "tenantCommunications");
+  assert.ok(TenantCommunication.schema.path("status"));
+  assert.ok(TenantCommunication.schema.path("attemptedBy"));
 });

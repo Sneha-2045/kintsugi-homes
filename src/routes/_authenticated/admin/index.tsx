@@ -61,6 +61,9 @@ function List() {
         <Button asChild variant="outline">
           <Link to="/admin/backlinks">Backlink outreach</Link>
         </Button>
+        <Button asChild variant="outline">
+          <Link to="/admin/tenant-matching">Tenant Matching Agent</Link>
+        </Button>
       </div>
 
       <PropertyIntelligence />

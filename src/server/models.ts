@@ -299,6 +299,70 @@ const negotiationSchema = new Schema(
 negotiationSchema.index({ tenantId: 1, updatedAt: -1 });
 negotiationSchema.index({ respondentId: 1, updatedAt: -1 });
 
+const tenantLocationSchema = new Schema({
+  country: { type: String, required: true, trim: true, maxlength: 120 },
+  state: { type: String, trim: true, maxlength: 120 },
+  city: { type: String, trim: true, maxlength: 120 },
+  neighborhoods: { type: [String], default: [] },
+}, { _id: false });
+const tenantProfileSchema = new Schema({
+  tenantId: { type: ObjectId, ref: "User", required: true, unique: true, index: true },
+  fullName: { type: String, required: true, trim: true, maxlength: 160 },
+  email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
+  phone: { type: String, trim: true, maxlength: 40 },
+  communication: { type: String, enum: ["whatsapp", "email", "both"], default: "email" },
+  contactConsent: { type: Boolean, default: false, required: true },
+  locations: { type: [tenantLocationSchema], default: [] },
+  propertyTypes: { type: [String], default: [] },
+  minBudget: { type: Number, min: 0, required: true },
+  maxBudget: { type: Number, min: 0, required: true },
+  currency: { type: String, default: "USD", uppercase: true, minlength: 3, maxlength: 3 },
+  bedrooms: { type: Number, min: 0 },
+  bathrooms: { type: Number, min: 0 },
+  minSize: { type: Number, min: 0 },
+  preferences: { type: [String], default: [] },
+  lifestyle: { type: [String], default: [] },
+  moveIn: { type: String, enum: ["immediately", "15_days", "30_days", "2_3_months", "flexible"], default: "flexible" },
+  flexibleBudget: { type: Boolean, default: false },
+  rawRequirements: { type: String, maxlength: 4000 },
+  understanding: { type: Mixed },
+  active: { type: Boolean, default: true, index: true },
+  lastMatchedAt: { type: Date },
+}, { timestamps: true, collection: "tenantProfiles", strict: true });
+tenantProfileSchema.index({ active: 1, "locations.city": 1, maxBudget: 1 });
+const tenantMatchItemSchema = new Schema({
+  propertyId: { type: ObjectId, ref: "Property", required: true },
+  score: { type: Number, required: true, min: 0, max: 100 },
+  reasons: { type: [String], default: [] },
+  missingPreferences: { type: [String], default: [] },
+  compromises: { type: [String], default: [] },
+  reviewedAt: { type: Date },
+  reviewStatus: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+  tenantResponse: { type: String, enum: ["interested", "rejected", "too_expensive"] },
+  respondedAt: { type: Date },
+}, { _id: false });
+const tenantMatchSchema = new Schema({
+  tenantId: { type: ObjectId, ref: "User", required: true, index: true },
+  profileId: { type: ObjectId, ref: "TenantProfile", required: true, index: true },
+  status: { type: String, enum: ["pending", "complete", "failed"], default: "pending", index: true },
+  results: { type: [tenantMatchItemSchema], default: [] },
+  error: { type: String, maxlength: 1000 },
+  startedBy: { type: ObjectId, ref: "User", required: true },
+  completedAt: { type: Date },
+}, { timestamps: true, collection: "tenantMatches", strict: true });
+tenantMatchSchema.index({ tenantId: 1, createdAt: -1 });
+const tenantCommunicationSchema = new Schema({
+  tenantId: { type: ObjectId, ref: "User", required: true, index: true },
+  matchId: { type: ObjectId, ref: "TenantMatch", required: true, index: true },
+  channel: { type: String, enum: ["whatsapp", "email"], required: true },
+  status: { type: String, enum: ["sent", "failed", "blocked", "unconfigured"], required: true },
+  recipientMasked: { type: String, maxlength: 254 },
+  messageId: { type: String, maxlength: 200 },
+  error: { type: String, maxlength: 1000 },
+  attemptedBy: { type: ObjectId, ref: "User", required: true },
+}, { timestamps: true, collection: "tenantCommunications", strict: true });
+tenantCommunicationSchema.index({ tenantId: 1, createdAt: -1 });
+
 const notificationSchema = new Schema(
   {
     userId: { type: ObjectId, ref: "User", required: true, index: true },
@@ -765,6 +829,9 @@ export const SavedSearchMatch = model("SavedSearchMatch", savedSearchMatchSchema
 export const SavedSearchEvent = model("SavedSearchEvent", savedSearchEventSchema);
 export const ListingIssueReport = model("ListingIssueReport", issueReportSchema);
 export const Negotiation = model("Negotiation", negotiationSchema);
+export const TenantProfile = model("TenantProfile", tenantProfileSchema);
+export const TenantMatch = model("TenantMatch", tenantMatchSchema);
+export const TenantCommunication = model("TenantCommunication", tenantCommunicationSchema);
 export const Notification = model("Notification", notificationSchema);
 export const RewardAccount = model("RewardAccount", rewardAccountSchema);
 export const RewardTransaction = model("RewardTransaction", rewardTransactionSchema);
@@ -804,6 +871,9 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   SavedSearchEvent,
   ListingIssueReport,
   Negotiation,
+  TenantProfile,
+  TenantMatch,
+  TenantCommunication,
   Notification,
   RewardAccount,
   RewardTransaction,

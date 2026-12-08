@@ -7,6 +7,8 @@ import {
   Bell,
   LogOut,
   UserRound,
+  Sparkles,
+  UsersRound,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -93,6 +95,17 @@ function DashboardPage() {
             <p className="mt-2 text-sm text-muted-foreground">{text}</p>
           </Link>
         ))}
+        <Link to="/tenant-matching" className="rounded-2xl border border-[#c8a95e]/40 bg-gradient-to-br from-[#102033] to-[#1a2b40] p-6 text-white transition hover:border-[#d9bc78]">
+          <Sparkles className="h-5 w-5 text-[#d9bc78]" />
+          <h2 className="mt-4 font-bold">Tenant Matching Agent</h2>
+          <p className="mt-2 text-sm text-slate-300">Find current rental listings that fit your requirements.</p>
+          <span className="mt-4 inline-flex text-sm font-semibold text-[#d9bc78]">Find property matches →</span>
+        </Link>
+        {user.roles.includes("admin") ? <Link to="/admin/tenant-matching" className="rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/50">
+          <UsersRound className="h-5 w-5 text-primary-light" />
+          <h2 className="mt-4 font-bold text-foreground">Manage tenant matches</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Review matching requests, approve recommendations, and inspect delivery logs.</p>
+        </Link> : null}
         <Link
           to="/negotiate"
           className="rounded-2xl border border-primary/40 bg-primary/10 p-6 transition-colors hover:border-primary hover:bg-primary/15"

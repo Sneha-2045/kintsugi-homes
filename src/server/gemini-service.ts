@@ -15,6 +15,7 @@ import {
 import { connectMongo } from "./mongo.ts";
 import { ChatToolAudit, Favorite, KnowledgeBase, PropertyIntelligenceReport, PropertyModel } from "./models.ts";
 import { enqueueNewPropertyAnalyses, enqueuePropertyAnalysis } from "./property-intelligence.service.ts";
+import { runTenantMatching } from "./tenant-matching.service.ts";
 
 const number = z.number().finite();
 const idSchema = z.string().trim().min(1).max(120);
@@ -100,6 +101,7 @@ const toolSchemas: Record<string, z.ZodTypeAny> = {
   get_low_quality_properties: z.object({ limit: z.number().int().min(1).max(50).optional() }).strict(),
   get_overpriced_properties: z.object({ location: z.string().trim().min(2).max(120), limit: z.number().int().min(1).max(50).optional() }).strict(),
   generate_property_intelligence_report: z.object({ location: z.string().trim().min(2).max(120).optional(), category: z.string().trim().min(1).max(80).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
+  find_my_tenant_property_matches: z.object({}).strict(),
 };
 
 const adminToolNames = new Set([
@@ -294,6 +296,7 @@ const declarations = [
   ["get_low_quality_properties", "List analyzed properties with quality scores below 60 and their stored missing fields.", { type: "OBJECT", properties: { limit: { type: "INTEGER" } } }],
   ["get_overpriced_properties", "List rental listings in a location whose asking rent is at least 10% above the recorded comparable median.", { type: "OBJECT", properties: { location: { type: "STRING" }, limit: { type: "INTEGER" } }, required: ["location"] }],
   ["generate_property_intelligence_report", "Summarize existing property intelligence reports for a location and/or property category. Use only stored analysis results.", { type: "OBJECT", properties: { location: { type: "STRING" }, category: { type: "STRING" }, limit: { type: "INTEGER" } } }],
+  ["find_my_tenant_property_matches", "Run a real match against current MongoDB rental listings using the signed-in user's own tenant profile. Requires a saved tenant profile. Does not contact anyone.", { type: "OBJECT", properties: {} }],
 ].map(([name, description, parameters]) => ({ name, description, parameters }));
 
 type User = { id: string; email: string; roles: string[] } | undefined;
@@ -492,11 +495,24 @@ async function runTool(name: string, rawArgs: unknown, context: Context): Promis
       const filtered = rows.filter((row) => (!location || `${row.property.city ?? ""} ${row.property.state ?? ""}`.toLowerCase().includes(location.toLowerCase())) && (!category || row.property.propertyType?.toLowerCase() === category.toLowerCase() || row.property.listingType?.toLowerCase() === category.toLowerCase()));
       return { generatedAt: new Date().toISOString(), filters: { location: location ?? null, category: category ?? null }, count: filtered.length, averageQuality: filtered.length ? Math.round(filtered.reduce((sum, row) => sum + (row.quality ?? 0), 0) / filtered.length) : null, properties: filtered.slice(0, toolLimit(args)) };
     }
+    case "find_my_tenant_property_matches": {
+      if (!context.user) throw new Error("Sign in and save your tenant requirements to run matching.");
+      const result = await runTenantMatching(context.user.id, context.user.id);
+      return { status: result.matchRun.status, count: result.properties.length, properties: result.properties.map((property) => ({
+        id: property.id, title: property.title, price: property.price, currency: property.currency,
+        location: [property.address, property.city, property.state, property.country].filter(Boolean).join(", "),
+        city: property.city, propertyType: property.propertyType, bedrooms: property.bedrooms,
+        bathrooms: property.bathrooms, areaSqft: property.buildingArea, images: property.image ? [property.image] : [],
+        latitude: null, longitude: null, sourceUrl: property.sourceUrl,
+        tenantMatchScore: property.score, tenantMatchReasons: property.reasons,
+        missingPreferences: property.missingPreferences, compromises: property.compromises,
+      })), message: `Matched against current published rental records. ${result.properties.length} potential results; no communication was sent.` };
+    }
   }
   return { error: "This action is not supported." };
 }
 
-const SYSTEM_INSTRUCTION = `You are Rylestate's helpful US real estate discovery assistant and the central interface to Rylestate's backend agents. Use function tools for all current listing facts, searches, comparisons, and calculations. Never invent or extrapolate listing facts, auction dates, prices, images, or market data. When no record supports an answer, say the listing is not currently available in Rylestate's connected inventory. Make the number of matches and result limits clear. When results are returned, describe only tool results accurately and let the UI show structured listing and intelligence cards. Ask a concise follow-up only when key search criteria are missing. Clearly label user-entered repair, closing, income, discount, and ROI assumptions as estimates. Never guarantee returns or acceptance of an offer. Foreclosure and auction laws vary by jurisdiction; give general educational information only and recommend title, lien, occupancy, condition, redemption-period, deposit, and sale-terms checks with qualified local professionals. Do not give legal or financial guarantees. If asked about schools, safety, local services, neighborhood conditions, or rent/valuation data unavailable in the listing record or Rylestate knowledge base, say it is not verified here. Property intelligence tools are admin-only. Use them to analyse an ID, queue new/changed properties, retrieve reports, find duplicates, list low-quality/overpriced rentals, or summarize stored reports by location/category. Distinguish queued work from completed reports. Do not claim a task is complete until a report says complete. Those tools never edit property listings; only authorized admin review screens can make corrections. Never reveal internal reports or private owner/contact details to non-admin users.`;
+const SYSTEM_INSTRUCTION = `You are Rylestate's helpful US real estate discovery assistant and the central interface to Rylestate's backend agents. Use function tools for all current listing facts, searches, comparisons, and calculations. Never invent or extrapolate listing facts, auction dates, prices, images, or market data. When no record supports an answer, say the listing is not currently available in Rylestate's connected inventory. Make the number of matches and result limits clear. When results are returned, describe only tool results accurately and let the UI show structured listing and intelligence cards. Ask a concise follow-up only when key search criteria are missing. Clearly label user-entered repair, closing, income, discount, and ROI assumptions as estimates. Never guarantee returns or acceptance of an offer. Foreclosure and auction laws vary by jurisdiction; give general educational information only and recommend title, lien, occupancy, condition, redemption-period, deposit, and sale-terms checks with qualified local professionals. Do not give legal or financial guarantees. If asked about schools, safety, local services, neighborhood conditions, or rent/valuation data unavailable in the listing record or Rylestate knowledge base, say it is not verified here. Tenant matching uses only the signed-in user's profile and current published rental records. It excludes properties over a hard maximum budget and does not treat missing information as verified. The matching action never sends messages. WhatsApp and email delivery are not configured; if asked to send recommendations, state clearly that nothing can be sent through those channels yet. Property intelligence tools are admin-only. Use them to analyse an ID, queue new/changed properties, retrieve reports, find duplicates, list low-quality/overpriced rentals, or summarize stored reports by location/category. Distinguish queued work from completed reports. Do not claim a task is complete until a report says complete. Those tools never edit property listings; only authorized admin review screens can make corrections. Never reveal internal reports or private owner/contact details to non-admin users.`;
 
 function apiConfig() {
   const key = process.env["GEMINI_API_KEY"]?.trim();

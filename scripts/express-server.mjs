@@ -4,6 +4,7 @@ import { authRouter } from "../src/server/auth-router.ts";
 import { chatRouter, mongoRateLimit } from "../src/server/chat-router.ts";
 import { propertyRouter } from "../src/server/property-router.ts";
 import { propertyAnalysisRouter } from "../src/server/property-analysis-router.ts";
+import { tenantMatchingRouter } from "../src/server/tenant-matching-router.ts";
 import { runPropertyIntelligenceWorker } from "../src/server/property-intelligence.service.ts";
 import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
 import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
@@ -80,6 +81,7 @@ app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
 app.use("/api/admin/property-intelligence", express.json({ limit: "32kb" }), mongoRateLimit, propertyAnalysisRouter);
+app.use("/api/tenant-matching", express.json({ limit: "32kb" }), mongoRateLimit, tenantMatchingRouter);
 app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
 app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
 app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);

@@ -38,6 +38,7 @@ import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SitemapRouteImport } from './routes/sitemap'
 import { Route as UsPropertiesRouteImport } from './routes/us-properties'
 import { Route as AuthenticatedRewardsRouteImport } from './routes/_authenticated/rewards'
+import { Route as AuthenticatedTenantMatchingRouteImport } from './routes/_authenticated/tenant-matching'
 import { Route as ApiAgentsRouteImport } from './routes/api.agents'
 import { Route as ApiLiveIntelligenceRouteImport } from './routes/api.live-intelligence'
 import { Route as ApiPropertiesRouteImport } from './routes/api.properties'
@@ -61,6 +62,7 @@ import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminIdRouteImport } from './routes/_authenticated/admin/$id'
 import { Route as AuthenticatedAdminBacklinksRouteImport } from './routes/_authenticated/admin/backlinks'
 import { Route as AuthenticatedAdminNewRouteImport } from './routes/_authenticated/admin/new'
+import { Route as AuthenticatedAdminTenantMatchingRouteImport } from './routes/_authenticated/admin/tenant-matching'
 import { Route as ApiAdminBacklinksRouteImport } from './routes/api.admin.backlinks'
 import { Route as ApiAgentsIdRouteImport } from './routes/api.agents.$id'
 import { Route as ApiAgentsSearchRouteImport } from './routes/api.agents.search'
@@ -221,6 +223,12 @@ const AuthenticatedRewardsRoute = AuthenticatedRewardsRouteImport.update({
   path: '/rewards',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedTenantMatchingRoute =
+  AuthenticatedTenantMatchingRouteImport.update({
+    id: '/tenant-matching',
+    path: '/tenant-matching',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ApiAgentsRoute = ApiAgentsRouteImport.update({
   id: '/api/agents',
   path: '/api/agents',
@@ -337,6 +345,12 @@ const AuthenticatedAdminNewRoute = AuthenticatedAdminNewRouteImport.update({
   path: '/admin/new',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAdminTenantMatchingRoute =
+  AuthenticatedAdminTenantMatchingRouteImport.update({
+    id: '/admin/tenant-matching',
+    path: '/admin/tenant-matching',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ApiAdminBacklinksRoute = ApiAdminBacklinksRouteImport.update({
   id: '/api/admin/backlinks',
   path: '/api/admin/backlinks',
@@ -444,6 +458,7 @@ export interface FileRoutesByFullPath {
   '/sitemap': typeof SitemapRoute
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
+  '/tenant-matching': typeof AuthenticatedTenantMatchingRoute
   '/api/agents': typeof ApiAgentsRouteWithChildren
   '/api/live-intelligence': typeof ApiLiveIntelligenceRouteWithChildren
   '/api/properties': typeof ApiPropertiesRouteWithChildren
@@ -466,6 +481,7 @@ export interface FileRoutesByFullPath {
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
+  '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
   '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
@@ -512,6 +528,7 @@ export interface FileRoutesByTo {
   '/sitemap': typeof SitemapRoute
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
+  '/tenant-matching': typeof AuthenticatedTenantMatchingRoute
   '/api/agents': typeof ApiAgentsRouteWithChildren
   '/api/live-intelligence': typeof ApiLiveIntelligenceRouteWithChildren
   '/api/properties': typeof ApiPropertiesRouteWithChildren
@@ -534,6 +551,7 @@ export interface FileRoutesByTo {
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
+  '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
   '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
@@ -582,6 +600,7 @@ export interface FileRoutesById {
   '/sitemap': typeof SitemapRoute
   '/us-properties': typeof UsPropertiesRoute
   '/_authenticated/rewards': typeof AuthenticatedRewardsRoute
+  '/_authenticated/tenant-matching': typeof AuthenticatedTenantMatchingRoute
   '/api/agents': typeof ApiAgentsRouteWithChildren
   '/api/live-intelligence': typeof ApiLiveIntelligenceRouteWithChildren
   '/api/properties': typeof ApiPropertiesRouteWithChildren
@@ -604,6 +623,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
   '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/_authenticated/admin/new': typeof AuthenticatedAdminNewRoute
+  '/_authenticated/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
   '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
@@ -652,6 +672,7 @@ export interface FileRouteTypes {
     | '/sitemap'
     | '/us-properties'
     | '/rewards'
+    | '/tenant-matching'
     | '/api/agents'
     | '/api/live-intelligence'
     | '/api/properties'
@@ -674,6 +695,7 @@ export interface FileRouteTypes {
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/new'
+    | '/admin/tenant-matching'
     | '/api/admin/backlinks'
     | '/api/agents/$id'
     | '/api/agents/search'
@@ -720,6 +742,7 @@ export interface FileRouteTypes {
     | '/sitemap'
     | '/us-properties'
     | '/rewards'
+    | '/tenant-matching'
     | '/api/agents'
     | '/api/live-intelligence'
     | '/api/properties'
@@ -742,6 +765,7 @@ export interface FileRouteTypes {
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/new'
+    | '/admin/tenant-matching'
     | '/api/admin/backlinks'
     | '/api/agents/$id'
     | '/api/agents/search'
@@ -789,6 +813,7 @@ export interface FileRouteTypes {
     | '/sitemap'
     | '/us-properties'
     | '/_authenticated/rewards'
+    | '/_authenticated/tenant-matching'
     | '/api/agents'
     | '/api/live-intelligence'
     | '/api/properties'
@@ -811,6 +836,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/$id'
     | '/_authenticated/admin/backlinks'
     | '/_authenticated/admin/new'
+    | '/_authenticated/admin/tenant-matching'
     | '/api/admin/backlinks'
     | '/api/agents/$id'
     | '/api/agents/search'
@@ -1087,6 +1113,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRewardsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/tenant-matching': {
+      id: '/_authenticated/tenant-matching'
+      path: '/tenant-matching'
+      fullPath: '/tenant-matching'
+      preLoaderRoute: typeof AuthenticatedTenantMatchingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/agents': {
       id: '/api/agents'
       path: '/api/agents'
@@ -1248,6 +1281,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminNewRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/tenant-matching': {
+      id: '/_authenticated/admin/tenant-matching'
+      path: '/admin/tenant-matching'
+      fullPath: '/admin/tenant-matching'
+      preLoaderRoute: typeof AuthenticatedAdminTenantMatchingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/admin/backlinks': {
       id: '/api/admin/backlinks'
       path: '/api/admin/backlinks'
@@ -1358,17 +1398,21 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedRewardsRoute: typeof AuthenticatedRewardsRoute
+  AuthenticatedTenantMatchingRoute: typeof AuthenticatedTenantMatchingRoute
   AuthenticatedAdminIdRoute: typeof AuthenticatedAdminIdRoute
   AuthenticatedAdminBacklinksRoute: typeof AuthenticatedAdminBacklinksRoute
   AuthenticatedAdminNewRoute: typeof AuthenticatedAdminNewRoute
+  AuthenticatedAdminTenantMatchingRoute: typeof AuthenticatedAdminTenantMatchingRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedRewardsRoute: AuthenticatedRewardsRoute,
+  AuthenticatedTenantMatchingRoute: AuthenticatedTenantMatchingRoute,
   AuthenticatedAdminIdRoute: AuthenticatedAdminIdRoute,
   AuthenticatedAdminBacklinksRoute: AuthenticatedAdminBacklinksRoute,
   AuthenticatedAdminNewRoute: AuthenticatedAdminNewRoute,
+  AuthenticatedAdminTenantMatchingRoute: AuthenticatedAdminTenantMatchingRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
 }
 

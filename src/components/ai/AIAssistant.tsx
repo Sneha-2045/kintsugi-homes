@@ -30,6 +30,10 @@ type PropertyCardData = {
   latitude: number | null;
   longitude: number | null;
   sourceUrl: string | null;
+  tenantMatchScore?: number;
+  tenantMatchReasons?: string[];
+  missingPreferences?: string[];
+  compromises?: string[];
 };
 type ChatMessage = {
   role: "user" | "assistant";
@@ -405,6 +409,7 @@ export function AIAssistant() {
                               .filter(Boolean)
                               .join(" · ") || "Details unavailable"}
                           </p>
+                          {property.tenantMatchScore != null ? <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-2 text-xs"><p className="font-semibold text-primary">{property.tenantMatchScore}% tenant match</p>{property.tenantMatchReasons?.slice(0, 2).map((reason) => <p key={reason} className="mt-1 text-muted-foreground">{reason}</p>)}{property.missingPreferences?.length ? <p className="mt-1 text-amber-700">Unconfirmed: {property.missingPreferences.slice(0, 2).join("; ")}</p> : null}</div> : null}
                           <div className="mt-3 flex flex-wrap gap-2">
                             <a
                               href={"/property/" + encodeURIComponent(property.id)}
