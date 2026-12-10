@@ -446,6 +446,19 @@ export async function getApifyRentalInventory(filters: RentalFilters = {}) {
   return filtered.slice(0, 50_000);
 }
 
+/** Fetch one raw dataset page for resumable inventory imports. */
+export async function getApifyRentalInventoryPage(offset = 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset % DATASET_PAGE_SIZE !== 0) {
+    throw new ApifyRentalError(400, "Invalid dataset cursor.");
+  }
+  const page = await fetchDatasetPage(offset);
+  return {
+    listings: parseListings(page.items),
+    nextOffset: offset + page.items.length,
+    hasMore: page.items.length === DATASET_PAGE_SIZE && (page.total === null || offset + page.items.length < page.total),
+  };
+}
+
 /** Return only city/state pairs present in the verified rental feed or completed searches. */
 export async function getApifyRentalCities() {
   const datasetListings = await getListings();

@@ -178,6 +178,10 @@ test("saved-search, favorite, report, storage and operational collections declar
   assert.ok(ContactInquiry.schema.path("message"));
   assert.equal(NewsletterSubscription.schema.path("email").isRequired, true);
   assert.ok(PropertySyncLog.schema.path("recordsWritten"));
+  assert.ok(PropertySyncLog.schema.path("recordsInserted"));
+  assert.ok(PropertySyncLog.schema.path("recordsUpdated"));
+  assert.ok(PropertySyncLog.schema.path("recordsRejected"));
+  assert.ok(PropertySyncLog.schema.path("syncType"));
   assert.ok(PropertyModel.schema.path("sourceUpdatedAt"));
   assert.ok(PropertyModel.schema.path("syncedAt"));
   assert.ok((PropertyModel.schema.path("source").options["enum"] as string[]).includes("apify"));

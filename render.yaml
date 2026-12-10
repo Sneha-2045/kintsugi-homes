@@ -27,6 +27,16 @@ services:
         sync: false
       - key: APIFY_TOKEN
         sync: false
+      - key: PROPERTY_SYNC_APIFY_ENABLED
+        value: "true"
+      - key: PROPERTY_SYNC_INTERVAL_HOURS
+        value: "24"
+      - key: PROPERTY_SYNC_REPLIERS_ENABLED
+        value: "false"
+      - key: PROPERTY_SYNC_RENTCAST_ENABLED
+        value: "false"
+      - key: PROPERTY_SYNC_RENTCAST_LOCATIONS
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: ALERT_FROM_EMAIL

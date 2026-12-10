@@ -17,12 +17,18 @@ export const Route = createFileRoute("/api/admin/property-sync")({
       const user = await authorized(request);
       if (!user) return Response.json({ error: "Admin access required." }, { status: 403 });
       try {
-        const body = await request.json() as { source?: string };
+        const body = await request.json() as { source?: string; runId?: string; initial?: boolean };
+        if (body.runId) {
+          const source = body.source === "repliers" || body.source === "apify" || body.source === "rentcast" ? body.source : null;
+          if (!source) return Response.json({ error: "Choose the provider for this failed run." }, { status: 400 });
+          const result = await runPropertySync(source, { resumeRunId: body.runId });
+          return Response.json({ results: [result] });
+        }
         const sources: InventorySource[] = body.source === "all" ? propertySyncSources().filter((item) => item.enabled).map((item) => item.source as InventorySource) : body.source === "repliers" || body.source === "apify" || body.source === "rentcast" ? [body.source] : [];
         if (!sources.length) return Response.json({ error: "Choose a supported provider." }, { status: 400 });
         const results = [];
         for (const source of sources) {
-          try { results.push(await runPropertySync(source)); }
+          try { results.push(await runPropertySync(source, { syncType: body.initial ? "initial" : "incremental" })); }
           catch (error) { results.push({ source, status: "failed", error: error instanceof Error ? error.message : "Sync failed." }); }
         }
         const failed = results.some((result) => result.status !== "complete");
