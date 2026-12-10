@@ -27,6 +27,7 @@ type Listing = {
   state?: string | undefined;
   zipCode?: string | undefined;
   price?: number | undefined;
+  currency?: string | undefined;
   bedrooms?: number | undefined;
   bathrooms?: number | undefined;
   type?: string | undefined;
@@ -75,6 +76,7 @@ type RentalRow = {
   monthlyRent?: number;
   minRent?: number;
   price?: number;
+  currency?: string;
   beds?: number;
   bathrooms?: number;
   propertyType?: string;
@@ -103,6 +105,7 @@ type BuyResponse = {
 };
 type RepliersRow = {
   id?: string;
+  currency?: string;
   mlsNumber?: string;
   boardId?: string | number;
   address?: {
@@ -179,12 +182,12 @@ export const Route = createFileRoute("/properties/search")({
   component: PropertySearchPage,
 });
 
-function money(value?: number) {
+function money(value?: number, currency = "USD") {
   return value == null || !Number.isFinite(value) || value <= 0
     ? "Price unavailable"
     : new Intl.NumberFormat("en-US", {
         style: "currency",
-        currency: "USD",
+        currency: /^[A-Z]{3}$/.test(currency) ? currency : "USD",
         maximumFractionDigits: 0,
       }).format(value);
 }
@@ -253,6 +256,7 @@ function PropertySearchPage() {
                 state: item.state,
                 zipCode: item.zipCode,
                 price: item.monthlyRent ?? item.minRent ?? item.price,
+                currency: item.currency ?? "USD",
                 bedrooms: item.beds,
                 bathrooms: item.bathrooms,
                 type: item.propertyType,
@@ -341,6 +345,7 @@ function PropertySearchPage() {
                 state: address.state,
                 zipCode: address.zip,
                 price: Number(item.listPrice ?? item.price) || undefined,
+                currency: item.currency ?? "USD",
                 bedrooms: item.details?.numBedrooms,
                 bathrooms: item.details?.numBathrooms,
                 type: item.details?.propertyType,
@@ -569,7 +574,7 @@ function PropertySearchPage() {
                   <ListingCardPhoto src={listing.image} alt={listing.title} />
                   <div className="p-5">
                     <p className="text-xl font-bold">
-                      {money(listing.price)}
+                      {money(listing.price, listing.currency)}
                       {search.category === "rent" && listing.price ? (
                         <span className="text-sm font-medium text-muted-foreground">/mo</span>
                       ) : null}

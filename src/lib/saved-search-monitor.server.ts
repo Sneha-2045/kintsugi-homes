@@ -1,35 +1,31 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { usListings } from "@/data/us-listings";
-import { tranchiProperties } from "@/data/tranchi-properties";
-import { properties as japanProperties } from "@/data/properties";
-import { searchListings, type RepliersListing } from "@/lib/repliers.server";
 import { changedListingFields, listingEventKey, matchesSavedSearch, type MatchListing } from "@/lib/saved-search-matching";
 import { connectMongo } from "@/server/mongo";
-import { JobLease, SavedSearch, SavedSearchEvent, SavedSearchMatch, User } from "@/server/models";
+import { JobLease, PropertyModel, SavedSearch, SavedSearchEvent, SavedSearchMatch, User } from "@/server/models";
 
-function statics(): MatchListing[] {
-  const us: MatchListing[] = usListings.map((item) => ({ source: "us-static", id: item.id, title: item.title, category: item.dealCategory ?? item.propertyType ?? item.categorySlug, address: item.address ?? item.title, city: item.city ?? item.location, state: item.state ?? item.prefecture ?? "", price: item.priceUsd > 0 ? item.priceUsd : null, status: item.status ?? item.leadStatus ?? null, image: item.images[0] ?? null, url: `/property/${encodeURIComponent(item.id)}`, bedrooms: item.bedrooms ?? null, bathrooms: item.bathrooms ?? null, size: item.floorArea ?? null, actualPrice: false, auctionDate: item.auctionDate ?? null }));
-  const tranchi: MatchListing[] = tranchiProperties.map((item) => ({ source: "tranchi-static", id: item.sourcePropertyId, title: item.title, category: item.dealCategory ?? item.propertyType ?? "", address: item.address ?? item.title, city: item.city ?? item.location, state: item.state ?? item.prefecture ?? "", price: item.priceUsd > 0 ? item.priceUsd : null, status: item.status ?? null, image: item.images[0] ?? null, url: `/property/${encodeURIComponent(item.sourcePropertyId)}`, bedrooms: item.bedrooms ?? null, bathrooms: item.bathrooms ?? null, size: item.floorArea ?? null, actualPrice: false, auctionDate: null }));
-  return [...us, ...tranchi];
-}
-function japan(): MatchListing[] { return japanProperties.map((item) => ({ source: "japan-static", id: item.id, title: item.title, category: item.propertyType ?? "", address: item.location, city: item.location, state: item.prefecture, price: item.priceUsd > 0 ? item.priceUsd : null, status: null, image: item.images[0] ?? null, url: `/property/${encodeURIComponent(item.id)}`, bedrooms: item.bedrooms ?? null, bathrooms: item.bathrooms ?? null, size: item.floorArea ?? null, actualPrice: false, auctionDate: null })); }
-function mapMls(item: RepliersListing): MatchListing {
-  const address = (item.address ?? {}) as Record<string, unknown>; const details = (item.details ?? {}) as Record<string, unknown>;
-  const text = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : "";
-  const raw = Array.isArray(item.images) ? item.images[0] : null; const image = typeof raw === "string" ? raw : raw && typeof raw === "object" ? raw.url ?? raw.path ?? null : null;
-  const price = Number(item["listPrice"] ?? item["price"]); const mlsNumber = text(item["mlsNumber"]); const boardId = text(item["boardId"]); const id = boardId ? `${boardId}~${mlsNumber}` : mlsNumber;
-  return { source: "repliers", id, title: text(details["propertyType"]) || "MLS listing", category: text(details["propertyType"]), address: [address["streetNumber"], address["streetName"], address["streetSuffix"]].map(text).filter(Boolean).join(" "), city: text(address["city"]), state: text(address["state"]), price: Number.isFinite(price) && price > 0 ? price : null, status: text(item["status"]) || null, image: typeof image === "string" && /^https?:\/\//i.test(image) ? image : null, url: `/properties/${encodeURIComponent(id)}`, bedrooms: Number(details["numBedrooms"]) || null, bathrooms: Number(details["numBathrooms"]) || null, size: Number(details["sqft"]) || null, actualPrice: Number.isFinite(price) && price > 0, auctionDate: text(item["auctionDate"]) || null };
-}
-function mlsParams(filters: Record<string, string>) { const params = new URLSearchParams({ resultsPerPage: "48", pageNum: "1" }); const city = filters["city"]?.trim() ?? ""; if (/^\d{5}(?:-\d{4})?$/.test(city)) params.set("zip", city); else if (city) params.set("city", city); const region = filters["region"]?.trim() ?? ""; if (/^[a-z]{2}$/i.test(region)) params.set("state", region.toUpperCase()); else if (region) params.set("area", region); for (const key of ["kind", "minPrice", "maxPrice", "minBedrooms"]) if (filters[key] && !(key === "kind" && filters[key] === "all")) params.set(key === "kind" ? "type" : key, filters[key]); return params; }
 function hmac(value: string) { const secret = process.env["SAVED_SEARCH_UNSUBSCRIBE_SECRET"]; if (!secret) throw new Error("Saved search unsubscribe signing secret is not configured."); return createHmac("sha256", secret).update(value).digest("hex"); }
 const html = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 
-async function processSearch(search: any, counters: { checked: number; failed: number; discovered: number; emailed: number }) {
-  let listings: MatchListing[] = [];
-  if (search.filters.source === "mls") { const result = await searchListings(mlsParams(search.filters)); listings = result.listings.map(mapMls); }
-  else if (search.filters.source === "us") listings = statics();
-  else if (search.filters.source === "japan") listings = japan();
-  const matches = listings.filter((item) => matchesSavedSearch(item, search.filters));
+type SavedSearchRecord = { _id: unknown; userId: unknown; name: string; filters: Record<string, string>; lastCheckedAt?: Date; lastNotificationAt?: Date; alertFrequency: string };
+async function processSearch(search: SavedSearchRecord, counters: { checked: number; failed: number; discovered: number; emailed: number }) {
+  const filters = search.filters as Record<string, string>;
+  const query: Record<string, unknown> = { status: { $in: ["published", "active"] } };
+  if (filters.source === "japan") query.country = "Japan";
+  else if (filters.source === "us" || filters.source === "mls") query.country = "United States";
+  if (filters.kind === "sale") query.listingType = "sale";
+  if (filters.kind === "lease") query.listingType = "rent";
+  if (filters.city) query.city = { $regex: filters.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+  if (filters.state || filters.region) query.state = { $regex: (filters.state ?? filters.region ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+  if (filters.minPrice || filters.maxPrice) query.price = { ...(filters.minPrice ? { $gte: Number(filters.minPrice) } : {}), ...(filters.maxPrice ? { $lte: Number(filters.maxPrice) } : {}) };
+  if (filters.category && filters.category !== "all") query.propertyType = { $regex: filters.category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+  if (filters.minBedrooms || filters.bedrooms) query.bedrooms = { $gte: Number(filters.minBedrooms ?? filters.bedrooms) };
+  const properties = await PropertyModel.find(query).sort({ updatedAt: -1 }).limit(5000).lean();
+  const listings: MatchListing[] = properties.map((property) => {
+    const images = property.images ?? [];
+    const firstImage = images[0];
+    return { source: String(property.source ?? "inventory"), id: String(property.sourceListingId || property._id), title: property.title, category: property.propertyType ?? "", address: property.address ?? property.title, city: property.city ?? "", state: property.state ?? property.prefecture ?? "", price: typeof property.price === "number" ? property.price : null, status: property.status ?? null, image: typeof firstImage === "string" ? firstImage : firstImage?.url ?? null, url: `/properties/${encodeURIComponent(String(property.sourceListingId || property._id))}`, bedrooms: property.bedrooms ?? null, bathrooms: property.bathrooms ?? null, size: property.buildingArea ?? null, actualPrice: typeof property.price === "number", auctionDate: property.auctionDate?.toISOString?.() ?? null };
+  });
+  const matches = listings.filter((item) => matchesSavedSearch(item, filters));
   for (const listing of matches) {
     const prior = await SavedSearchMatch.findOne({ savedSearchId: search._id, source: listing.source, listingId: listing.id }).lean();
     const state = { price: listing.actualPrice ? listing.price : null, status: listing.status, auctionDate: listing.auctionDate };
@@ -46,7 +42,7 @@ async function processSearch(search: any, counters: { checked: number; failed: n
   const eligible = search.alertFrequency === "daily" ? elapsed >= 23 * 3600000 : search.alertFrequency === "weekly" && now.getUTCDay() === 1 && elapsed >= 6 * 86400000;
   if (!eligible) return;
   const events = await SavedSearchEvent.find({ savedSearchId: search._id, sentAt: null }).sort({ createdAt: 1 }).limit(10).lean(); if (!events.length) return;
-  const user = await User.findById(search.userId).select("email emailVerifiedAt").lean(); const apiKey = process.env["RESEND_API_KEY"]; const from = process.env["ALERT_FROM_EMAIL"]; const baseUrl = (process.env["APP_BASE_URL"] ?? "").replace(/\/$/, "");
+  const user = await User.findById(String(search.userId)).select("email emailVerifiedAt").lean(); const apiKey = process.env["RESEND_API_KEY"]; const from = process.env["ALERT_FROM_EMAIL"]; const baseUrl = (process.env["APP_BASE_URL"] ?? "").replace(/\/$/, "");
   if (!user?.email || !user.emailVerifiedAt || !apiKey || !from || !baseUrl) return;
   const rows = events.map((event) => { const listing = event.currentValue as MatchListing; return `<p><strong>${html(listing.title || listing.address || "Property listing")}</strong><br>${html([listing.address, listing.city, listing.state].filter(Boolean).join(", "))}<br><a href="${baseUrl}${listing.url}">View property</a></p>`; }).join("");
   const unsubscribe = `${baseUrl}/api/alerts/unsubscribe?search=${search._id}&sig=${hmac(`${search._id}:${search.userId}`)}`;

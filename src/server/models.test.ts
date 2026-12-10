@@ -178,6 +178,9 @@ test("saved-search, favorite, report, storage and operational collections declar
   assert.ok(ContactInquiry.schema.path("message"));
   assert.equal(NewsletterSubscription.schema.path("email").isRequired, true);
   assert.ok(PropertySyncLog.schema.path("recordsWritten"));
+  assert.ok(PropertyModel.schema.path("sourceUpdatedAt"));
+  assert.ok(PropertyModel.schema.path("syncedAt"));
+  assert.ok((PropertyModel.schema.path("source").options["enum"] as string[]).includes("apify"));
 });
 
 test("real estate agents are stored separately with a unique deduplication key", () => {

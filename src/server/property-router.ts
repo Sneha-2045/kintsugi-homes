@@ -66,8 +66,17 @@ const propertyInput = z.object({
     .nullable()
     .optional(),
 });
-function propertyRow(doc: any) {
-  const images = (doc.images ?? []).map((img: any, i: number) => ({
+type PropertyRowDocument = {
+  _id: unknown; images?: Array<{ _id?: unknown; url?: string; storageKey?: string; altText?: string; sortOrder?: number }>;
+  sourceUrl?: string; lastCheckedAt?: Date; sourceListingId: string; title: string; price?: number;
+  currency?: string; country?: string; prefecture?: string; city?: string; address?: string;
+  latitude?: number; longitude?: number; propertyType?: string; listingType?: string;
+  bedrooms?: number; bathrooms?: number; landArea?: number; buildingArea?: number; yearBuilt?: number;
+  description?: string; features?: string[]; nearbyPlaces?: string[]; metadata?: { coverImageUrl?: string };
+  ownerId?: unknown; agentId?: unknown; status: string; createdAt?: Date; updatedAt?: Date;
+};
+function propertyRow(doc: PropertyRowDocument) {
+  const images = (doc.images ?? []).map((img, i) => ({
     id: String(img._id ?? i),
     url: img.url,
     storage_path: img.storageKey ?? null,
@@ -251,6 +260,9 @@ function parsedQuery(request: Request) {
     ...(typeof p["city"] === "string" ? { city: p["city"] } : {}),
     ...(typeof p["state"] === "string" ? { state: p["state"] } : {}),
     ...(typeof p["zipCode"] === "string" ? { zipCode: p["zipCode"] } : {}),
+    ...(typeof p["country"] === "string" ? { country: p["country"] } : {}),
+    ...(typeof p["currency"] === "string" ? { currency: p["currency"] } : {}),
+    ...(typeof p["listingType"] === "string" ? { listingType: p["listingType"] } : {}),
     ...(optionalNumber("minPrice") !== undefined ? { minPrice: optionalNumber("minPrice") } : {}),
     ...(optionalNumber("maxPrice") !== undefined ? { maxPrice: optionalNumber("maxPrice") } : {}),
     ...(optionalNumber("bedrooms") !== undefined ? { bedrooms: optionalNumber("bedrooms") } : {}),
@@ -262,6 +274,10 @@ function parsedQuery(request: Request) {
       ? { minLandArea: optionalNumber("minLandArea") }
       : {}),
     ...(typeof p["propertyType"] === "string" ? { propertyType: p["propertyType"] } : {}),
+    ...(typeof p["amenity"] === "string" ? { amenities: [p["amenity"]] } : {}),
+    ...(optionalNumber("latitude") !== undefined ? { latitude: optionalNumber("latitude") } : {}),
+    ...(optionalNumber("longitude") !== undefined ? { longitude: optionalNumber("longitude") } : {}),
+    ...(optionalNumber("radiusKm") !== undefined ? { radiusKm: optionalNumber("radiusKm") } : {}),
     ...(typeof p["foreclosureStatus"] === "string"
       ? { foreclosureStatus: p["foreclosureStatus"] }
       : {}),

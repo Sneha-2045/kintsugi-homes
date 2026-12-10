@@ -2,12 +2,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PageShell } from "@/components/layout/PageShell";
 import { DiscountedPrice } from "@/components/property/DiscountedPrice";
-import { formatUsd } from "@/data/properties";
 import { canonicalLink } from "@/lib/seo";
 import { getRepliersListingForPage } from "@/lib/repliers-seo.functions";
 
 type Listing = {
   mlsNumber?: string;
+  source?: string;
+  currency?: string;
   address?: {
     streetNumber?: string;
     streetName?: string;
@@ -34,6 +35,7 @@ type Listing = {
 
 const clean = (value: unknown) =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+const formatPrice = (value: number, currency = "USD") => new Intl.NumberFormat("en-US", { style: "currency", currency: /^[A-Z]{3}$/.test(currency) ? currency : "USD", maximumFractionDigits: 0 }).format(value);
 const listingImage = (listing?: Listing | null) => {
   const image = listing?.images
     ?.map((value) => (typeof value === "string" ? value : (value.url ?? value.path)))
@@ -70,7 +72,7 @@ export const Route = createFileRoute("/properties/$id")({
     const title = `${type}${street ? ` at ${street}` : " for Sale"}${city || state ? `, ${place}` : ""} | Rylestate`;
     const price = Number(listing.listPrice ?? listing.price);
     const facts = [
-      Number.isFinite(price) && price > 0 ? `${formatUsd(price)} asking price` : "",
+      Number.isFinite(price) && price > 0 ? `${formatPrice(price, listing.currency)} asking price` : "",
       listing.details?.numBedrooms != null ? `${listing.details.numBedrooms} bedrooms` : "",
       listing.details?.numBathrooms != null ? `${listing.details.numBathrooms} bathrooms` : "",
       listing.details?.sqft ? `${Number(listing.details.sqft).toLocaleString("en-US")} sq ft` : "",
@@ -171,7 +173,7 @@ function PropertyDetailPage() {
             {Number(listing.listPrice ?? listing.price) > 0 ? (
               <DiscountedPrice
                 price={Number(listing.listPrice ?? listing.price)}
-                format={formatUsd}
+                format={(value) => formatPrice(value, listing.currency)}
                 originalClassName="text-base text-muted-foreground"
                 discountedClassName="text-2xl font-bold text-primary-light"
               />
@@ -199,9 +201,7 @@ function PropertyDetailPage() {
                 ))}
             </dl>
             <p className="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
-              Listing brokerage:{" "}
-              {listing.office?.brokerageName ?? listing.listOfficeName ?? "See listing details"} ·
-              Data provided through Repliers
+              Inventory source: {listing.source ?? "Rylestate"}
             </p>
             <Link to="/properties" className="mt-5 inline-block text-primary-light underline">
               Back to search

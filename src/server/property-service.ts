@@ -16,10 +16,17 @@ export const PropertySearchArgs = z.object({
   zipCode: z
     .string()
     .trim()
-    .regex(/^\d{5}$/)
+    .min(2).max(12)
     .optional(),
-  minPrice: z.number().finite().min(0).max(100_000_000).optional(),
-  maxPrice: z.number().finite().min(0).max(100_000_000).optional(),
+  minPrice: z.number().finite().min(0).optional(),
+  maxPrice: z.number().finite().min(0).optional(),
+  country: z.string().trim().min(2).max(120).optional(),
+  currency: z.string().trim().length(3).transform((value) => value.toUpperCase()).optional(),
+  listingType: z.enum(["sale", "rent", "auction", "unknown"]).optional(),
+  amenities: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  latitude: z.number().finite().min(-90).max(90).optional(),
+  longitude: z.number().finite().min(-180).max(180).optional(),
+  radiusKm: z.number().finite().positive().max(1000).optional(),
   bedrooms: z.number().int().min(0).max(20).optional(),
   bathrooms: z.number().finite().min(0).max(20).optional(),
   minArea: z.number().finite().min(0).max(2_000_000).optional(),
@@ -28,11 +35,11 @@ export const PropertySearchArgs = z.object({
   foreclosureStatus: z.string().trim().min(1).max(80).optional(),
   q: z.string().trim().min(1).max(120).optional(),
   auctionOnly: z.boolean().optional(),
-  limit: z.number().int().min(1).max(20).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
   offset: z.number().int().min(0).max(50_000).optional(),
   sortBy: z.enum(["price", "auctionDate", "bedrooms", "area", "updatedAt"]).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
-});
+}).refine((args) => (args.latitude === undefined && args.longitude === undefined && args.radiusKm === undefined) || (args.latitude !== undefined && args.longitude !== undefined && args.radiusKm !== undefined), { message: "Latitude, longitude, and radius must be provided together." });
 export type PropertySearchArgs = z.infer<typeof PropertySearchArgs>;
 
 type PropertyRecord = {
@@ -110,13 +117,19 @@ function getQuery(args: PropertySearchArgs) {
   if (args.minPrice !== undefined && args.maxPrice !== undefined && args.minPrice > args.maxPrice)
     throw new Error("Minimum price cannot exceed maximum price.");
   const query: Record<string, unknown> = {
-    country: "United States",
+    ...(args.country ? { country: args.country } : {}),
+    ...(args.currency ? { currency: args.currency } : {}),
+    ...(args.listingType ? { listingType: args.listingType } : {}),
     status: { $in: ["published", "active"] },
   };
   if (args.city) query["city"] = args.city;
   if (args.state) query["state"] = { $in: stateAliases(args.state) };
   if (args.zipCode) query["postalCode"] = args.zipCode;
   if (args.propertyType) query["propertyType"] = args.propertyType;
+  if (args.amenities?.length) query["features"] = { $all: args.amenities.map((value) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")) };
+  if (args.latitude !== undefined && args.longitude !== undefined && args.radiusKm !== undefined) {
+    query["geoPoint"] = { $geoWithin: { $centerSphere: [[args.longitude, args.latitude], args.radiusKm / 6378.1] } };
+  }
   if (args.foreclosureStatus) query["foreclosureStatus"] = args.foreclosureStatus;
   if (args.q) query["$text"] = { $search: args.q };
   if (args.minPrice !== undefined || args.maxPrice !== undefined) {
@@ -140,8 +153,8 @@ const IntelligenceQuery = z
     south: z.number().finite().min(-90).max(90),
     east: z.number().finite().min(-180).max(180),
     north: z.number().finite().min(-90).max(90),
-    minPrice: z.number().finite().min(0).max(100_000_000).optional(),
-    maxPrice: z.number().finite().min(0).max(100_000_000).optional(),
+    minPrice: z.number().finite().min(0).optional(),
+    maxPrice: z.number().finite().min(0).optional(),
     propertyType: z.string().trim().min(1).max(60).optional(),
     q: z.string().trim().max(120).optional(),
     limit: z.number().int().min(1).max(5000).default(1200),
@@ -168,12 +181,11 @@ const IntelligencePageArgs = z.object({
   pageSize: z.number().int().min(1).max(1000).default(500),
 });
 
-/** Lightweight, cursor-paginated US inventory for the map and listings panel. */
+/** Lightweight, cursor-paginated property inventory for the map and listings panel. */
 export async function getIntelligenceInventoryPage(input: unknown) {
   const args = IntelligencePageArgs.parse(input);
   await connectMongo();
   const query: Record<string, unknown> = {
-    country: "United States",
     status: { $ne: "draft" },
   };
   if (args.cursor) query["_id"] = { $gt: new Types.ObjectId(args.cursor) };
@@ -214,7 +226,7 @@ export async function getIntelligenceInventoryPage(input: unknown) {
     "metadata.isInvestment",
   ].join(" ");
   const [total, records] = await Promise.all([
-    PropertyModel.countDocuments({ country: "United States", status: { $ne: "draft" } }),
+    PropertyModel.countDocuments({ status: { $ne: "draft" } }),
     PropertyModel.find(query)
       .select(projection)
       .sort({ _id: 1 })
@@ -618,13 +630,36 @@ export async function getProperty(id: string) {
   if (typeof id !== "string" || id.length < 1 || id.length > 120)
     throw new Error("Enter a valid property ID.");
   await connectMongo();
-  const clauses: Record<string, unknown>[] = [{ legacyId: id }, { sourceListingId: id }];
+  const sourceId = id.includes("~") ? id.slice(id.lastIndexOf("~") + 1) : id;
+  const clauses: Record<string, unknown>[] = [{ legacyId: id }, { sourceListingId: id }, { sourceListingId: sourceId }];
   if (/^[a-f\d]{24}$/i.test(id)) clauses.push({ _id: id });
   const property = await PropertyModel.findOne({
     $or: clauses,
     status: { $in: ["published", "active", "pending", "sold"] },
   }).lean();
   return property ? propertyDto(property) : null;
+}
+
+export async function getPropertyListingDetail(id: string) {
+  const property = await getProperty(id);
+  if (!property) return null;
+  const address = property.address ?? "";
+  const street = address.split(",")[0]?.trim() ?? "";
+  const streetMatch = /^(\d+)\s+(.+)$/.exec(street);
+  return {
+    mlsNumber: property.sourceId,
+    address: { display: address, streetNumber: streetMatch?.[1], streetName: streetMatch?.[2] ?? (street || undefined), city: property.city ?? undefined, state: property.state ?? undefined, zip: property.zipCode ?? undefined },
+    images: property.images,
+    details: { propertyType: property.propertyType ?? undefined, numBedrooms: property.bedrooms ?? undefined, numBathrooms: property.bathrooms ?? undefined, sqft: property.areaSqft ?? undefined },
+    permissions: { displayAddressOnInternet: "Y" },
+    publicRemarks: property.description,
+    listPrice: property.price ?? undefined,
+    price: property.price ?? undefined,
+    currency: property.currency,
+    office: { brokerageName: property.source ?? undefined },
+    listOfficeName: property.source ?? undefined,
+    source: property.source,
+  };
 }
 
 export async function findSimilarProperties(id: string, limit = 6) {

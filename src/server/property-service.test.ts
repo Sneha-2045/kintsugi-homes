@@ -13,9 +13,12 @@ test("property search filters validate bounded and well-formed inventory request
     PropertySearchArgs.parse({ state: "FL", maxPrice: 300_000, bedrooms: 3 }).maxPrice,
     300_000,
   );
-  assert.throws(() => PropertySearchArgs.parse({ zipCode: "1234" }));
+  assert.throws(() => PropertySearchArgs.parse({ zipCode: "1" }));
   assert.throws(() => PropertySearchArgs.parse({ maxPrice: Infinity }));
-  assert.throws(() => PropertySearchArgs.parse({ limit: 21 }));
+  assert.equal(PropertySearchArgs.parse({ limit: 48, country: "Japan", currency: "jpy", listingType: "rent" }).currency, "JPY");
+  assert.equal(PropertySearchArgs.parse({ maxPrice: 900_000_000 }).maxPrice, 900_000_000);
+  assert.throws(() => PropertySearchArgs.parse({ limit: 101 }));
+  assert.throws(() => PropertySearchArgs.parse({ latitude: 40, radiusKm: 5 }));
 });
 
 test("target offer and price per square foot use the supplied listing values", () => {

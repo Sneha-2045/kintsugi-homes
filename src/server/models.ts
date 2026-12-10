@@ -32,12 +32,15 @@ const propertySchema = new Schema(
   {
     source: {
       type: String,
-      enum: ["admin", "auction", "automation", "repliers", "rentcast", "import"],
+      enum: ["admin", "auction", "automation", "repliers", "rentcast", "apify", "import"],
       required: true,
     },
     sourceListingId: { type: String, required: true, trim: true },
     legacyId: { type: String, trim: true, index: true },
     sourceUrl: { type: String, trim: true },
+    sourceCreatedAt: { type: Date },
+    sourceUpdatedAt: { type: Date },
+    syncedAt: { type: Date, index: true },
     title: { type: String, required: true, trim: true, maxlength: 500 },
     price: { type: Number, min: 0 },
     currency: { type: String, required: true, default: "USD", uppercase: true, maxlength: 3 },
@@ -86,6 +89,7 @@ const propertySchema = new Schema(
   { timestamps: true, collection: "properties", strict: true },
 );
 propertySchema.index({ source: 1, sourceListingId: 1 }, { unique: true });
+propertySchema.index({ country: 1, currency: 1, listingType: 1, status: 1, price: 1 });
 propertySchema.index({ status: 1, country: 1, createdAt: -1 });
 propertySchema.index(
   { status: 1, country: 1, state: 1, city: 1, price: 1 },

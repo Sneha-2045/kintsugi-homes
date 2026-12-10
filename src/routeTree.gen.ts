@@ -62,12 +62,15 @@ import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminIdRouteImport } from './routes/_authenticated/admin/$id'
 import { Route as AuthenticatedAdminBacklinksRouteImport } from './routes/_authenticated/admin/backlinks'
 import { Route as AuthenticatedAdminNewRouteImport } from './routes/_authenticated/admin/new'
+import { Route as AuthenticatedAdminPropertyDataRouteImport } from './routes/_authenticated/admin/property-data'
 import { Route as AuthenticatedAdminTenantMatchingRouteImport } from './routes/_authenticated/admin/tenant-matching'
 import { Route as ApiAdminBacklinksRouteImport } from './routes/api.admin.backlinks'
+import { Route as ApiAdminPropertySyncRouteImport } from './routes/api.admin.property-sync'
 import { Route as ApiAgentsIdRouteImport } from './routes/api.agents.$id'
 import { Route as ApiAgentsSearchRouteImport } from './routes/api.agents.search'
 import { Route as ApiAlertsUnsubscribeRouteImport } from './routes/api.alerts.unsubscribe'
 import { Route as ApiCareersApplicationsRouteImport } from './routes/api.careers.applications'
+import { Route as ApiCronPropertySyncRouteImport } from './routes/api.cron.property-sync'
 import { Route as ApiCronSavedSearchesRouteImport } from './routes/api.cron.saved-searches'
 import { Route as ApiLiveIntelligenceIdRouteImport } from './routes/api.live-intelligence.$id'
 import { Route as ApiPropertiesIdRouteImport } from './routes/api.properties.$id'
@@ -345,6 +348,12 @@ const AuthenticatedAdminNewRoute = AuthenticatedAdminNewRouteImport.update({
   path: '/admin/new',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAdminPropertyDataRoute =
+  AuthenticatedAdminPropertyDataRouteImport.update({
+    id: '/admin/property-data',
+    path: '/admin/property-data',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAdminTenantMatchingRoute =
   AuthenticatedAdminTenantMatchingRouteImport.update({
     id: '/admin/tenant-matching',
@@ -354,6 +363,11 @@ const AuthenticatedAdminTenantMatchingRoute =
 const ApiAdminBacklinksRoute = ApiAdminBacklinksRouteImport.update({
   id: '/api/admin/backlinks',
   path: '/api/admin/backlinks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminPropertySyncRoute = ApiAdminPropertySyncRouteImport.update({
+  id: '/api/admin/property-sync',
+  path: '/api/admin/property-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAgentsIdRoute = ApiAgentsIdRouteImport.update({
@@ -374,6 +388,11 @@ const ApiAlertsUnsubscribeRoute = ApiAlertsUnsubscribeRouteImport.update({
 const ApiCareersApplicationsRoute = ApiCareersApplicationsRouteImport.update({
   id: '/api/careers/applications',
   path: '/api/careers/applications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronPropertySyncRoute = ApiCronPropertySyncRouteImport.update({
+  id: '/api/cron/property-sync',
+  path: '/api/cron/property-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCronSavedSearchesRoute = ApiCronSavedSearchesRouteImport.update({
@@ -481,12 +500,15 @@ export interface FileRoutesByFullPath {
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
+  '/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
   '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
+  '/api/admin/property-sync': typeof ApiAdminPropertySyncRoute
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
   '/api/alerts/unsubscribe': typeof ApiAlertsUnsubscribeRoute
   '/api/careers/applications': typeof ApiCareersApplicationsRoute
+  '/api/cron/property-sync': typeof ApiCronPropertySyncRoute
   '/api/cron/saved-searches': typeof ApiCronSavedSearchesRoute
   '/api/live-intelligence/$id': typeof ApiLiveIntelligenceIdRoute
   '/api/properties/$id': typeof ApiPropertiesIdRoute
@@ -551,12 +573,15 @@ export interface FileRoutesByTo {
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
+  '/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
   '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
+  '/api/admin/property-sync': typeof ApiAdminPropertySyncRoute
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
   '/api/alerts/unsubscribe': typeof ApiAlertsUnsubscribeRoute
   '/api/careers/applications': typeof ApiCareersApplicationsRoute
+  '/api/cron/property-sync': typeof ApiCronPropertySyncRoute
   '/api/cron/saved-searches': typeof ApiCronSavedSearchesRoute
   '/api/live-intelligence/$id': typeof ApiLiveIntelligenceIdRoute
   '/api/properties/$id': typeof ApiPropertiesIdRoute
@@ -623,12 +648,15 @@ export interface FileRoutesById {
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
   '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/_authenticated/admin/new': typeof AuthenticatedAdminNewRoute
+  '/_authenticated/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/_authenticated/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
   '/api/admin/backlinks': typeof ApiAdminBacklinksRouteWithChildren
+  '/api/admin/property-sync': typeof ApiAdminPropertySyncRoute
   '/api/agents/$id': typeof ApiAgentsIdRoute
   '/api/agents/search': typeof ApiAgentsSearchRoute
   '/api/alerts/unsubscribe': typeof ApiAlertsUnsubscribeRoute
   '/api/careers/applications': typeof ApiCareersApplicationsRoute
+  '/api/cron/property-sync': typeof ApiCronPropertySyncRoute
   '/api/cron/saved-searches': typeof ApiCronSavedSearchesRoute
   '/api/live-intelligence/$id': typeof ApiLiveIntelligenceIdRoute
   '/api/properties/$id': typeof ApiPropertiesIdRoute
@@ -695,12 +723,15 @@ export interface FileRouteTypes {
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/new'
+    | '/admin/property-data'
     | '/admin/tenant-matching'
     | '/api/admin/backlinks'
+    | '/api/admin/property-sync'
     | '/api/agents/$id'
     | '/api/agents/search'
     | '/api/alerts/unsubscribe'
     | '/api/careers/applications'
+    | '/api/cron/property-sync'
     | '/api/cron/saved-searches'
     | '/api/live-intelligence/$id'
     | '/api/properties/$id'
@@ -765,12 +796,15 @@ export interface FileRouteTypes {
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/new'
+    | '/admin/property-data'
     | '/admin/tenant-matching'
     | '/api/admin/backlinks'
+    | '/api/admin/property-sync'
     | '/api/agents/$id'
     | '/api/agents/search'
     | '/api/alerts/unsubscribe'
     | '/api/careers/applications'
+    | '/api/cron/property-sync'
     | '/api/cron/saved-searches'
     | '/api/live-intelligence/$id'
     | '/api/properties/$id'
@@ -836,12 +870,15 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/$id'
     | '/_authenticated/admin/backlinks'
     | '/_authenticated/admin/new'
+    | '/_authenticated/admin/property-data'
     | '/_authenticated/admin/tenant-matching'
     | '/api/admin/backlinks'
+    | '/api/admin/property-sync'
     | '/api/agents/$id'
     | '/api/agents/search'
     | '/api/alerts/unsubscribe'
     | '/api/careers/applications'
+    | '/api/cron/property-sync'
     | '/api/cron/saved-searches'
     | '/api/live-intelligence/$id'
     | '/api/properties/$id'
@@ -901,8 +938,10 @@ export interface RootRouteChildren {
   RentalsIdRoute: typeof RentalsIdRoute
   NegotiationsIndexRoute: typeof NegotiationsIndexRoute
   ApiAdminBacklinksRoute: typeof ApiAdminBacklinksRouteWithChildren
+  ApiAdminPropertySyncRoute: typeof ApiAdminPropertySyncRoute
   ApiAlertsUnsubscribeRoute: typeof ApiAlertsUnsubscribeRoute
   ApiCareersApplicationsRoute: typeof ApiCareersApplicationsRoute
+  ApiCronPropertySyncRoute: typeof ApiCronPropertySyncRoute
   ApiCronSavedSearchesRoute: typeof ApiCronSavedSearchesRoute
   RealEstateStateCityRoute: typeof RealEstateStateCityRoute
   ApiAdminAgentsSyncRoute: typeof ApiAdminAgentsSyncRoute
@@ -1281,6 +1320,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminNewRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/property-data': {
+      id: '/_authenticated/admin/property-data'
+      path: '/admin/property-data'
+      fullPath: '/admin/property-data'
+      preLoaderRoute: typeof AuthenticatedAdminPropertyDataRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/tenant-matching': {
       id: '/_authenticated/admin/tenant-matching'
       path: '/admin/tenant-matching'
@@ -1293,6 +1339,13 @@ declare module '@tanstack/react-router' {
       path: '/api/admin/backlinks'
       fullPath: '/api/admin/backlinks'
       preLoaderRoute: typeof ApiAdminBacklinksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/property-sync': {
+      id: '/api/admin/property-sync'
+      path: '/api/admin/property-sync'
+      fullPath: '/api/admin/property-sync'
+      preLoaderRoute: typeof ApiAdminPropertySyncRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/agents/$id': {
@@ -1321,6 +1374,13 @@ declare module '@tanstack/react-router' {
       path: '/api/careers/applications'
       fullPath: '/api/careers/applications'
       preLoaderRoute: typeof ApiCareersApplicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/property-sync': {
+      id: '/api/cron/property-sync'
+      path: '/api/cron/property-sync'
+      fullPath: '/api/cron/property-sync'
+      preLoaderRoute: typeof ApiCronPropertySyncRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cron/saved-searches': {
@@ -1402,6 +1462,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminIdRoute: typeof AuthenticatedAdminIdRoute
   AuthenticatedAdminBacklinksRoute: typeof AuthenticatedAdminBacklinksRoute
   AuthenticatedAdminNewRoute: typeof AuthenticatedAdminNewRoute
+  AuthenticatedAdminPropertyDataRoute: typeof AuthenticatedAdminPropertyDataRoute
   AuthenticatedAdminTenantMatchingRoute: typeof AuthenticatedAdminTenantMatchingRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
@@ -1412,6 +1473,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminIdRoute: AuthenticatedAdminIdRoute,
   AuthenticatedAdminBacklinksRoute: AuthenticatedAdminBacklinksRoute,
   AuthenticatedAdminNewRoute: AuthenticatedAdminNewRoute,
+  AuthenticatedAdminPropertyDataRoute: AuthenticatedAdminPropertyDataRoute,
   AuthenticatedAdminTenantMatchingRoute: AuthenticatedAdminTenantMatchingRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
 }
@@ -1568,8 +1630,10 @@ const rootRouteChildren: RootRouteChildren = {
   RentalsIdRoute: RentalsIdRoute,
   NegotiationsIndexRoute: NegotiationsIndexRoute,
   ApiAdminBacklinksRoute: ApiAdminBacklinksRouteWithChildren,
+  ApiAdminPropertySyncRoute: ApiAdminPropertySyncRoute,
   ApiAlertsUnsubscribeRoute: ApiAlertsUnsubscribeRoute,
   ApiCareersApplicationsRoute: ApiCareersApplicationsRoute,
+  ApiCronPropertySyncRoute: ApiCronPropertySyncRoute,
   ApiCronSavedSearchesRoute: ApiCronSavedSearchesRoute,
   RealEstateStateCityRoute: RealEstateStateCityRoute,
   ApiAdminAgentsSyncRoute: ApiAdminAgentsSyncRoute,
