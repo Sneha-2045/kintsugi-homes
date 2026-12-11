@@ -36,7 +36,6 @@ const plans = [
 export function PricingSection() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [stripePlan, setStripePlan] = useState<(typeof plans)[number] | null>(null);
-  const [agentServicesOpen, setAgentServicesOpen] = useState(false);
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { user, loading } = useAuth();
 
@@ -76,7 +75,6 @@ export function PricingSection() {
       });
       window.location.assign(payload.url);
     } catch (error) {
-      setAgentServicesOpen(false);
       setCheckoutError(
         error instanceof Error ? error.message : "Unable to start secure checkout.",
       );
@@ -143,7 +141,7 @@ export function PricingSection() {
             variant="primary"
             size="lg"
             className="mt-5 w-full shrink-0 md:mt-0 md:w-auto"
-            onClick={() => setAgentServicesOpen(true)}
+            onClick={() => void startAgentServicesCheckout()}
             disabled={startingPlan !== null}
           >
             <CreditCard className="h-4 w-4" />
@@ -168,23 +166,6 @@ export function PricingSection() {
         <p className="text-sm leading-6 text-muted-foreground">{checkoutError}</p>
         <Button className="mt-5 w-full" onClick={() => setCheckoutError(null)}>
           Close
-        </Button>
-      </Modal>
-
-      <Modal
-        open={agentServicesOpen}
-        onClose={() => (startingPlan ? undefined : setAgentServicesOpen(false))}
-        title="Professional Agent Services"
-      >
-        <p>Continue to Stripe’s secure checkout and enter the amount you choose. This is a one-time payment.</p>
-        <Button
-          className="mt-5 w-full"
-          size="lg"
-          disabled={startingPlan !== null}
-          onClick={() => void startAgentServicesCheckout()}
-        >
-          <CreditCard className="h-4 w-4" />
-          {startingPlan === "agent-services" ? "Opening secure checkout…" : "Continue to Pay Now"}
         </Button>
       </Modal>
 
