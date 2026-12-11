@@ -126,6 +126,20 @@ function SitemapPage() {
           ]}
         />
         <LinkGroup
+          title="Tools and calculators"
+          description="Free calculators for property investors, landlords, renters, and buyers."
+          icon={FileText}
+          links={[
+            { label: "Free real estate investment tools", href: "/tools" },
+            { label: "Rental yield calculator", href: "/tools/rental-yield-calculator" },
+            { label: "Property ROI calculator", href: "/tools/property-roi-calculator" },
+            { label: "Mortgage calculator", href: "/tools/mortgage-calculator" },
+            { label: "Rental affordability calculator", href: "/tools/rental-affordability-calculator" },
+            { label: "Property comparison tool", href: "/tools/property-comparison" },
+            { label: "Investment cash flow calculator", href: "/tools/investment-cash-flow-calculator" },
+          ]}
+        />
+        <LinkGroup
           title="Properties by country"
           description="Browse available properties in each market."
           icon={Building2}

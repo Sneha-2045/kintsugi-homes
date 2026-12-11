@@ -36,6 +36,7 @@ const plans = [
 export function PricingSection() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [stripePlan, setStripePlan] = useState<(typeof plans)[number] | null>(null);
+  const [agentServicesOpen, setAgentServicesOpen] = useState(false);
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { user, loading } = useAuth();
 
@@ -61,6 +62,23 @@ export function PricingSection() {
             : error instanceof Error
               ? error.message
               : "Unable to start checkout.",
+      );
+      setStartingPlan(null);
+    }
+  }
+
+  async function startAgentServicesCheckout() {
+    setStartingPlan("agent-services");
+    try {
+      const payload = await api<{ url: string }>("/api/stripe/create-agent-services-checkout-session", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      window.location.assign(payload.url);
+    } catch (error) {
+      setAgentServicesOpen(false);
+      setCheckoutError(
+        error instanceof Error ? error.message : "Unable to start secure checkout.",
       );
       setStartingPlan(null);
     }
@@ -113,6 +131,26 @@ export function PricingSection() {
           ))}
         </div>
 
+        <div className="mx-auto mt-6 max-w-4xl rounded-2xl border border-border bg-card p-6 md:flex md:items-center md:justify-between md:gap-8 md:p-8">
+          <div>
+            <h3 className="text-2xl font-bold text-foreground">Professional Agent Services</h3>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Get one-to-one help from a real estate professional with your property search, local market questions, or next steps.
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">One-time payment. Choose your amount securely at checkout.</p>
+          </div>
+          <Button
+            variant="primary"
+            size="lg"
+            className="mt-5 w-full shrink-0 md:mt-0 md:w-auto"
+            onClick={() => setAgentServicesOpen(true)}
+            disabled={startingPlan !== null}
+          >
+            <CreditCard className="h-4 w-4" />
+            Pay Now
+          </Button>
+        </div>
+
         <p className="mt-5 text-center text-xs font-medium text-muted-foreground">
           Secure payments powered by <span className="font-bold text-foreground">stripe</span>
         </p>
@@ -130,6 +168,23 @@ export function PricingSection() {
         <p className="text-sm leading-6 text-muted-foreground">{checkoutError}</p>
         <Button className="mt-5 w-full" onClick={() => setCheckoutError(null)}>
           Close
+        </Button>
+      </Modal>
+
+      <Modal
+        open={agentServicesOpen}
+        onClose={() => (startingPlan ? undefined : setAgentServicesOpen(false))}
+        title="Professional Agent Services"
+      >
+        <p>Continue to Stripe’s secure checkout and enter the amount you choose. This is a one-time payment.</p>
+        <Button
+          className="mt-5 w-full"
+          size="lg"
+          disabled={startingPlan !== null}
+          onClick={() => void startAgentServicesCheckout()}
+        >
+          <CreditCard className="h-4 w-4" />
+          {startingPlan === "agent-services" ? "Opening secure checkout…" : "Continue to Pay Now"}
         </Button>
       </Modal>
 

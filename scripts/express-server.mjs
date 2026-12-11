@@ -19,7 +19,7 @@ import { seedKnowledgeBase } from "../src/server/knowledge-base.ts";
 import { configuredAgentLocations, syncAgentsForLocation } from "../src/server/agent-service.ts";
 import mongoose from "mongoose";
 import { apiErrorHandler } from "../src/server/chat-router.ts";
-import { propertySyncSources, runPropertySync } from "../src/server/property-sync.service.ts";
+import { getEnabledPropertySyncSources, runPropertySync } from "../src/server/property-sync.service.ts";
 
 const app = express();
 const port = Number.parseInt(process.env["PORT"] ?? "3000", 10);
@@ -117,17 +117,17 @@ if (Number.isFinite(agentSyncDays) && agentSyncDays >= 1) {
 }
 const propertySyncHours = Number(process.env["PROPERTY_SYNC_INTERVAL_HOURS"] ?? 24);
 if (Number.isFinite(propertySyncHours) && propertySyncHours >= 1) {
-  const enabledSources = propertySyncSources().filter((item) => item.enabled).map((item) => item.source);
   const syncEnabledFeeds = async () => {
-    for (const source of enabledSources) {
-      try { await runPropertySync(source); }
-      catch (error) { console.error(`[property-sync] ${source} sync failed`, error instanceof Error ? error.message : "Unknown error"); }
-    }
+    try {
+      const enabledSources = await getEnabledPropertySyncSources();
+      for (const source of enabledSources) {
+        try { await runPropertySync(source); }
+        catch (error) { console.error(`[property-sync] ${source} sync failed`, error instanceof Error ? error.message : "Unknown error"); }
+      }
+    } catch (error) { console.error("[property-sync] Could not load provider controls", error instanceof Error ? error.message : "Unknown error"); }
   };
-  if (enabledSources.length) {
-    void syncEnabledFeeds();
-    setInterval(() => void syncEnabledFeeds(), propertySyncHours * 60 * 60 * 1000).unref();
-  }
+  void syncEnabledFeeds();
+  setInterval(() => void syncEnabledFeeds(), propertySyncHours * 60 * 60 * 1000).unref();
 }
 app.use((error, request, response, next) => {
   if (!request.path.startsWith("/api/")) return next(error);

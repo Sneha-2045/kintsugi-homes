@@ -34,9 +34,17 @@ services:
       - key: PROPERTY_SYNC_REPLIERS_ENABLED
         value: "false"
       - key: PROPERTY_SYNC_RENTCAST_ENABLED
-        value: "false"
+        value: "true"
       - key: PROPERTY_SYNC_RENTCAST_LOCATIONS
         sync: false
+      - key: PROPERTY_SYNC_RENTCAST_MAX_REQUESTS
+        sync: false
+      - key: PROPERTY_SYNC_RENTCAST_MAX_SPEND_USD
+        sync: false
+      - key: PROPERTY_SYNC_RENTCAST_COST_PER_REQUEST_USD
+        sync: false
+      - key: REPLIERS_MLS_PERMISSION_STATUS
+        value: pending_confirmation
       - key: RESEND_API_KEY
         sync: false
       - key: ALERT_FROM_EMAIL

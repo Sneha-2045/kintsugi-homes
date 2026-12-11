@@ -132,6 +132,13 @@ export function buildSitemapGroups(data) {
     "/rent-rewards",
     "/careers",
     "/data-privacy",
+    "/tools",
+    "/tools/rental-yield-calculator",
+    "/tools/property-roi-calculator",
+    "/tools/mortgage-calculator",
+    "/tools/rental-affordability-calculator",
+    "/tools/property-comparison",
+    "/tools/investment-cash-flow-calculator",
   ].map((path) => ({ path }));
 
   const categories = data.categories

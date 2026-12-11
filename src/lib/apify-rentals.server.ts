@@ -1,6 +1,6 @@
 import { ApifyClient } from "apify-client";
 
-const DATASET_ID = "bZhSt4i1bdfnniiaV";
+export const APIFY_RENTAL_DATASET_ID = process.env["APIFY_RENTAL_DATASET_ID"]?.trim() || "bZhSt4i1bdfnniiaV";
 const APIFY_API = "https://api.apify.com/v2";
 const PAGE_SIZE = 20;
 const DATASET_PAGE_SIZE = 1000;
@@ -260,7 +260,7 @@ async function fetchDatasetPage(offset: number) {
   let response: Response;
   try {
     response = await fetch(
-      `${APIFY_API}/datasets/${DATASET_ID}/items?clean=true&format=json&limit=${DATASET_PAGE_SIZE}&offset=${offset}`,
+      `${APIFY_API}/datasets/${APIFY_RENTAL_DATASET_ID}/items?clean=true&format=json&limit=${DATASET_PAGE_SIZE}&offset=${offset}`,
       {
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
         signal: AbortSignal.timeout(APIFY_TIMEOUT_MS),

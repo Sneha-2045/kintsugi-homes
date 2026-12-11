@@ -25,6 +25,7 @@ import {
   PropertyModel,
   PropertyIntelligenceReport,
   PropertySyncLog,
+  PropertyProviderControl,
   RealEstateAgent,
   RewardAccount,
   RewardTransaction,
@@ -73,6 +74,7 @@ test("all application collections are registered as Mongoose models", () => {
       "propertyGeocodeCache",
       "propertyIntelligenceReports",
       "propertyComparisons",
+      "propertyProviderControls",
       "propertySyncLogs",
       "savedSearches",
       "savedSearchEvents",
@@ -182,6 +184,10 @@ test("saved-search, favorite, report, storage and operational collections declar
   assert.ok(PropertySyncLog.schema.path("recordsUpdated"));
   assert.ok(PropertySyncLog.schema.path("recordsRejected"));
   assert.ok(PropertySyncLog.schema.path("syncType"));
+  assert.ok(PropertySyncLog.schema.path("providerRequestsMade"));
+  assert.ok(PropertySyncLog.schema.path("estimatedCostUsd"));
+  assert.equal(PropertyProviderControl.schema.path("permissionStatus").options["default"], "pending_confirmation");
+  assert.ok(PropertyProviderControl.schema.path("paused"));
   assert.ok(PropertyModel.schema.path("sourceUpdatedAt"));
   assert.ok(PropertyModel.schema.path("syncedAt"));
   assert.ok((PropertyModel.schema.path("source").options["enum"] as string[]).includes("apify"));

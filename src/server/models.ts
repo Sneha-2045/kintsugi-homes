@@ -562,8 +562,8 @@ const paymentSchema = new Schema(
     userId: { type: ObjectId, ref: "User", index: true },
     customerEmail: { type: String, lowercase: true, trim: true, maxlength: 254, index: true },
     bookingId: { type: ObjectId, ref: "Booking", index: true },
-    kind: { type: String, enum: ["membership", "booking"], default: "membership", index: true },
-    plan: { type: String, enum: ["monthly", "yearly"], required: true },
+    kind: { type: String, enum: ["membership", "booking", "service"], default: "membership", index: true },
+    plan: { type: String, enum: ["monthly", "yearly", "professional_agent_services"], required: true },
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, required: true, uppercase: true, maxlength: 3 },
     status: {
@@ -644,6 +644,9 @@ const syncLogSchema = new Schema(
     recordsUpdated: { type: Number, min: 0, default: 0 },
     recordsSkipped: { type: Number, min: 0, default: 0 },
     recordsRejected: { type: Number, min: 0, default: 0 },
+    providerRequestsMade: { type: Number, min: 0, default: 0 },
+    providerRecordsReturned: { type: Number, min: 0, default: 0 },
+    estimatedCostUsd: { type: Number, min: 0, default: 0 },
     syncType: { type: String, enum: ["initial", "incremental"], default: "incremental" },
     cursor: { type: String },
     errorSummary: { type: String, maxlength: 4000 },
@@ -652,6 +655,14 @@ const syncLogSchema = new Schema(
   { timestamps: true, collection: "propertySyncLogs" },
 );
 syncLogSchema.index({ source: 1, startedAt: -1 });
+
+const providerSyncControlSchema = new Schema({
+  source: { type: String, enum: ["repliers", "apify", "rentcast"], required: true, unique: true },
+  enabled: { type: Boolean, default: false },
+  paused: { type: Boolean, default: false },
+  permissionStatus: { type: String, enum: ["pending_confirmation", "approved", "not_approved"], default: "pending_confirmation" },
+  updatedBy: { type: ObjectId, ref: "User" },
+}, { timestamps: true, collection: "propertyProviderControls" });
 
 const storageObjectSchema = new Schema(
   {
@@ -861,6 +872,7 @@ export const Booking = model("Booking", bookingSchema);
 export const Membership = model("Membership", membershipSchema);
 export const StripeWebhookEvent = model("StripeWebhookEvent", stripeWebhookEventSchema);
 export const PropertySyncLog = model("PropertySyncLog", syncLogSchema);
+export const PropertyProviderControl = model("PropertyProviderControl", providerSyncControlSchema);
 export const StorageObject = model("StorageObject", storageObjectSchema);
 export const JobLease = model("JobLease", monitorLeaseSchema);
 export const RealEstateAgent = model("RealEstateAgent", realEstateAgentSchema);
@@ -903,6 +915,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   Membership,
   StripeWebhookEvent,
   PropertySyncLog,
+  PropertyProviderControl,
   StorageObject,
   JobLease,
   RealEstateAgent,

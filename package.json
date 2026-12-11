@@ -23,7 +23,8 @@
     "validate-sitemaps": "node scripts/validate-sitemaps.mjs",
     "test:comparison": "node --experimental-strip-types --test src/lib/property-comparison.test.ts src/lib/saved-search-matching.test.ts src/lib/rentcast.server.test.ts",
     "test:mongo-models": "node --experimental-strip-types --test src/server/models.test.ts",
-    "test:ai-services": "node --experimental-strip-types --test src/server/property-service.test.ts"
+    "test:ai-services": "node --experimental-strip-types --test src/server/property-service.test.ts",
+    "test:investment-calculators": "node --experimental-strip-types --test src/lib/investment-calculators.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

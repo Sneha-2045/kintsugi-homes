@@ -95,6 +95,21 @@ function PricingPage() {
     }
   }
 
+  async function startAgentServicesCheckout() {
+    if (plan !== "Professional Agent Services" || starting) return;
+    setStarting(true);
+    try {
+      const payload = await api<{ url: string }>("/api/stripe/create-agent-services-checkout-session", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      window.location.assign(payload.url);
+    } catch (error) {
+      setPlan(error instanceof Error ? error.message : "Unable to start secure checkout.");
+      setStarting(false);
+    }
+  }
+
   return (
     <PageShell
       title="Simple pricing"
@@ -137,11 +152,27 @@ function PricingPage() {
         ))}
       </ul>
 
+      <section className="mx-auto mt-10 max-w-5xl rounded-3xl border border-border bg-card p-7 shadow-sm sm:p-9" aria-labelledby="agent-services-title">
+        <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.18em] text-primary-light">Personalized support</p>
+            <h2 id="agent-services-title" className="mt-2 text-2xl font-bold text-foreground">Professional Agent Services</h2>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Get one-to-one help from a real estate professional with your property search, local market questions, or next steps. Choose your payment amount securely at checkout.</p>
+            <p className="mt-3 text-xs text-muted-foreground">One-time payment. No preset service price or recurring charge.</p>
+          </div>
+          <Button className="min-w-40" onClick={() => setPlan("Professional Agent Services")}>
+            Pay Now
+          </Button>
+        </div>
+      </section>
+
       <Modal open={!!plan} onClose={() => setPlan(null)} title="Checkout">
         <p>
           {plan === "Member"
             ? "Continue to secure checkout. Available payment methods are shown by our payment provider. You can pay without signing in."
-            : plan}
+            : plan === "Professional Agent Services"
+              ? "Continue to secure checkout, where you can enter the amount for your Professional Agent Services payment. This is a one-time payment."
+              : plan}
         </p>
         {plan === "Member" ? (
           <Button
@@ -150,6 +181,10 @@ function PricingPage() {
             disabled={starting}
           >
             {starting ? "Opening secure checkout…" : "Pay Now"}
+          </Button>
+        ) : plan === "Professional Agent Services" ? (
+          <Button className="mt-5 w-full" onClick={() => void startAgentServicesCheckout()} disabled={starting}>
+            {starting ? "Opening secure checkout…" : "Continue to Pay Now"}
           </Button>
         ) : (
           <Button className="mt-5 w-full" onClick={() => setPlan(null)}>

@@ -1,5 +1,5 @@
 import { connectMongo } from "./mongo.ts";
-import { JobLease, PropertyModel, PropertySyncLog } from "./models.ts";
+import { JobLease, PropertyModel, PropertyProviderControl, PropertySyncLog } from "./models.ts";
 import { randomUUID } from "node:crypto";
 import { searchListings, type RepliersListing } from "../lib/repliers.server.ts";
 import { getApifyRentalInventoryPage } from "../lib/apify-rentals.server.ts";
@@ -8,6 +8,33 @@ import { enqueueNewPropertyAnalyses } from "./property-intelligence.service.ts";
 
 export type InventorySource = "repliers" | "apify" | "rentcast";
 const configured = (name: string) => process.env[name]?.trim().toLowerCase() === "true";
+type RentCastLocation = { state: string; city?: string; categories: Array<"sale" | "rental">; maxPages: number };
+function rentCastLocations(): RentCastLocation[] {
+  const raw = process.env["PROPERTY_SYNC_RENTCAST_LOCATIONS"]?.trim();
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((value): RentCastLocation[] => {
+      if (!value || typeof value !== "object") return [];
+      const item = value as Record<string, unknown>;
+      const state = string(item.state).toUpperCase();
+      const categories = Array.isArray(item.categories) ? item.categories.filter((entry): entry is "sale" | "rental" => entry === "sale" || entry === "rental") : [];
+      const maxPages = Number(item.maxPages);
+      if (!/^[A-Z]{2}$/.test(state) || !categories.length || !Number.isSafeInteger(maxPages) || maxPages < 1) return [];
+      return [{ state, ...(typeof item.city === "string" && item.city.trim() ? { city: item.city.trim() } : {}), categories: [...new Set(categories)], maxPages }];
+    });
+  } catch {
+    return [];
+  }
+}
+function rentCastBudget() {
+  const maxRequests = Number(process.env["PROPERTY_SYNC_RENTCAST_MAX_REQUESTS"]);
+  const maxSpendUsd = Number(process.env["PROPERTY_SYNC_RENTCAST_MAX_SPEND_USD"]);
+  const costPerRequestUsd = Number(process.env["PROPERTY_SYNC_RENTCAST_COST_PER_REQUEST_USD"]);
+  const valid = Number.isSafeInteger(maxRequests) && maxRequests > 0 && Number.isFinite(maxSpendUsd) && maxSpendUsd > 0 && Number.isFinite(costPerRequestUsd) && costPerRequestUsd >= 0;
+  return { valid, maxRequests: valid ? maxRequests : 0, maxSpendUsd: valid ? maxSpendUsd : 0, costPerRequestUsd: valid ? costPerRequestUsd : 0 };
+}
 
 export function propertySyncSources() {
   const providerState = (flag: string, credentials: boolean, locationConfig = true) => ({
@@ -15,11 +42,26 @@ export function propertySyncSources() {
     enabled: configured(flag) && credentials && locationConfig,
     enabledByFlag: configured(flag),
   });
+  const permission = process.env["REPLIERS_MLS_PERMISSION_STATUS"];
+  const permissionStatus = permission === "approved" || permission === "not_approved" ? permission : "pending_confirmation";
+  const rentcastLocations = rentCastLocations();
+  const budget = rentCastBudget();
   return [
-    { source: "repliers", ...providerState("PROPERTY_SYNC_REPLIERS_ENABLED", Boolean(process.env["REPLIERS_API_KEY"])), note: "MLS feed persistence requires approved account permission and PROPERTY_SYNC_REPLIERS_ENABLED=true." },
-    { source: "apify", datasetId: "bZhSt4i1bdfnniiaV", ...providerState("PROPERTY_SYNC_APIFY_ENABLED", Boolean(process.env["APIFY_TOKEN"])), note: "Imports the existing dataset only; live actor runs are excluded." },
-    { source: "rentcast", locationCount: (process.env["PROPERTY_SYNC_RENTCAST_LOCATIONS"] ?? "").split(";").map((value) => value.trim()).filter(Boolean).length, ...providerState("PROPERTY_SYNC_RENTCAST_ENABLED", Boolean(process.env["RENTCAST_API_KEY"]), Boolean(process.env["PROPERTY_SYNC_RENTCAST_LOCATIONS"])), note: "Configure locations as STATE;City|STATE;City|STATE|sale. A location without a category imports both sale and rental pages." },
+    { source: "repliers", ...providerState("PROPERTY_SYNC_REPLIERS_ENABLED", Boolean(process.env["REPLIERS_API_KEY"]) && permissionStatus === "approved"), permissionStatus, note: permissionStatus === "approved" ? "MLS storage permission approved; enable with PROPERTY_SYNC_REPLIERS_ENABLED=true." : "MLS feed persistence is blocked until storage and reuse permission is explicitly approved." },
+    { source: "apify", datasetId: process.env["APIFY_RENTAL_DATASET_ID"]?.trim() || "bZhSt4i1bdfnniiaV", ...providerState("PROPERTY_SYNC_APIFY_ENABLED", Boolean(process.env["APIFY_TOKEN"])), note: "Imports the existing dataset only; live actor runs are excluded." },
+    { source: "rentcast", locationCount: rentcastLocations.length, locations: rentcastLocations.map(({ state, city, categories }) => ({ state, city, categories })), budgetConfigured: budget.valid, budget, pilotMode: true, ...providerState("PROPERTY_SYNC_RENTCAST_ENABLED", Boolean(process.env["RENTCAST_API_KEY"]), rentcastLocations.length > 0 && budget.valid), enabled: false, note: budget.valid ? "Manual pilot only. It never runs automatically; start it from the admin dashboard after confirmation." : "Pilot disabled: configure explicit locations and request/spend budgets first." },
   ];
+}
+
+export async function getEnabledPropertySyncSources(): Promise<InventorySource[]> {
+  await connectMongo();
+  const controls = await PropertyProviderControl.find().lean();
+  return propertySyncSources().flatMap((source) => {
+    const control = controls.find((item) => item.source === source.source);
+    const permissionApproved = source.source !== "repliers" || control?.permissionStatus === "approved" || source.permissionStatus === "approved";
+    const enabled = permissionApproved && !control?.paused && (control ? control.enabled : source.enabled);
+    return enabled && source.source !== "rentcast" ? [source.source as InventorySource] : [];
+  });
 }
 
 const string = (value: unknown) => typeof value === "string" ? value.trim() : "";
@@ -102,7 +144,7 @@ function rentCastDocument(item: RentCastListing) {
 }
 
 type ImportCounts = { recordsRead: number; recordsInserted: number; recordsUpdated: number; recordsSkipped: number; recordsRejected: number };
-type SyncOptions = { resumeRunId?: string; syncType?: "initial" | "incremental"; requireEnabled?: boolean };
+type SyncOptions = { resumeRunId?: string; syncType?: "initial" | "incremental"; requireEnabled?: boolean; manualConfirmed?: boolean };
 const errorRecord = (error: unknown) => error && typeof error === "object" ? error as Record<string, unknown> : {};
 
 async function upsertPage(source: InventorySource, rows: Array<Record<string, unknown> | null>) {
@@ -147,8 +189,16 @@ function resumeCursor(source: InventorySource, cursor: string | undefined) {
 
 export async function runPropertySync(source: InventorySource, options: SyncOptions = {}) {
   const sourceConfig = propertySyncSources().find((item) => item.source === source);
-  if (!sourceConfig || (options.requireEnabled !== false && !sourceConfig.enabled)) throw new Error(sourceConfig?.note ?? "Unsupported property inventory source.");
+  if (!sourceConfig) throw new Error("Unsupported property inventory source.");
   await connectMongo();
+  const control = await PropertyProviderControl.findOne({ source }).lean();
+  const permissionApproved = source !== "repliers" || control?.permissionStatus === "approved" || sourceConfig.permissionStatus === "approved";
+  const adminEnabled = control ? control.enabled : sourceConfig.enabledByFlag;
+  const rentCastPilotReady = source === "rentcast" && options.manualConfirmed === true && adminEnabled && configured("PROPERTY_SYNC_RENTCAST_ENABLED") && Boolean(process.env["RENTCAST_API_KEY"]) && rentCastLocations().length > 0 && rentCastBudget().valid;
+  if (!permissionApproved) throw new Error("Repliers import blocked: MLS storage and reuse permission is not approved.");
+  if (control?.paused) throw new Error(`${source} synchronization is paused in the admin dashboard.`);
+  if (options.requireEnabled !== false && !sourceConfig.enabled && !adminEnabled && !rentCastPilotReady) throw new Error(sourceConfig.note ?? "Provider is disabled in admin settings.");
+  if (source === "rentcast" && options.requireEnabled !== false && !rentCastPilotReady) throw new Error("RentCast pilot requires admin enablement, explicit confirmation, API credentials, configured locations, and complete request/spend budgets.");
   const owner = randomUUID();
   try {
     await JobLease.findOneAndUpdate(
@@ -164,6 +214,9 @@ export async function runPropertySync(source: InventorySource, options: SyncOpti
     throw new Error("The failed sync run could not be resumed.");
   }
   const counts: ImportCounts = { recordsRead: log.recordsRead ?? 0, recordsInserted: log.recordsInserted ?? 0, recordsUpdated: log.recordsUpdated ?? 0, recordsSkipped: log.recordsSkipped ?? 0, recordsRejected: log.recordsRejected ?? 0 };
+  let providerRequestsMade = Number(log.providerRequestsMade ?? 0);
+  let providerRecordsReturned = Number(log.providerRecordsReturned ?? 0);
+  let estimatedCostUsd = Number(log.estimatedCostUsd ?? 0);
   const prior = resumeCursor(source, log.cursor);
   const addPage = async (cursor: string, rows: Array<Record<string, unknown> | null>) => {
     const page = await upsertPage(source, rows);
@@ -173,7 +226,20 @@ export async function runPropertySync(source: InventorySource, options: SyncOpti
     counts.recordsSkipped += page.skipped;
     counts.recordsRejected += page.rejected;
     const errorSummary = "error" in page ? String(page.error).slice(0, 3900) : undefined;
-    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { cursor, ...counts, recordsWritten: counts.recordsInserted + counts.recordsUpdated, ...(errorSummary ? { errorSummary } : {}) } });
+    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { cursor, ...counts, providerRequestsMade, providerRecordsReturned, estimatedCostUsd, recordsWritten: counts.recordsInserted + counts.recordsUpdated, ...(errorSummary ? { errorSummary } : {}) } });
+  };
+  const beforeRentCastRequest = async () => {
+    const budget = rentCastBudget();
+    const locations = rentCastLocations();
+    if (!budget.valid || !locations.length || !configured("PROPERTY_SYNC_RENTCAST_ENABLED")) throw new Error("RentCast pilot is not configured with an explicit location and complete request/spend budget.");
+    const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
+    const priorUsage = await PropertySyncLog.aggregate([{ $match: { source: "rentcast", _id: { $ne: log._id }, startedAt: { $gte: monthStart } } }, { $group: { _id: null, requests: { $sum: "$providerRequestsMade" }, cost: { $sum: "$estimatedCostUsd" } } }]);
+    const requestsUsed = Number(priorUsage[0]?.requests ?? 0);
+    const costUsed = Number(priorUsage[0]?.cost ?? 0);
+    if (requestsUsed + providerRequestsMade >= budget.maxRequests || costUsed + estimatedCostUsd + budget.costPerRequestUsd > budget.maxSpendUsd) throw new Error("RentCast pilot stopped: configured request or spend budget is exhausted.");
+    providerRequestsMade += 1;
+    estimatedCostUsd += budget.costPerRequestUsd;
+    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { providerRequestsMade, estimatedCostUsd } });
   };
   try {
     if (source === "repliers") {
@@ -183,7 +249,8 @@ export async function runPropertySync(source: InventorySource, options: SyncOpti
         const firstPage = prior?.type === type ? Number(prior.page) + 1 : 1;
         for (let pageNum = firstPage; pageNum <= 10_000; pageNum++) {
           const params = new URLSearchParams({ type, pageNum: String(pageNum), resultsPerPage: "48" });
-          const response = await withProviderRetry(() => searchListings(params));
+          const response = await withProviderRetry(async () => { providerRequestsMade += 1; await PropertySyncLog.updateOne({ _id: log._id }, { $set: { providerRequestsMade } }); return searchListings(params); });
+          providerRecordsReturned += response.listings.length;
           await addPage(`repliers:${type}:${pageNum}`, response.listings.map((item) => repliersDocument(item, type)));
           if ((response.numPages != null && pageNum >= response.numPages) || response.listings.length < 48) break;
           await new Promise((resolve) => setTimeout(resolve, 150));
@@ -191,30 +258,28 @@ export async function runPropertySync(source: InventorySource, options: SyncOpti
       }
     } else if (source === "apify") {
       for (let offset = Number(prior?.offset ?? -1000) + 1000; offset <= 50_000; ) {
-        const page = await withProviderRetry(() => getApifyRentalInventoryPage(offset));
+        const page = await withProviderRetry(async () => { providerRequestsMade += 1; await PropertySyncLog.updateOne({ _id: log._id }, { $set: { providerRequestsMade } }); return getApifyRentalInventoryPage(offset); });
+        providerRecordsReturned += page.listings.length;
         await addPage(`apify:${offset}`, page.listings.map((item) => apifyDocument(item as unknown as Record<string, unknown>)));
         if (!page.hasMore) break;
         offset = page.nextOffset;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     } else {
-      const locations = (process.env["PROPERTY_SYNC_RENTCAST_LOCATIONS"] ?? "").split(";").map((item) => item.trim()).filter(Boolean);
+      const locations = rentCastLocations();
       for (let locationIndex = 0; locationIndex < locations.length; locationIndex++) {
         const entry = locations[locationIndex]!;
         if (prior && locationIndex < Number(prior.locationIndex)) continue;
-        const [first, second, third] = entry.split("|").map((part) => part.trim());
-        const explicitType = first && second && !third && ["sale", "rental"].includes(second.toLowerCase()) ? second.toLowerCase() : third?.toLowerCase();
-        const state = explicitType && !third ? first : second ?? first;
-        if (!state) continue;
-        const city = explicitType && !third ? undefined : second ? first : undefined;
-        const listingTypes = explicitType ? [explicitType === "sale" ? "sale" : "rental"] : ["sale", "rental"];
+        const { state, city, categories: listingTypes, maxPages } = entry;
         for (const listingType of listingTypes) {
           if (prior && locationIndex === Number(prior.locationIndex) && listingTypes.indexOf(listingType) < listingTypes.indexOf(String(prior.listingType))) continue;
           const firstOffset = prior && locationIndex === Number(prior.locationIndex) && listingType === prior.listingType ? Number(prior.offset) + 20 : 0;
-          for (let offset = firstOffset; offset < 50_000; offset += 20) {
+          for (let offset = firstOffset, pageNumber = Math.floor(firstOffset / 20); pageNumber < maxPages; offset += 20, pageNumber += 1) {
             const params = new URLSearchParams({ state, listingType, offset: String(offset) });
             if (city) params.set("city", city);
-            const page = await withProviderRetry(() => searchRentCast(params));
+            const page = await withProviderRetry(async () => { await beforeRentCastRequest(); return searchRentCast(params); });
+            providerRecordsReturned += page.listings.length;
+            await PropertySyncLog.updateOne({ _id: log._id }, { $set: { providerRequestsMade, providerRecordsReturned, estimatedCostUsd } });
             await addPage(`rentcast:${locationIndex}:${listingType}:${offset}`, page.listings.map(rentCastDocument));
             if (!page.hasMore) break;
             await new Promise((resolve) => setTimeout(resolve, 250));
@@ -223,11 +288,11 @@ export async function runPropertySync(source: InventorySource, options: SyncOpti
       }
     }
     if (counts.recordsRead) await enqueueNewPropertyAnalyses();
-    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { status: "complete", finishedAt: new Date(), ...counts, recordsWritten: counts.recordsInserted + counts.recordsUpdated } });
-    return { runId: String(log._id), source, syncType: log.syncType ?? options.syncType ?? "incremental", status: "complete", ...counts, recordsWritten: counts.recordsInserted + counts.recordsUpdated };
+    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { status: "complete", finishedAt: new Date(), ...counts, providerRequestsMade, providerRecordsReturned, estimatedCostUsd, recordsWritten: counts.recordsInserted + counts.recordsUpdated } });
+    return { runId: String(log._id), source, syncType: log.syncType ?? options.syncType ?? "incremental", status: "complete", providerRequestsMade, providerRecordsReturned, estimatedCostUsd, ...counts, recordsWritten: counts.recordsInserted + counts.recordsUpdated };
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 3900) : "Unknown provider error";
-    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { status: "failed", finishedAt: new Date(), ...counts, recordsWritten: counts.recordsInserted + counts.recordsUpdated, errorSummary: message } });
+    await PropertySyncLog.updateOne({ _id: log._id }, { $set: { status: "failed", finishedAt: new Date(), ...counts, providerRequestsMade, providerRecordsReturned, estimatedCostUsd, recordsWritten: counts.recordsInserted + counts.recordsUpdated, errorSummary: message } });
     throw error;
   } finally {
     await JobLease.updateOne({ _id: `property-sync-${source}`, owner }, { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } });
@@ -236,7 +301,7 @@ export async function runPropertySync(source: InventorySource, options: SyncOpti
 
 export async function propertyInventoryStatus() {
   await connectMongo();
-  const [total, bySource, latestRuns, potentialDuplicates] = await Promise.all([
+  const [total, bySource, latestRuns, potentialDuplicates, controls, byCountry, inactive, activeRentals, activeSales, duplicateCount] = await Promise.all([
     PropertyModel.countDocuments(),
     PropertyModel.aggregate([{ $group: { _id: "$source", count: { $sum: 1 }, active: { $sum: { $cond: [{ $in: ["$status", ["active", "published"]] }, 1, 0] } }, latestSync: { $max: "$syncedAt" } } }, { $sort: { _id: 1 } }]),
     PropertySyncLog.find().sort({ startedAt: -1 }).limit(30).lean(),
@@ -247,6 +312,20 @@ export async function propertyInventoryStatus() {
       { $match: { $expr: { $and: [{ $gt: [{ $size: "$listings" }, 1] }, { $gt: [{ $size: "$sources" }, 1] }] } } },
       { $limit: 50 },
     ]),
+    PropertyProviderControl.find().lean(),
+    PropertyModel.aggregate([{ $group: { _id: "$country", count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    PropertyModel.countDocuments({ status: { $in: ["inactive", "sold"] } }),
+    PropertyModel.countDocuments({ status: { $in: ["active", "published"] }, listingType: "rent" }),
+    PropertyModel.countDocuments({ status: { $in: ["active", "published"] }, listingType: "sale" }),
+    PropertyModel.aggregate([{ $match: { address: { $type: "string", $ne: "" }, listingType: { $in: ["sale", "rent"] } } }, { $group: { _id: { address: { $toLower: { $trim: { input: "$address" } } }, postalCode: "$postalCode", listingType: "$listingType" }, count: { $sum: 1 }, sources: { $addToSet: "$source" } } }, { $match: { $expr: { $and: [{ $gt: ["$count", 1] }, { $gt: [{ $size: "$sources" }, 1] }] } } }, { $count: "count" }]),
   ]);
-  return { total, bySource, sources: propertySyncSources(), latestRuns, potentialDuplicates };
+  const sources = propertySyncSources().map((item) => {
+    const control = controls.find((row) => row.source === item.source);
+    const permissionStatus = item.source === "repliers" ? control?.permissionStatus ?? item.permissionStatus : undefined;
+    const permissionApproved = item.source !== "repliers" || permissionStatus === "approved";
+    const configuredEnabled = control ? control.enabled : item.enabledByFlag;
+    const isRentCast = item.source === "rentcast";
+    return { ...item, ...(permissionStatus ? { permissionStatus } : {}), adminEnabled: configuredEnabled, paused: Boolean(control?.paused), enabled: item.credentialsConfigured && permissionApproved && configuredEnabled && !control?.paused && !isRentCast, nextScheduledSync: isRentCast ? null : "Daily (UTC schedule/24-hour interval)" };
+  });
+  return { total, bySource, sources, latestRuns, potentialDuplicates, byCountry, inactive, activeRentals, activeSales, duplicateCount: duplicateCount[0]?.count ?? 0 };
 }

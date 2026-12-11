@@ -36,6 +36,7 @@ import { Route as SavedPropertiesRouteImport } from './routes/saved-properties'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SitemapRouteImport } from './routes/sitemap'
+import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as UsPropertiesRouteImport } from './routes/us-properties'
 import { Route as AuthenticatedRewardsRouteImport } from './routes/_authenticated/rewards'
 import { Route as AuthenticatedTenantMatchingRouteImport } from './routes/_authenticated/tenant-matching'
@@ -58,6 +59,12 @@ import { Route as PropertyIntelligenceIdRouteImport } from './routes/property-in
 import { Route as PropertyIdRouteImport } from './routes/property.$id'
 import { Route as RegionSlugRouteImport } from './routes/region.$slug'
 import { Route as RentalsIdRouteImport } from './routes/rentals.$id'
+import { Route as ToolsInvestmentCashFlowCalculatorRouteImport } from './routes/tools.investment-cash-flow-calculator'
+import { Route as ToolsMortgageCalculatorRouteImport } from './routes/tools.mortgage-calculator'
+import { Route as ToolsPropertyComparisonRouteImport } from './routes/tools.property-comparison'
+import { Route as ToolsPropertyRoiCalculatorRouteImport } from './routes/tools.property-roi-calculator'
+import { Route as ToolsRentalAffordabilityCalculatorRouteImport } from './routes/tools.rental-affordability-calculator'
+import { Route as ToolsRentalYieldCalculatorRouteImport } from './routes/tools.rental-yield-calculator'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminIdRouteImport } from './routes/_authenticated/admin/$id'
 import { Route as AuthenticatedAdminBacklinksRouteImport } from './routes/_authenticated/admin/backlinks'
@@ -216,6 +223,11 @@ const SitemapRoute = SitemapRouteImport.update({
   path: '/sitemap',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ToolsRoute = ToolsRouteImport.update({
+  id: '/tools',
+  path: '/tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UsPropertiesRoute = UsPropertiesRouteImport.update({
   id: '/us-properties',
   path: '/us-properties',
@@ -327,6 +339,40 @@ const RentalsIdRoute = RentalsIdRouteImport.update({
   path: '/rentals/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ToolsInvestmentCashFlowCalculatorRoute =
+  ToolsInvestmentCashFlowCalculatorRouteImport.update({
+    id: '/investment-cash-flow-calculator',
+    path: '/investment-cash-flow-calculator',
+    getParentRoute: () => ToolsRoute,
+  } as any)
+const ToolsMortgageCalculatorRoute = ToolsMortgageCalculatorRouteImport.update({
+  id: '/mortgage-calculator',
+  path: '/mortgage-calculator',
+  getParentRoute: () => ToolsRoute,
+} as any)
+const ToolsPropertyComparisonRoute = ToolsPropertyComparisonRouteImport.update({
+  id: '/property-comparison',
+  path: '/property-comparison',
+  getParentRoute: () => ToolsRoute,
+} as any)
+const ToolsPropertyRoiCalculatorRoute =
+  ToolsPropertyRoiCalculatorRouteImport.update({
+    id: '/property-roi-calculator',
+    path: '/property-roi-calculator',
+    getParentRoute: () => ToolsRoute,
+  } as any)
+const ToolsRentalAffordabilityCalculatorRoute =
+  ToolsRentalAffordabilityCalculatorRouteImport.update({
+    id: '/rental-affordability-calculator',
+    path: '/rental-affordability-calculator',
+    getParentRoute: () => ToolsRoute,
+  } as any)
+const ToolsRentalYieldCalculatorRoute =
+  ToolsRentalYieldCalculatorRouteImport.update({
+    id: '/rental-yield-calculator',
+    path: '/rental-yield-calculator',
+    getParentRoute: () => ToolsRoute,
+  } as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   id: '/admin/',
   path: '/admin/',
@@ -475,6 +521,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof SearchRoute
   '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
+  '/tools': typeof ToolsRouteWithChildren
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
   '/tenant-matching': typeof AuthenticatedTenantMatchingRoute
@@ -496,6 +543,12 @@ export interface FileRoutesByFullPath {
   '/property/$id': typeof PropertyIdRoute
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
+  '/tools/investment-cash-flow-calculator': typeof ToolsInvestmentCashFlowCalculatorRoute
+  '/tools/mortgage-calculator': typeof ToolsMortgageCalculatorRoute
+  '/tools/property-comparison': typeof ToolsPropertyComparisonRoute
+  '/tools/property-roi-calculator': typeof ToolsPropertyRoiCalculatorRoute
+  '/tools/rental-affordability-calculator': typeof ToolsRentalAffordabilityCalculatorRoute
+  '/tools/rental-yield-calculator': typeof ToolsRentalYieldCalculatorRoute
   '/negotiations/': typeof NegotiationsIndexRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
@@ -548,6 +601,7 @@ export interface FileRoutesByTo {
   '/search': typeof SearchRoute
   '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
+  '/tools': typeof ToolsRouteWithChildren
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
   '/tenant-matching': typeof AuthenticatedTenantMatchingRoute
@@ -569,6 +623,12 @@ export interface FileRoutesByTo {
   '/property/$id': typeof PropertyIdRoute
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
+  '/tools/investment-cash-flow-calculator': typeof ToolsInvestmentCashFlowCalculatorRoute
+  '/tools/mortgage-calculator': typeof ToolsMortgageCalculatorRoute
+  '/tools/property-comparison': typeof ToolsPropertyComparisonRoute
+  '/tools/property-roi-calculator': typeof ToolsPropertyRoiCalculatorRoute
+  '/tools/rental-affordability-calculator': typeof ToolsRentalAffordabilityCalculatorRoute
+  '/tools/rental-yield-calculator': typeof ToolsRentalYieldCalculatorRoute
   '/negotiations': typeof NegotiationsIndexRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
@@ -623,6 +683,7 @@ export interface FileRoutesById {
   '/search': typeof SearchRoute
   '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
+  '/tools': typeof ToolsRouteWithChildren
   '/us-properties': typeof UsPropertiesRoute
   '/_authenticated/rewards': typeof AuthenticatedRewardsRoute
   '/_authenticated/tenant-matching': typeof AuthenticatedTenantMatchingRoute
@@ -644,6 +705,12 @@ export interface FileRoutesById {
   '/property/$id': typeof PropertyIdRoute
   '/region/$slug': typeof RegionSlugRoute
   '/rentals/$id': typeof RentalsIdRoute
+  '/tools/investment-cash-flow-calculator': typeof ToolsInvestmentCashFlowCalculatorRoute
+  '/tools/mortgage-calculator': typeof ToolsMortgageCalculatorRoute
+  '/tools/property-comparison': typeof ToolsPropertyComparisonRoute
+  '/tools/property-roi-calculator': typeof ToolsPropertyRoiCalculatorRoute
+  '/tools/rental-affordability-calculator': typeof ToolsRentalAffordabilityCalculatorRoute
+  '/tools/rental-yield-calculator': typeof ToolsRentalYieldCalculatorRoute
   '/negotiations/': typeof NegotiationsIndexRoute
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
   '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
@@ -698,6 +765,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/signup'
     | '/sitemap'
+    | '/tools'
     | '/us-properties'
     | '/rewards'
     | '/tenant-matching'
@@ -719,6 +787,12 @@ export interface FileRouteTypes {
     | '/property/$id'
     | '/region/$slug'
     | '/rentals/$id'
+    | '/tools/investment-cash-flow-calculator'
+    | '/tools/mortgage-calculator'
+    | '/tools/property-comparison'
+    | '/tools/property-roi-calculator'
+    | '/tools/rental-affordability-calculator'
+    | '/tools/rental-yield-calculator'
     | '/negotiations/'
     | '/admin/$id'
     | '/admin/backlinks'
@@ -771,6 +845,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/signup'
     | '/sitemap'
+    | '/tools'
     | '/us-properties'
     | '/rewards'
     | '/tenant-matching'
@@ -792,6 +867,12 @@ export interface FileRouteTypes {
     | '/property/$id'
     | '/region/$slug'
     | '/rentals/$id'
+    | '/tools/investment-cash-flow-calculator'
+    | '/tools/mortgage-calculator'
+    | '/tools/property-comparison'
+    | '/tools/property-roi-calculator'
+    | '/tools/rental-affordability-calculator'
+    | '/tools/rental-yield-calculator'
     | '/negotiations'
     | '/admin/$id'
     | '/admin/backlinks'
@@ -845,6 +926,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/signup'
     | '/sitemap'
+    | '/tools'
     | '/us-properties'
     | '/_authenticated/rewards'
     | '/_authenticated/tenant-matching'
@@ -866,6 +948,12 @@ export interface FileRouteTypes {
     | '/property/$id'
     | '/region/$slug'
     | '/rentals/$id'
+    | '/tools/investment-cash-flow-calculator'
+    | '/tools/mortgage-calculator'
+    | '/tools/property-comparison'
+    | '/tools/property-roi-calculator'
+    | '/tools/rental-affordability-calculator'
+    | '/tools/rental-yield-calculator'
     | '/negotiations/'
     | '/_authenticated/admin/$id'
     | '/_authenticated/admin/backlinks'
@@ -920,6 +1008,7 @@ export interface RootRouteChildren {
   SearchRoute: typeof SearchRoute
   SignupRoute: typeof SignupRoute
   SitemapRoute: typeof SitemapRoute
+  ToolsRoute: typeof ToolsRouteWithChildren
   UsPropertiesRoute: typeof UsPropertiesRoute
   ApiAgentsRoute: typeof ApiAgentsRouteWithChildren
   ApiLiveIntelligenceRoute: typeof ApiLiveIntelligenceRouteWithChildren
@@ -1138,6 +1227,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tools': {
+      id: '/tools'
+      path: '/tools'
+      fullPath: '/tools'
+      preLoaderRoute: typeof ToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/us-properties': {
       id: '/us-properties'
       path: '/us-properties'
@@ -1291,6 +1387,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/rentals/$id'
       preLoaderRoute: typeof RentalsIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/tools/investment-cash-flow-calculator': {
+      id: '/tools/investment-cash-flow-calculator'
+      path: '/investment-cash-flow-calculator'
+      fullPath: '/tools/investment-cash-flow-calculator'
+      preLoaderRoute: typeof ToolsInvestmentCashFlowCalculatorRouteImport
+      parentRoute: typeof ToolsRoute
+    }
+    '/tools/mortgage-calculator': {
+      id: '/tools/mortgage-calculator'
+      path: '/mortgage-calculator'
+      fullPath: '/tools/mortgage-calculator'
+      preLoaderRoute: typeof ToolsMortgageCalculatorRouteImport
+      parentRoute: typeof ToolsRoute
+    }
+    '/tools/property-comparison': {
+      id: '/tools/property-comparison'
+      path: '/property-comparison'
+      fullPath: '/tools/property-comparison'
+      preLoaderRoute: typeof ToolsPropertyComparisonRouteImport
+      parentRoute: typeof ToolsRoute
+    }
+    '/tools/property-roi-calculator': {
+      id: '/tools/property-roi-calculator'
+      path: '/property-roi-calculator'
+      fullPath: '/tools/property-roi-calculator'
+      preLoaderRoute: typeof ToolsPropertyRoiCalculatorRouteImport
+      parentRoute: typeof ToolsRoute
+    }
+    '/tools/rental-affordability-calculator': {
+      id: '/tools/rental-affordability-calculator'
+      path: '/rental-affordability-calculator'
+      fullPath: '/tools/rental-affordability-calculator'
+      preLoaderRoute: typeof ToolsRentalAffordabilityCalculatorRouteImport
+      parentRoute: typeof ToolsRoute
+    }
+    '/tools/rental-yield-calculator': {
+      id: '/tools/rental-yield-calculator'
+      path: '/rental-yield-calculator'
+      fullPath: '/tools/rental-yield-calculator'
+      preLoaderRoute: typeof ToolsRentalYieldCalculatorRouteImport
+      parentRoute: typeof ToolsRoute
     }
     '/_authenticated/admin/': {
       id: '/_authenticated/admin/'
@@ -1506,6 +1644,28 @@ const PropertyIntelligenceRouteChildren: PropertyIntelligenceRouteChildren = {
 const PropertyIntelligenceRouteWithChildren =
   PropertyIntelligenceRoute._addFileChildren(PropertyIntelligenceRouteChildren)
 
+interface ToolsRouteChildren {
+  ToolsInvestmentCashFlowCalculatorRoute: typeof ToolsInvestmentCashFlowCalculatorRoute
+  ToolsMortgageCalculatorRoute: typeof ToolsMortgageCalculatorRoute
+  ToolsPropertyComparisonRoute: typeof ToolsPropertyComparisonRoute
+  ToolsPropertyRoiCalculatorRoute: typeof ToolsPropertyRoiCalculatorRoute
+  ToolsRentalAffordabilityCalculatorRoute: typeof ToolsRentalAffordabilityCalculatorRoute
+  ToolsRentalYieldCalculatorRoute: typeof ToolsRentalYieldCalculatorRoute
+}
+
+const ToolsRouteChildren: ToolsRouteChildren = {
+  ToolsInvestmentCashFlowCalculatorRoute:
+    ToolsInvestmentCashFlowCalculatorRoute,
+  ToolsMortgageCalculatorRoute: ToolsMortgageCalculatorRoute,
+  ToolsPropertyComparisonRoute: ToolsPropertyComparisonRoute,
+  ToolsPropertyRoiCalculatorRoute: ToolsPropertyRoiCalculatorRoute,
+  ToolsRentalAffordabilityCalculatorRoute:
+    ToolsRentalAffordabilityCalculatorRoute,
+  ToolsRentalYieldCalculatorRoute: ToolsRentalYieldCalculatorRoute,
+}
+
+const ToolsRouteWithChildren = ToolsRoute._addFileChildren(ToolsRouteChildren)
+
 interface ApiAgentsRouteChildren {
   ApiAgentsIdRoute: typeof ApiAgentsIdRoute
   ApiAgentsSearchRoute: typeof ApiAgentsSearchRoute
@@ -1612,6 +1772,7 @@ const rootRouteChildren: RootRouteChildren = {
   SearchRoute: SearchRoute,
   SignupRoute: SignupRoute,
   SitemapRoute: SitemapRoute,
+  ToolsRoute: ToolsRouteWithChildren,
   UsPropertiesRoute: UsPropertiesRoute,
   ApiAgentsRoute: ApiAgentsRouteWithChildren,
   ApiLiveIntelligenceRoute: ApiLiveIntelligenceRouteWithChildren,

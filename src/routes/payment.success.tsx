@@ -24,18 +24,21 @@ function PaymentSuccessPage() {
       setMessage("We could not find a payment reference.");
       return;
     }
-    void api<{ payment?: { status?: PaymentStatus }; requiresAccount?: boolean }>(
+    void api<{ payment?: { status?: PaymentStatus; kind?: string; amount?: number; currency?: string }; requiresAccount?: boolean }>(
       `/api/stripe/payment-status/${encodeURIComponent(sessionId)}`,
     )
       .then((data) => {
         const paymentStatus = data.payment?.status ?? "pending";
+        const isAgentServices = data.payment?.kind === "service";
         setStatus(paymentStatus);
         setRequiresAccount(data.requiresAccount === true);
         setMessage(
           paymentStatus === "succeeded" && data.requiresAccount
             ? "Your payment is confirmed. Create an account with the same email you used at checkout to activate your membership."
             : paymentStatus === "succeeded"
-              ? "Your membership payment is confirmed. A receipt has been sent to your email."
+              ? isAgentServices
+                ? `Your Professional Agent Services payment${data.payment?.amount != null ? ` of ${new Intl.NumberFormat("en-US", { style: "currency", currency: data.payment.currency ?? "USD" }).format(data.payment.amount / 100)}` : ""} is confirmed. A receipt has been sent to your email.`
+                : "Your membership payment is confirmed. A receipt has been sent to your email."
               : paymentStatus === "pending"
                 ? "Your payment is still being confirmed. We’ll email you as soon as it is complete."
                 : "We could not confirm this payment. Please try again or contact support.",

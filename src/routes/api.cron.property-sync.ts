@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { propertySyncSources, runPropertySync, type InventorySource } from "@/server/property-sync.service";
+import { getEnabledPropertySyncSources, runPropertySync } from "@/server/property-sync.service";
 
 export const Route = createFileRoute("/api/cron/property-sync")({
   server: { handlers: { GET: ({ request }) => run(request), POST: ({ request }) => run(request) } },
@@ -12,7 +12,7 @@ async function run(request: Request) {
   const expected = Buffer.from(secret ?? "");
   if (!secret || supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
     return Response.json({ error: "Unauthorized." }, { status: 401 });
-  const sources = propertySyncSources().filter((source) => source.enabled).map((source) => source.source as InventorySource);
+  const sources = await getEnabledPropertySyncSources();
   const results = [];
   for (const source of sources) {
     try { results.push(await runPropertySync(source)); }

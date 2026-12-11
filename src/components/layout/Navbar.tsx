@@ -15,6 +15,7 @@ const leftLinks = [
 
 const rightLinks = [
   { label: "Manage rentals", to: "/rent-rewards" },
+  { label: "Tools & Calculators", to: "/tools" },
   { label: "Advertise", to: "/careers" },
   { label: "Get help", to: "/consult" },
 ] as const;
@@ -29,6 +30,13 @@ const menuLinks = [
   { label: "🇺🇸  US Properties", to: "/us-properties" },
   { label: "MLS Listings", to: "/properties" },
   { label: "Property Intelligence", to: "/property-intelligence" },
+  { label: "Tools & Calculators", to: "/tools" },
+  { label: "Rental Yield Calculator", to: "/tools/rental-yield-calculator" },
+  { label: "Property ROI Calculator", to: "/tools/property-roi-calculator" },
+  { label: "Mortgage Calculator", to: "/tools/mortgage-calculator" },
+  { label: "Rental Affordability Calculator", to: "/tools/rental-affordability-calculator" },
+  { label: "Property Comparison Tool", to: "/tools/property-comparison" },
+  { label: "Investment Cash Flow Calculator", to: "/tools/investment-cash-flow-calculator" },
   { label: "Live Intelligence", to: "/live-intelligence" },
   { label: "Land Intelligence", to: "/land-intelligence" },
   { label: "🇯🇵  Japan Properties", to: "/japan-properties" },
