@@ -105,7 +105,13 @@ function PricingPage() {
       });
       window.location.assign(payload.url);
     } catch (error) {
-      setPlan(error instanceof Error ? error.message : "Unable to start secure checkout.");
+      setPlan(
+        error instanceof ApiError && error.status === 404
+          ? "Professional Agent Services checkout is not available on this payment server yet. The latest backend payment update must be deployed."
+          : error instanceof Error
+            ? error.message
+            : "Unable to start secure checkout.",
+      );
       setStarting(false);
     }
   }
