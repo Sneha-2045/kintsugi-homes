@@ -353,6 +353,9 @@ body {
   color: white;
 }
 @media print {
+  .calculator-print-hide {
+    display: none !important;
+  }
   .comparison-print-hide {
     display: none !important;
   }

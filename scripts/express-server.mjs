@@ -9,6 +9,7 @@ import { runPropertyIntelligenceWorker } from "../src/server/property-intelligen
 import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
 import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
 import { bookingRouter } from "../src/server/booking-router.ts";
+import { calculationRouter } from "../src/server/calculation-router.ts";
 import { userRouter } from "../src/server/user-router.ts";
 import { uploadRouter } from "../src/server/upload-router.ts";
 import { savedSearchRouter } from "../src/server/saved-search-router.ts";
@@ -85,6 +86,7 @@ app.use("/api/admin/property-intelligence", express.json({ limit: "32kb" }), mon
 app.use("/api/tenant-matching", express.json({ limit: "32kb" }), mongoRateLimit, tenantMatchingRouter);
 app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
 app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
+app.use("/api/calculations", express.json({ limit: "32kb" }), mongoRateLimit, calculationRouter);
 app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);
 app.use("/api/negotiations", express.json({ limit: "32kb" }), mongoRateLimit, negotiationRouter);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);

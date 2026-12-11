@@ -29,6 +29,7 @@ import {
   RealEstateAgent,
   RewardAccount,
   RewardTransaction,
+  SavedCalculation,
   SavedSearch,
   SavedSearchEvent,
   SavedSearchMatch,
@@ -52,6 +53,7 @@ test("all application collections are registered as Mongoose models", () => {
       "real_estate_agents",
       "rentRewardAccounts",
       "rentRewardTransactions",
+      "savedCalculations",
       "chat_sessions",
       "chat_messages",
       "chatToolAudits",
@@ -86,6 +88,13 @@ test("all application collections are registered as Mongoose models", () => {
       "users",
     ].sort(),
   );
+});
+
+test("saved calculator scenarios are private to their account and retain inputs and currency", () => {
+  assert.equal(SavedCalculation.schema.options.collection, "savedCalculations");
+  assert.ok(SavedCalculation.schema.path("userId").isRequired);
+  assert.ok(SavedCalculation.schema.path("inputs").isRequired);
+  assert.ok(SavedCalculation.schema.path("calculatorType"));
 });
 
 test("property intelligence reports preserve analysis history, job state and review data", () => {

@@ -193,6 +193,19 @@ savedSearchSchema.index(
   { partialFilterExpression: { alertsEnabled: true } },
 );
 
+const savedCalculationSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    calculatorType: { type: String, enum: ["rental-yield-calculator", "property-roi-calculator", "mortgage-calculator", "rental-affordability-calculator", "investment-cash-flow-calculator", "property-comparison"], required: true },
+    name: { type: String, required: true, trim: true, minlength: 1, maxlength: 80 },
+    inputs: { type: Mixed, required: true },
+    currency: { type: String, required: true, match: /^[A-Z]{3}$/ },
+  },
+  { timestamps: true, collection: "savedCalculations", strict: true },
+);
+savedCalculationSchema.index({ userId: 1, calculatorType: 1, updatedAt: -1 });
+export const SavedCalculation = model("SavedCalculation", savedCalculationSchema);
+
 const savedSearchMatchSchema = new Schema(
   {
     savedSearchId: { type: ObjectId, ref: "SavedSearch", required: true },
@@ -888,6 +901,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   PasswordResetToken,
   EmailVerificationToken,
   SavedSearch,
+  SavedCalculation,
   SavedSearchMatch,
   SavedSearchEvent,
   ListingIssueReport,
