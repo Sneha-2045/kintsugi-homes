@@ -179,7 +179,8 @@ export function connectMongo() {
     mongoose.connection.readyState === 2
       ? mongoose.connection.asPromise()
       : mongoose.connect(uri, { ...CONNECTION_OPTIONS, dbName: DATABASE_NAME });
-  const connection = pending
+  let connection: Promise<typeof mongoose>;
+  connection = pending
     .then(() => {
       console.info("[mongodb] Ready", mongoConnectionDiagnostics());
       return mongoose;

@@ -5,12 +5,10 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  Calculator,
   CalendarDays,
   Info,
   Landmark,
   RefreshCw,
-  ShieldCheck,
 } from "lucide-react";
 import {
   CartesianGrid,
@@ -24,6 +22,11 @@ import {
 } from "recharts";
 import { canonicalLink } from "@/lib/seo";
 import { api, ApiError } from "@/lib/api";
+import {
+  MortgagePlanningTools,
+  type MortgageCalculationRequest,
+  type MortgageTerm,
+} from "@/components/mortgage/MortgagePlanningTools";
 
 type CurrentResponse = {
   available: boolean;
@@ -141,10 +144,7 @@ function MortgageRatesPage() {
   const [period, setPeriod] = useState<(typeof periods)[number]["id"]>("1y");
   const [price, setPrice] = useState("400000");
   const [down, setDown] = useState("80000");
-  const [rateOverride, setRateOverride] = useState("");
-  const [taxes, setTaxes] = useState("4800");
-  const [insurance, setInsurance] = useState("1800");
-  const [hoa, setHoa] = useState("0");
+  const [calculatorTerm, setCalculatorTerm] = useState<MortgageTerm>(30);
   const currentQuery = useQuery({
     queryKey: ["mortgage-rates", "current"],
     queryFn: () => json<CurrentResponse>("/api/mortgage-rates/current"),
@@ -166,7 +166,7 @@ function MortgageRatesPage() {
       ),
   });
   const calculate = useMutation({
-    mutationFn: (loanTerm: 15 | 30) =>
+    mutationFn: (request: MortgageCalculationRequest) =>
       json<{
         result: MortgageResult;
         rateSource: string;
@@ -174,15 +174,7 @@ function MortgageRatesPage() {
         loanTerm: number;
       }>("/api/mortgage-rates/calculate", {
         method: "POST",
-        body: JSON.stringify({
-          propertyPrice: Number(price),
-          downPayment: Number(down),
-          annualPropertyTaxes: Number(taxes) || 0,
-          annualInsurance: Number(insurance) || 0,
-          monthlyHoa: Number(hoa) || 0,
-          ...(rateOverride.trim() ? { interestRate: Number(rateOverride) } : {}),
-          loanTerm,
-        }),
+        body: JSON.stringify(request),
       }),
   });
   const current = currentQuery.data;
@@ -190,12 +182,6 @@ function MortgageRatesPage() {
   const chartRows = historyQuery.data?.rates ?? [];
   const chartData = chartRows.map((row) => ({ ...row, label: date(row.date) }));
   const priceValid = Number(price) > 0 && Number(down) >= 0 && Number(down) <= Number(price);
-  const rateOverrideValid =
-    rateOverride.trim() !== "" &&
-    Number.isFinite(Number(rateOverride)) &&
-    Number(rateOverride) >= 0 &&
-    Number(rateOverride) <= 100;
-  const calculatorReady = priceValid && (rateOverride.trim() ? rateOverrideValid : Boolean(rates));
 
   useEffect(() => {
     if (
@@ -215,17 +201,22 @@ function MortgageRatesPage() {
     title: string,
     value: number | undefined,
     change: number | null,
+    previous: number | undefined,
     term: 15 | 30,
   ) => (
     <article
       key={term}
-      className="rounded-2xl border border-slate-700 bg-slate-900/75 p-6 shadow-xl shadow-black/10 sm:p-8"
+      className="rounded-2xl border border-slate-700 bg-slate-900/75 p-6 shadow-xl shadow-black/10 transition duration-200 hover:-translate-y-1 hover:border-blue-500/70 hover:shadow-blue-950/30 sm:p-8"
     >
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-blue-300">{title}</p>
           <p className="mt-4 text-5xl font-bold tracking-tight text-white sm:text-6xl">
             {value == null ? "—" : `${value.toFixed(2)}%`}
+          </p>
+          <p className="mt-2 text-sm text-slate-400">
+            Previous published rate:{" "}
+            {previous == null ? "Not available" : `${previous.toFixed(2)}%`}
           </p>
         </div>
         <span className="rounded-xl bg-blue-500/10 p-3 text-blue-300">
@@ -253,9 +244,9 @@ function MortgageRatesPage() {
         <button
           onClick={() => {
             document.getElementById("payment-calculator")?.scrollIntoView({ behavior: "smooth" });
-            calculate.mutate(term);
+            setCalculatorTerm(term);
           }}
-          className="font-semibold text-blue-300 hover:text-blue-200"
+          className="rounded-lg font-semibold text-blue-300 transition hover:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
         >
           Estimate payment <ArrowRight className="ml-1 inline" size={16} />
         </button>
@@ -348,8 +339,8 @@ function MortgageRatesPage() {
               </p>
             ) : null}
             <div className="grid gap-5 md:grid-cols-2">
-              {rateCard("30-year fixed", rates.frm30, delta("frm30"), 30)}
-              {rateCard("15-year fixed", rates.frm15, delta("frm15"), 15)}
+              {rateCard("30-year fixed", rates.frm30, delta("frm30"), current.previous?.frm30, 30)}
+              {rateCard("15-year fixed", rates.frm15, delta("frm15"), current.previous?.frm15, 15)}
             </div>
             <p className="mt-3 text-xs text-slate-500">
               Published average rates are reference data, not a quote or an offer. Your rate may
@@ -419,6 +410,21 @@ function MortgageRatesPage() {
               {compare.data.scenarios.map((scenario) => (
                 <ScenarioCard key={scenario.termYears} scenario={scenario} />
               ))}
+              <p className="rounded-xl border border-blue-900/70 bg-blue-950/30 p-4 text-sm text-blue-100 md:col-span-2">
+                15-year payments are{" "}
+                {money(
+                  Math.abs(
+                    compare.data.scenarios[0]!.principalAndInterest -
+                      compare.data.scenarios[1]!.principalAndInterest,
+                  ),
+                )}{" "}
+                {compare.data.scenarios[1]!.principalAndInterest >
+                compare.data.scenarios[0]!.principalAndInterest
+                  ? "higher"
+                  : "lower"}{" "}
+                per month than the 30-year option. Compare total interest and cash flow as well as
+                the monthly amount.
+              </p>
               <p className="text-xs text-slate-400 md:col-span-2">
                 Estimates use principal and interest only. Taxes, homeowners insurance, HOA, PMI,
                 and closing costs are excluded from this comparison. Rate publication:{" "}
@@ -538,95 +544,16 @@ function MortgageRatesPage() {
           ) : null}
         </section>
 
-        <section
-          id="payment-calculator"
-          aria-labelledby="calculator-heading"
-          className="mb-16 grid gap-8 rounded-3xl border border-blue-900/80 bg-gradient-to-br from-[#10213a] to-[#0c1727] p-5 sm:p-8 lg:grid-cols-[0.8fr_1.2fr]"
-        >
-          <div>
-            <span className="inline-flex rounded-xl bg-blue-500/15 p-3 text-blue-300">
-              <Calculator />
-            </span>
-            <h2 id="calculator-heading" className="mt-4 text-3xl font-bold text-white">
-              Personalized mortgage calculator
-            </h2>
-            <p className="mt-3 leading-7 text-slate-300">
-              Estimate principal, interest, property tax, insurance, and HOA. Compare 15- and
-              30-year options at the published rates or enter your own rate.
-            </p>
-            <div className="mt-5 rounded-xl border border-slate-700 bg-slate-950/50 p-4 text-sm text-slate-300">
-              <ShieldCheck className="mr-2 inline text-emerald-300" size={17} />
-              Planning estimate only. Lenders determine actual terms and closing costs.
-            </div>
-          </div>
-          <div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <NumberInput label="Property price" value={price} setValue={setPrice} />
-              <NumberInput label="Down payment" value={down} setValue={setDown} />
-              <NumberInput label="Annual property taxes" value={taxes} setValue={setTaxes} />
-              <NumberInput
-                label="Annual homeowners insurance"
-                value={insurance}
-                setValue={setInsurance}
-              />
-              <NumberInput label="Monthly HOA fees" value={hoa} setValue={setHoa} />
-              <NumberInput
-                label="Interest rate override (optional)"
-                value={rateOverride}
-                setValue={setRateOverride}
-              />
-            </div>
-            <div className="mt-5 flex flex-wrap gap-3">
-              {([15, 30] as const).map((term) => (
-                <button
-                  key={term}
-                  disabled={!calculatorReady || calculate.isPending}
-                  onClick={() => calculate.mutate(term)}
-                  className="rounded-lg bg-blue-500 px-4 py-3 font-bold text-white hover:bg-blue-400 disabled:opacity-50"
-                >
-                  Calculate {term}-year scenario
-                </button>
-              ))}
-            </div>
-            {calculate.isError ? (
-              <p role="alert" className="mt-4 text-sm text-rose-300">
-                {(calculate.error as Error).message}
-              </p>
-            ) : null}
-            {calculate.data ? (
-              <div className="mt-5 rounded-2xl border border-slate-600 bg-slate-950/70 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xl font-bold text-white">
-                    {calculate.data.loanTerm}-year estimate
-                  </h3>
-                  <span className="text-sm text-slate-300">
-                    {calculate.data.rateSource === "api-ninjas"
-                      ? `Published rate · ${date(calculate.data.publishedDate)}`
-                      : "Rate entered by you"}
-                  </span>
-                </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <Metric
-                    label="Principal & interest"
-                    value={money(calculate.data.result.principalAndInterest)}
-                  />
-                  <Metric
-                    label="Estimated monthly total"
-                    value={money(calculate.data.result.totalMonthlyPayment)}
-                  />
-                  <Metric
-                    label="Total interest"
-                    value={money(calculate.data.result.totalInterest)}
-                  />
-                  <Metric
-                    label="Total loan repayment"
-                    value={money(calculate.data.result.totalRepayment)}
-                  />
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </section>
+        <MortgagePlanningTools
+          rate15={rates?.frm15}
+          rate30={rates?.frm30}
+          term={calculatorTerm}
+          onTermChange={setCalculatorTerm}
+          onVerify={(request) => calculate.mutate(request)}
+          verifyPending={calculate.isPending}
+          verifiedResult={calculate.data}
+          verifyError={calculate.isError ? (calculate.error as Error).message : undefined}
+        />
 
         <section aria-labelledby="learn-heading" className="mb-16">
           <div className="mb-6">
@@ -754,33 +681,10 @@ function ScenarioCard({ scenario }: { scenario: Scenario }) {
       <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-700 pt-4 text-sm">
         <Metric label="Total monthly" value={money(scenario.totalMonthlyPayment)} />
         <Metric label="Total interest" value={money(scenario.totalInterest)} />
+        <Metric label="Loan amount" value={money(scenario.loanPrincipal)} />
+        <Metric label="Total repayment" value={money(scenario.totalRepayment)} />
       </div>
     </article>
-  );
-}
-function NumberInput({
-  label,
-  value,
-  setValue,
-}: {
-  label: string;
-  value: string;
-  setValue: (value: string) => void;
-}) {
-  return (
-    <label className="text-sm font-semibold text-slate-200">
-      {label}
-      <div className="mt-2 flex items-center rounded-lg border border-slate-600 bg-slate-950 px-3 focus-within:border-blue-400">
-        <span className="text-slate-500">$</span>
-        <input
-          type="number"
-          min="0"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          className="w-full bg-transparent px-2 py-3 text-base text-white outline-none"
-        />
-      </div>
-    </label>
   );
 }
 function Metric({ label, value }: { label: string; value: string }) {
