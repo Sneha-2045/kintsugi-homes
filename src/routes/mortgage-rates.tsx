@@ -53,8 +53,10 @@ const json = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   } catch (error) {
     if (error instanceof ApiError && error.status === 404)
       throw new Error(
-        "The mortgage rates API is not available on the deployed backend yet. Deploy the latest Express service and verify the Vercel-to-Render API connection.",
+        `The connected API server returned 404 for ${url}. It is pointing to a service or deployment without the mortgage rates route. Check that Vercel targets the Render service running commit 3abd245 or later, on branch main, with start command npm run start:node.`,
       );
+    if (error instanceof ApiError)
+      throw new Error(`Mortgage rates API returned HTTP ${error.status}: ${error.message}`);
     throw error;
   }
 };
