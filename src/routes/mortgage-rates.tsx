@@ -23,6 +23,7 @@ import {
   YAxis,
 } from "recharts";
 import { canonicalLink } from "@/lib/seo";
+import { api, ApiError } from "@/lib/api";
 
 type CurrentResponse = {
   available: boolean;
@@ -47,13 +48,15 @@ type MortgageResult = {
 type Scenario = { termYears: number; annualInterestPercent: number } & MortgageResult;
 
 const json = async <T,>(url: string, init?: RequestInit): Promise<T> => {
-  const response = await fetch(url, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error ?? "We could not load mortgage rate data.");
-  return body as T;
+  try {
+    return await api<T>(url, init);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404)
+      throw new Error(
+        "The mortgage rates API is not available on the deployed backend yet. Deploy the latest Express service and verify the Vercel-to-Render API connection.",
+      );
+    throw error;
+  }
 };
 const money = (value: number) =>
   new Intl.NumberFormat("en-US", {

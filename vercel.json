@@ -8,5 +8,11 @@
       "path": "/api/cron/saved-searches",
       "schedule": "0 6 * * *"
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/mortgage-rates/:path*",
+      "destination": "https://kintsugi-homes.onrender.com/api/mortgage-rates/:path*"
+    }
   ]
 }
