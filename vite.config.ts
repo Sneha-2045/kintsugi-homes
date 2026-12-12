@@ -16,9 +16,36 @@ const savedSearchCron = {
         experimental: { tasks?: boolean };
         tasks: Record<string, unknown>;
         scheduledTasks: Record<string, string | string[]>;
+        rollupConfig?: { external?: unknown };
       };
     }) {
       nitro.options.experimental.tasks = true;
+      // Keep Mongoose external in Nitro's final server bundle as well as Vite's
+      // SSR build, so Express and SSR load the same node_modules singleton.
+      const rollupConfig = (nitro.options.rollupConfig ??= {});
+      const existingExternal = rollupConfig.external as
+        | boolean
+        | string
+        | RegExp
+        | Array<string | RegExp>
+        | ((
+            id: string,
+            importer: string | undefined,
+            isResolved: boolean,
+          ) => boolean | string | null | undefined)
+        | undefined;
+      rollupConfig.external = (id, importer, isResolved) => {
+        if (id === "mongoose" || id.startsWith("mongoose/")) return true;
+        if (typeof existingExternal === "function")
+          return existingExternal(id, importer, isResolved);
+        if (Array.isArray(existingExternal))
+          return existingExternal.some((rule) =>
+            typeof rule === "string" ? id === rule : rule.test(id),
+          );
+        if (typeof existingExternal === "string") return id === existingExternal;
+        if (existingExternal instanceof RegExp) return existingExternal.test(id);
+        return existingExternal === true;
+      };
       nitro.options.tasks["saved-searches:monitor"] = {
         handler: fileURLToPath(new URL("./tasks/saved-searches-monitor.ts", import.meta.url)),
         description: "Check opted-in saved searches once per day.",
@@ -32,7 +59,9 @@ export default defineConfig({
   plugins: [savedSearchCron as never],
   vite: {
     optimizeDeps: { exclude: ["maplibre-gl"] },
-    ssr: { noExternal: ["maplibre-gl"] },
+    // The Express host and Nitro SSR must resolve the same Mongoose singleton.
+    // Bundling Mongoose into the SSR output creates a second pool in this process.
+    ssr: { external: ["mongoose"], noExternal: ["maplibre-gl"] },
   },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

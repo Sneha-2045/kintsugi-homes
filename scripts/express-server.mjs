@@ -10,18 +10,29 @@ import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
 import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
 import { bookingRouter } from "../src/server/booking-router.ts";
 import { calculationRouter } from "../src/server/calculation-router.ts";
-import { mortgageRatesRouter, refreshPublishedMortgageRates } from "../src/server/mortgage-rates-router.ts";
+import {
+  mortgageRatesRouter,
+  refreshPublishedMortgageRates,
+} from "../src/server/mortgage-rates-router.ts";
 import { userRouter } from "../src/server/user-router.ts";
 import { uploadRouter } from "../src/server/upload-router.ts";
 import { savedSearchRouter } from "../src/server/saved-search-router.ts";
 import { rewardRouter } from "../src/server/reward-router.ts";
 import { negotiationRouter } from "../src/server/negotiation-router.ts";
-import { initializeMongo, isMongoConnectivityError, safeMongoError } from "../src/server/mongo.ts";
+import {
+  initializeMongo,
+  isMongoConnectivityError,
+  mongoConnectionDiagnostics,
+  safeMongoError,
+} from "../src/server/mongo.ts";
 import { seedKnowledgeBase } from "../src/server/knowledge-base.ts";
 import { configuredAgentLocations, syncAgentsForLocation } from "../src/server/agent-service.ts";
 import mongoose from "mongoose";
 import { apiErrorHandler } from "../src/server/chat-router.ts";
-import { getEnabledPropertySyncSources, runPropertySync } from "../src/server/property-sync.service.ts";
+import {
+  getEnabledPropertySyncSources,
+  runPropertySync,
+} from "../src/server/property-sync.service.ts";
 
 const app = express();
 const port = Number.parseInt(process.env["PORT"] ?? "3000", 10);
@@ -31,10 +42,16 @@ try {
   await initializeMongo();
   await seedKnowledgeBase();
 } catch (error) {
-  console.error(
-    "[startup] MongoDB initialization failed; the API server was not started.",
-    safeMongoError(error),
-  );
+  console.error("[startup] MongoDB initialization failed; the API server was not started.", {
+    ...mongoConnectionDiagnostics(),
+    error: safeMongoError(error),
+  });
+  await mongoose.disconnect().catch((disconnectError) => {
+    console.error("[startup] MongoDB cleanup after initialization failure failed", {
+      ...mongoConnectionDiagnostics(),
+      error: safeMongoError(disconnectError),
+    });
+  });
   process.exit(1);
 }
 
@@ -83,12 +100,27 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), strip
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
-app.use("/api/admin/property-intelligence", express.json({ limit: "32kb" }), mongoRateLimit, propertyAnalysisRouter);
-app.use("/api/tenant-matching", express.json({ limit: "32kb" }), mongoRateLimit, tenantMatchingRouter);
+app.use(
+  "/api/admin/property-intelligence",
+  express.json({ limit: "32kb" }),
+  mongoRateLimit,
+  propertyAnalysisRouter,
+);
+app.use(
+  "/api/tenant-matching",
+  express.json({ limit: "32kb" }),
+  mongoRateLimit,
+  tenantMatchingRouter,
+);
 app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
 app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
 app.use("/api/calculations", express.json({ limit: "32kb" }), mongoRateLimit, calculationRouter);
-app.use("/api/mortgage-rates", express.json({ limit: "32kb" }), mongoRateLimit, mortgageRatesRouter);
+app.use(
+  "/api/mortgage-rates",
+  express.json({ limit: "32kb" }),
+  mongoRateLimit,
+  mortgageRatesRouter,
+);
 app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);
 app.use("/api/negotiations", express.json({ limit: "32kb" }), mongoRateLimit, negotiationRouter);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);
@@ -99,10 +131,14 @@ app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRoute
 
 const agentSyncDays = Number(process.env["AGENT_SYNC_INTERVAL_DAYS"] ?? 7);
 const intelligenceInterval = setInterval(() => {
-  void runPropertyIntelligenceWorker().catch((error) => console.error("[property-intelligence] Worker failed", error));
+  void runPropertyIntelligenceWorker().catch((error) =>
+    console.error("[property-intelligence] Worker failed", error),
+  );
 }, 15_000);
 intelligenceInterval.unref();
-void runPropertyIntelligenceWorker().catch((error) => console.error("[property-intelligence] Worker startup failed", error));
+void runPropertyIntelligenceWorker().catch((error) =>
+  console.error("[property-intelligence] Worker startup failed", error),
+);
 if (Number.isFinite(agentSyncDays) && agentSyncDays >= 1) {
   const intervalMs = agentSyncDays * 24 * 60 * 60 * 1000;
   setInterval(() => {
@@ -125,19 +161,38 @@ if (Number.isFinite(propertySyncHours) && propertySyncHours >= 1) {
     try {
       const enabledSources = await getEnabledPropertySyncSources();
       for (const source of enabledSources) {
-        try { await runPropertySync(source); }
-        catch (error) { console.error(`[property-sync] ${source} sync failed`, error instanceof Error ? error.message : "Unknown error"); }
+        try {
+          await runPropertySync(source);
+        } catch (error) {
+          console.error(
+            `[property-sync] ${source} sync failed`,
+            error instanceof Error ? error.message : "Unknown error",
+          );
+        }
       }
-    } catch (error) { console.error("[property-sync] Could not load provider controls", error instanceof Error ? error.message : "Unknown error"); }
+    } catch (error) {
+      console.error(
+        "[property-sync] Could not load provider controls",
+        error instanceof Error ? error.message : "Unknown error",
+      );
+    }
   };
   void syncEnabledFeeds();
   setInterval(() => void syncEnabledFeeds(), propertySyncHours * 60 * 60 * 1000).unref();
 }
 const mortgageRateRefreshHours = Number(process.env["MORTGAGE_RATE_REFRESH_HOURS"] ?? 24);
-if (process.env["API_NINJAS_KEY"] && Number.isFinite(mortgageRateRefreshHours) && mortgageRateRefreshHours >= 1) {
-  const refresh = () => void refreshPublishedMortgageRates().catch((error) => {
-    console.error("[mortgage-rates] Scheduled refresh failed", error instanceof Error ? error.message : "Unknown error");
-  });
+if (
+  process.env["API_NINJAS_KEY"] &&
+  Number.isFinite(mortgageRateRefreshHours) &&
+  mortgageRateRefreshHours >= 1
+) {
+  const refresh = () =>
+    void refreshPublishedMortgageRates().catch((error) => {
+      console.error(
+        "[mortgage-rates] Scheduled refresh failed",
+        error instanceof Error ? error.message : "Unknown error",
+      );
+    });
   refresh();
   setInterval(refresh, mortgageRateRefreshHours * 60 * 60 * 1000).unref();
 }
@@ -172,11 +227,42 @@ app.use((error, request, response, next) => {
 app.use(middleware);
 
 const server = app.listen(port, host, () => {
-  console.log(`Rylestate Express server listening on ${host}:${port}`);
+  console.info("Rylestate Express server listening", {
+    host,
+    port,
+    ...mongoConnectionDiagnostics(),
+  });
 });
 
+let shutdownPromise;
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    server.close(() => process.exit(0));
+  process.once(signal, () => {
+    if (shutdownPromise) return;
+    console.info("[shutdown] Closing HTTP and MongoDB connections", {
+      signal,
+      ...mongoConnectionDiagnostics(),
+    });
+    shutdownPromise = new Promise((resolve) => {
+      server.close((serverError) => {
+        void mongoose
+          .disconnect()
+          .then(() => {
+            if (serverError) {
+              console.error("[shutdown] HTTP server close failed", safeMongoError(serverError));
+              process.exitCode = 1;
+            }
+            console.info("[shutdown] MongoDB connection closed", mongoConnectionDiagnostics());
+            resolve();
+          })
+          .catch((error) => {
+            console.error("[shutdown] MongoDB disconnect failed", {
+              ...mongoConnectionDiagnostics(),
+              error: safeMongoError(error),
+            });
+            process.exitCode = 1;
+            resolve();
+          });
+      });
+    });
   });
 }
