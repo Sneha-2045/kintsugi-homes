@@ -24,6 +24,7 @@ import { Route as LandIntelligenceRouteImport } from './routes/land-intelligence
 import { Route as LiveIntelligenceRouteImport } from './routes/live-intelligence'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapRouteImport } from './routes/map'
+import { Route as MortgageRatesRouteImport } from './routes/mortgage-rates'
 import { Route as NegotiateRouteImport } from './routes/negotiate'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -161,6 +162,11 @@ const LoginRoute = LoginRouteImport.update({
 const MapRoute = MapRouteImport.update({
   id: '/map',
   path: '/map',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MortgageRatesRoute = MortgageRatesRouteImport.update({
+  id: '/mortgage-rates',
+  path: '/mortgage-rates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NegotiateRoute = NegotiateRouteImport.update({
@@ -509,6 +515,7 @@ export interface FileRoutesByFullPath {
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/mortgage-rates': typeof MortgageRatesRoute
   '/negotiate': typeof NegotiateRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
@@ -589,6 +596,7 @@ export interface FileRoutesByTo {
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/mortgage-rates': typeof MortgageRatesRoute
   '/negotiate': typeof NegotiateRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
@@ -671,6 +679,7 @@ export interface FileRoutesById {
   '/live-intelligence': typeof LiveIntelligenceRoute
   '/login': typeof LoginRoute
   '/map': typeof MapRoute
+  '/mortgage-rates': typeof MortgageRatesRoute
   '/negotiate': typeof NegotiateRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
@@ -753,6 +762,7 @@ export interface FileRouteTypes {
     | '/live-intelligence'
     | '/login'
     | '/map'
+    | '/mortgage-rates'
     | '/negotiate'
     | '/pricing'
     | '/profile'
@@ -833,6 +843,7 @@ export interface FileRouteTypes {
     | '/live-intelligence'
     | '/login'
     | '/map'
+    | '/mortgage-rates'
     | '/negotiate'
     | '/pricing'
     | '/profile'
@@ -914,6 +925,7 @@ export interface FileRouteTypes {
     | '/live-intelligence'
     | '/login'
     | '/map'
+    | '/mortgage-rates'
     | '/negotiate'
     | '/pricing'
     | '/profile'
@@ -996,6 +1008,7 @@ export interface RootRouteChildren {
   LiveIntelligenceRoute: typeof LiveIntelligenceRoute
   LoginRoute: typeof LoginRoute
   MapRoute: typeof MapRoute
+  MortgageRatesRoute: typeof MortgageRatesRoute
   NegotiateRoute: typeof NegotiateRoute
   PricingRoute: typeof PricingRoute
   ProfileRoute: typeof ProfileRoute
@@ -1141,6 +1154,13 @@ declare module '@tanstack/react-router' {
       path: '/map'
       fullPath: '/map'
       preLoaderRoute: typeof MapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mortgage-rates': {
+      id: '/mortgage-rates'
+      path: '/mortgage-rates'
+      fullPath: '/mortgage-rates'
+      preLoaderRoute: typeof MortgageRatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/negotiate': {
@@ -1760,6 +1780,7 @@ const rootRouteChildren: RootRouteChildren = {
   LiveIntelligenceRoute: LiveIntelligenceRoute,
   LoginRoute: LoginRoute,
   MapRoute: MapRoute,
+  MortgageRatesRoute: MortgageRatesRoute,
   NegotiateRoute: NegotiateRoute,
   PricingRoute: PricingRoute,
   ProfileRoute: ProfileRoute,

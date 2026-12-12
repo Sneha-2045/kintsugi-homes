@@ -134,9 +134,16 @@ function SitemapPage() {
             { label: "Rental yield calculator", href: "/tools/rental-yield-calculator" },
             { label: "Property ROI calculator", href: "/tools/property-roi-calculator" },
             { label: "Mortgage calculator", href: "/tools/mortgage-calculator" },
-            { label: "Rental affordability calculator", href: "/tools/rental-affordability-calculator" },
+            { label: "Mortgage rates", href: "/mortgage-rates" },
+            {
+              label: "Rental affordability calculator",
+              href: "/tools/rental-affordability-calculator",
+            },
             { label: "Property comparison tool", href: "/tools/property-comparison" },
-            { label: "Investment cash flow calculator", href: "/tools/investment-cash-flow-calculator" },
+            {
+              label: "Investment cash flow calculator",
+              href: "/tools/investment-cash-flow-calculator",
+            },
           ]}
         />
         <LinkGroup

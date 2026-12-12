@@ -10,6 +10,7 @@ import { adminAgentRouter, agentRouter } from "../src/server/agent-router.ts";
 import { stripeRouter, stripeWebhook } from "../src/server/stripe-router.ts";
 import { bookingRouter } from "../src/server/booking-router.ts";
 import { calculationRouter } from "../src/server/calculation-router.ts";
+import { mortgageRatesRouter, refreshPublishedMortgageRates } from "../src/server/mortgage-rates-router.ts";
 import { userRouter } from "../src/server/user-router.ts";
 import { uploadRouter } from "../src/server/upload-router.ts";
 import { savedSearchRouter } from "../src/server/saved-search-router.ts";
@@ -87,6 +88,7 @@ app.use("/api/tenant-matching", express.json({ limit: "32kb" }), mongoRateLimit,
 app.use("/api/uploads", express.raw({ type: "image/*", limit: "8mb" }), uploadRouter);
 app.use("/api/saved-searches", express.json({ limit: "32kb" }), mongoRateLimit, savedSearchRouter);
 app.use("/api/calculations", express.json({ limit: "32kb" }), mongoRateLimit, calculationRouter);
+app.use("/api/mortgage-rates", express.json({ limit: "32kb" }), mongoRateLimit, mortgageRatesRouter);
 app.use("/api/rewards", express.json({ limit: "32kb" }), mongoRateLimit, rewardRouter);
 app.use("/api/negotiations", express.json({ limit: "32kb" }), mongoRateLimit, negotiationRouter);
 app.use("/api/agents", express.json({ limit: "32kb" }), mongoRateLimit, agentRouter);
@@ -130,6 +132,14 @@ if (Number.isFinite(propertySyncHours) && propertySyncHours >= 1) {
   };
   void syncEnabledFeeds();
   setInterval(() => void syncEnabledFeeds(), propertySyncHours * 60 * 60 * 1000).unref();
+}
+const mortgageRateRefreshHours = Number(process.env["MORTGAGE_RATE_REFRESH_HOURS"] ?? 24);
+if (process.env["API_NINJAS_KEY"] && Number.isFinite(mortgageRateRefreshHours) && mortgageRateRefreshHours >= 1) {
+  const refresh = () => void refreshPublishedMortgageRates().catch((error) => {
+    console.error("[mortgage-rates] Scheduled refresh failed", error instanceof Error ? error.message : "Unknown error");
+  });
+  refresh();
+  setInterval(refresh, mortgageRateRefreshHours * 60 * 60 * 1000).unref();
 }
 app.use((error, request, response, next) => {
   if (!request.path.startsWith("/api/")) return next(error);

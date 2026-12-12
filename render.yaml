@@ -21,6 +21,10 @@ services:
         sync: false
       - key: REGRID_API_KEY
         sync: false
+      - key: API_NINJAS_KEY
+        sync: false
+      - key: MORTGAGE_RATE_REFRESH_HOURS
+        value: "24"
       - key: RENTCAST_API_KEY
         sync: false
       - key: REPLIERS_API_KEY

@@ -16,6 +16,7 @@ const leftLinks = [
 const rightLinks = [
   { label: "Manage rentals", to: "/rent-rewards" },
   { label: "Tools & Calculators", to: "/tools" },
+  { label: "Mortgage rates", to: "/mortgage-rates" },
   { label: "Advertise", to: "/careers" },
   { label: "Get help", to: "/consult" },
 ] as const;
@@ -74,7 +75,7 @@ export function Navbar() {
           {leftLinks.map((item) => (
             <li key={item.label}>
               <Link
-                to={item.to}
+                to={item.to as never}
                 className="whitespace-nowrap text-[15px] font-medium text-slate-800 transition-colors hover:text-blue-700"
               >
                 {item.label}
@@ -141,7 +142,7 @@ export function Navbar() {
             {menuLinks.map((item) => (
               <li key={item.label}>
                 <Link
-                  to={item.to}
+                  to={item.to as never}
                   onClick={() => setOpen(false)}
                   className="block rounded-md px-3 py-3 text-sm font-medium text-muted-foreground hover:bg-elevated hover:text-foreground"
                 >

@@ -133,6 +133,7 @@ export function buildSitemapGroups(data) {
     "/careers",
     "/data-privacy",
     "/tools",
+    "/mortgage-rates",
     "/tools/rental-yield-calculator",
     "/tools/property-roi-calculator",
     "/tools/mortgage-calculator",

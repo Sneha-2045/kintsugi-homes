@@ -892,6 +892,41 @@ export const RealEstateAgent = model("RealEstateAgent", realEstateAgentSchema);
 export const AgentSyncLog = model("AgentSyncLog", agentSyncLogSchema);
 export const BacklinkOpportunity = model("BacklinkOpportunity", backlinkOpportunitySchema);
 
+const mortgageRateSnapshotSchema = new Schema(
+  {
+    publishedDate: { type: Date, required: true, unique: true, index: true },
+    frm30: { type: Number, required: true, min: 0, max: 100 },
+    frm15: { type: Number, required: true, min: 0, max: 100 },
+    fetchedAt: { type: Date, required: true, index: true },
+    source: { type: String, default: "api-ninjas" },
+  },
+  { timestamps: true, collection: "mortgageRateSnapshots" },
+);
+export const MortgageRateSnapshot = model("MortgageRateSnapshot", mortgageRateSnapshotSchema);
+
+const mortgageRateHistoryCacheSchema = new Schema(
+  {
+    rangeKey: { type: String, required: true, unique: true },
+    from: { type: Date, required: true },
+    to: { type: Date, required: true },
+    expiresAt: { type: Date, required: true, index: true },
+    available: { type: Boolean, required: true },
+    note: { type: String, maxlength: 300 },
+  },
+  { timestamps: true, collection: "mortgageRateHistoryCache" },
+);
+export const MortgageRateHistoryCache = model("MortgageRateHistoryCache", mortgageRateHistoryCacheSchema);
+const mortgageRateRefreshStateSchema = new Schema(
+  {
+    _id: { type: String, default: "current" },
+    lastAttemptAt: { type: Date },
+    retryAfter: { type: Date },
+    lastError: { type: String, maxlength: 300 },
+  },
+  { timestamps: true, collection: "mortgageRateRefreshState" },
+);
+export const MortgageRateRefreshState = model("MortgageRateRefreshState", mortgageRateRefreshStateSchema);
+
 export const mongoModels: mongoose.Model<unknown>[] = [
   User,
   PropertyModel,
@@ -935,6 +970,9 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   RealEstateAgent,
   AgentSyncLog,
   BacklinkOpportunity,
+  MortgageRateSnapshot,
+  MortgageRateHistoryCache,
+  MortgageRateRefreshState,
 ];
 
 export type UserDocument = InferSchemaType<typeof userSchema>;
