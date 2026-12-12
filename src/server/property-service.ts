@@ -39,7 +39,7 @@ export const PropertySearchArgs = z.object({
   offset: z.number().int().min(0).max(50_000).optional(),
   sortBy: z.enum(["price", "auctionDate", "bedrooms", "area", "updatedAt"]).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
-}).refine((args) => (args.latitude === undefined && args.longitude === undefined && args.radiusKm === undefined) || (args.latitude !== undefined && args.longitude !== undefined && args.radiusKm !== undefined), { message: "Latitude, longitude, and radius must be provided together." });
+}).strict().refine((args) => (args.latitude === undefined && args.longitude === undefined && args.radiusKm === undefined) || (args.latitude !== undefined && args.longitude !== undefined && args.radiusKm !== undefined), { message: "Latitude, longitude, and radius must be provided together." });
 export type PropertySearchArgs = z.infer<typeof PropertySearchArgs>;
 
 type PropertyRecord = {

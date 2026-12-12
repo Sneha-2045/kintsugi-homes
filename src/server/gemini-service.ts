@@ -20,7 +20,7 @@ import { runTenantMatching } from "./tenant-matching.service.ts";
 const number = z.number().finite();
 const idSchema = z.string().trim().min(1).max(120);
 const toolSchemas: Record<string, z.ZodTypeAny> = {
-  search_properties: PropertySearchArgs.strict(),
+  search_properties: PropertySearchArgs,
   get_property_details: z.object({ propertyId: idSchema }).strict(),
   find_similar_properties: z
     .object({ propertyId: idSchema, limit: z.number().int().min(1).max(12).optional() })
