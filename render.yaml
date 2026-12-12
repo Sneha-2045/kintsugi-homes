@@ -4,7 +4,7 @@ services:
     runtime: node
     rootDir: .
     branch: main
-    buildCommand: npm ci --no-audit --no-fund && npm run build:node
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build:node
     startCommand: npm run start:node
     healthCheckPath: /__health
     envVars:
