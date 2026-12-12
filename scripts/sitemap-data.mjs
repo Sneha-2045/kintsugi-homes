@@ -1,6 +1,6 @@
 import { createServer } from "vite";
 
-export const SITE_ORIGIN = "https://rylestate.com";
+export const SITE_ORIGIN = "https://www.rylestate.com";
 export const MAX_URLS_PER_SITEMAP = 50_000;
 
 export async function loadSitemapData({ includeExternalSources = true } = {}) {

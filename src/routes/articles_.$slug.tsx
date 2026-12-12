@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CalendarDays, Clock3 } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { blogPosts, getBlogPost } from "@/data/blog-posts";
-import { canonicalLink } from "@/lib/seo";
+import { breadcrumbSchema, canonicalLink, canonicalUrl } from "@/lib/seo";
 
 export const Route = createFileRoute("/articles_/$slug")({
   head: ({ params }) => {
@@ -31,8 +31,18 @@ export const Route = createFileRoute("/articles_/$slug")({
             dateModified: post.publishedAt,
             author: { "@type": "Organization", name: "Rylestate" },
             publisher: { "@type": "Organization", name: "Rylestate" },
-            mainEntityOfPage: `https://rylestate.com/articles/${post.slug}`,
+            mainEntityOfPage: canonicalUrl(`/articles/${post.slug}`),
           }),
+        },
+        {
+          type: "application/ld+json",
+          children: JSON.stringify(
+            breadcrumbSchema([
+              { name: "Home", pathname: "/" },
+              { name: "Articles & guides", pathname: "/articles" },
+              { name: post.title, pathname: `/articles/${post.slug}` },
+            ]),
+          ),
         },
       ],
     };
@@ -65,7 +75,7 @@ function BlogArticlePage() {
   const isRentalGuide = /rental|renting|affordable/i.test(`${post.category} ${post.title}`);
 
   return (
-    <PageShell title={post.title} description={post.excerpt}>
+    <PageShell title={post.title} showHeading={false}>
       <article className="mx-auto max-w-4xl">
         <Link
           to="/articles"

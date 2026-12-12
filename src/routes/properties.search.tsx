@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { BedDouble, Bath, MapPin, Square, ArrowUpRight } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
+import { canonicalLink } from "@/lib/seo";
 import { stateCodes } from "@/lib/us-states";
 
 type Category = "buy" | "rent" | "foreclosure" | "auction" | "investment";
@@ -177,7 +178,7 @@ export const Route = createFileRoute("/properties/search")({
       },
       { name: "robots", content: "noindex,follow" },
     ],
-    links: [{ rel: "canonical", href: "https://rylestate.com/properties/search" }],
+    links: [canonicalLink("/properties/search")],
   }),
   component: PropertySearchPage,
 });

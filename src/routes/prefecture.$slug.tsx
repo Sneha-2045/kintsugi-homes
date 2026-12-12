@@ -4,7 +4,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { PropertyCard } from "@/components/property/PropertyCard";
 import { prefectures } from "@/data/prefectures";
 import { properties } from "@/data/properties";
-import { canonicalLink } from "@/lib/seo";
+import { breadcrumbSchema, canonicalLink } from "@/lib/seo";
 
 export const Route = createFileRoute("/prefecture/$slug")({
   loader: ({ params }) => {
@@ -24,6 +24,21 @@ export const Route = createFileRoute("/prefecture/$slug")({
         { property: "og:description", content: d },
       ],
       links: [canonicalLink(`/prefecture/${encodeURIComponent(loaderData.prefecture.slug)}`)],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: JSON.stringify(
+            breadcrumbSchema([
+              { name: "Home", pathname: "/" },
+              { name: "Japan properties", pathname: "/japan-properties" },
+              {
+                name: `${loaderData.prefecture.name} Prefecture`,
+                pathname: `/prefecture/${encodeURIComponent(loaderData.prefecture.slug)}`,
+              },
+            ]),
+          ),
+        },
+      ],
     };
   },
   errorComponent: () => <PageShell title="This prefecture didn't load" />,

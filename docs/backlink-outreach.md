@@ -11,7 +11,11 @@ Add these values to the server environment only; never prefix them with `VITE_`:
 - `GOOGLE_SEARCH_CONSOLE_SITE_URL` (optional, such as `sc-domain:rylestate.com`)
 - `GOOGLE_ANALYTICS_PROPERTY_ID` (optional GA4 numeric property ID)
 
-Grant the service account read access to the Search Console property and GA4 property. The admin report queries the previous calendar month for Search Console page clicks/impressions and GA4 referral sessions/active users. The Google API calls are made server-side and expose no credentials to the browser. If a property is not configured or access is missing, the other configured report remains available.
+Grant the service account read access to the Search Console property and GA4 property. The admin report queries the last 90 complete days (ending three days before the current date to allow Search Console data to settle). It shows aggregate Search Console clicks, impressions, CTR, average position, query rows, page rows, and GA4 referral sessions/active users. The Google API calls are made server-side and expose no credentials to the browser. If a property is not configured or access is missing, the other configured report remains available.
+
+The query report is available in the admin workspace at `/admin/backlinks`. High impressions with low CTR and average positions outside the first page are review heuristics only; investigate the query, landing page, and search intent before editing content. Search Console average position is an aggregate metric, not a fixed rank for an individual query or user.
+
+The tracker also supports an optional submission URL, relevance/audience-fit notes, and the date an opportunity was submitted. Moving an opportunity to `sent` records a submission date if one has not already been entered. These fields are optional and are not backfilled into existing records.
 
 ## Outreach practices
 

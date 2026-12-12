@@ -34,7 +34,7 @@ Choose three non-negotiable requirements and a maximum all-in monthly cost. Once
 
 ## Make your shortlist work for you
 
-Use Rylestate (https://rylestate.com) as one starting point for property discovery. Keep your own dated comparison record and verify every offer with the property provider. A disciplined search is more valuable than a promise of guaranteed savings.
+Use Rylestate (https://www.rylestate.com) as one starting point for property discovery. Keep your own dated comparison record and verify every offer with the property provider. A disciplined search is more valuable than a promise of guaranteed savings.
 
 ## Further reading
 

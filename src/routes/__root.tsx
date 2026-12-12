@@ -136,7 +136,7 @@ const organizationLd = {
     {
       "@type": "Organization",
       name: "Rylestate.com",
-      url: "https://rylestate.com",
+      url: "https://www.rylestate.com",
       description:
         "Search US foreclosure properties and upcoming auctions, with Japanese property listings also available.",
       address: {
@@ -151,10 +151,10 @@ const organizationLd = {
     {
       "@type": "WebSite",
       name: "Rylestate.com",
-      url: "https://rylestate.com",
+      url: "https://www.rylestate.com",
       potentialAction: {
         "@type": "SearchAction",
-        target: "https://rylestate.com/us-properties?q={search_term_string}",
+        target: "https://www.rylestate.com/us-properties?q={search_term_string}",
         "query-input": "required name=search_term_string",
       },
     },

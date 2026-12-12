@@ -774,8 +774,10 @@ const backlinkOpportunitySchema = new Schema(
   {
     domain: { type: String, required: true, trim: true, lowercase: true, maxlength: 253 },
     domainUrl: { type: String, required: true, trim: true, maxlength: 2048 },
+    submissionUrl: { type: String, trim: true, maxlength: 2048 },
     authorityMetric: { type: Number, min: 0, max: 100 },
     category: { type: String, required: true, trim: true, maxlength: 80 },
+    relevance: { type: String, trim: true, maxlength: 1000 },
     contactName: { type: String, trim: true, maxlength: 160 },
     contactEmail: { type: String, trim: true, lowercase: true, maxlength: 254 },
     outreachStatus: {
@@ -796,6 +798,7 @@ const backlinkOpportunitySchema = new Schema(
       default: "unknown",
     },
     acquiredAt: { type: Date },
+    submittedAt: { type: Date },
     verificationStatus: {
       type: String,
       enum: ["not_checked", "verified", "missing", "redirected", "changed"],

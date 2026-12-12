@@ -14,8 +14,8 @@ const careerLd = {
   "@type": "WebPage",
   name: title,
   description,
-  url: "https://rylestate.com/careers",
-  about: { "@type": "Organization", name: "Rylestate", url: "https://rylestate.com" },
+  url: "https://www.rylestate.com/careers",
+  about: { "@type": "Organization", name: "Rylestate", url: "https://www.rylestate.com" },
 };
 
 export const Route = createFileRoute("/careers")({

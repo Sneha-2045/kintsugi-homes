@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { getRentalLocationPage } from "@/lib/rental-seo.functions";
 import { stateNames } from "@/lib/us-states";
-import { canonicalLink } from "@/lib/seo";
+import { breadcrumbSchema, canonicalLink } from "@/lib/seo";
 
 export const Route = createFileRoute("/real-estate/$state/$city")({
   loader: async ({ params }) => getRentalLocationPage({ data: { state: params.state, city: params.city } }),
@@ -20,6 +20,11 @@ export const Route = createFileRoute("/real-estate/$state/$city")({
         { property: "og:type", content: "website" },
       ],
       links: [canonicalLink(`/real-estate/${loaderData.location.stateSlug}/${loaderData.location.citySlug}`)],
+      scripts: [{ type: "application/ld+json", children: JSON.stringify(breadcrumbSchema([
+        { name: "Home", pathname: "/" },
+        { name: "United States properties", pathname: "/us-properties" },
+        { name: `${city}, ${fullState}`, pathname: `/real-estate/${loaderData.location.stateSlug}/${loaderData.location.citySlug}` },
+      ])) }],
     };
   },
   component: LocationPage,
