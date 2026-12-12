@@ -21,6 +21,10 @@ const rightLinks = [
   { label: "Get help", to: "/consult" },
 ] as const;
 
+const primaryRightLinks = rightLinks.filter(({ label }) =>
+  ["Manage rentals", "Tools & Calculators", "Mortgage rates"].includes(label),
+);
+
 const menuLinks = [
   ...leftLinks,
   ...rightLinks,
@@ -56,7 +60,7 @@ const menuLinks = [
 function Brand() {
   return (
     <Link to="/" className="flex shrink-0 items-center" aria-label="Rylestate.com — home">
-      <BrandMark className="h-auto w-32 sm:w-36" />
+      <BrandMark className="h-auto w-28 sm:w-32 2xl:w-36" />
     </Link>
   );
 }
@@ -71,12 +75,12 @@ export function Navbar() {
         aria-label="Main"
         className="container-page relative flex h-[68px] items-center justify-between gap-3"
       >
-        <ul className="hidden min-w-0 items-center gap-5 xl:flex 2xl:gap-7">
+        <ul className="hidden min-w-0 items-center gap-3 xl:flex 2xl:gap-4">
           {leftLinks.map((item) => (
             <li key={item.label}>
               <Link
                 to={item.to as never}
-                className="whitespace-nowrap text-[15px] font-medium text-slate-800 transition-colors hover:text-blue-700"
+                className="whitespace-nowrap text-sm font-medium text-slate-800 transition-colors hover:text-blue-700 2xl:text-[15px]"
               >
                 {item.label}
               </Link>
@@ -88,12 +92,12 @@ export function Navbar() {
           <Brand />
         </div>
 
-        <div className="ml-auto hidden items-center gap-4 xl:flex 2xl:gap-7">
-          {rightLinks.map((item) => (
+        <div className="ml-auto hidden items-center gap-3 xl:flex 2xl:gap-4">
+          {primaryRightLinks.map((item) => (
             <Link
               key={item.label}
               to={item.to}
-              className="whitespace-nowrap text-[15px] font-medium text-slate-800 transition-colors hover:text-blue-700"
+              className="whitespace-nowrap text-sm font-medium text-slate-800 transition-colors hover:text-blue-700 2xl:text-[15px]"
             >
               {item.label}
             </Link>
@@ -101,7 +105,7 @@ export function Navbar() {
           <ThemeToggle />
           <Link
             to={user ? "/dashboard" : "/login"}
-            className="inline-flex min-h-9 items-center justify-center rounded-full bg-blue-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-blue-800"
+            className="inline-flex min-h-9 items-center justify-center rounded-full bg-blue-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-blue-800 2xl:px-5"
           >
             {user ? "Dashboard" : "Sign in"}
           </Link>
