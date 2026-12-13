@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { PropertyIntelligenceReport, PropertyModel } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
 
-const MODEL_VERSION = "ryl-property-intelligence-v1";
+const MODEL_VERSION = "ryl-property-intelligence-deterministic-v2";
 type Property = {
-  _id: unknown; title?: string; price?: number; currency?: string; country?: string; state?: string;
+  _id: unknown; title?: string; price?: number; currency?: string; country?: string; state?: string; postalCode?: string;
   prefecture?: string; city?: string; address?: string; propertyType?: string; listingType?: string;
   bedrooms?: number; bathrooms?: number; buildingArea?: number; landArea?: number; description?: string;
   features?: string[]; nearbyPlaces?: string[]; images?: Array<{ url?: string }>; latitude?: number;
@@ -66,7 +66,7 @@ function validNumber(value: unknown) { return typeof value === "number" && Numbe
 
 function extract(property: Property) {
   const text = [property.description, property.title].filter(Boolean).join(" ");
-  const area = /(?:carpet|built[- ]?up|living)\s*(?:area)?\s*[:\-]?\s*([\d,]+)\s*(sq\.?\s*ft|sqft|m²|sqm)/i.exec(text);
+  const area = /(?:carpet|built[- ]?up|living)\s*(?:area)?\s*[:-]?\s*([\d,]+)\s*(sq\.?\s*ft|sqft|m²|sqm)/i.exec(text);
   const rooms = /\b(\d+)\s*(?:bhk|bed(?:room)?s?)\b/i.exec(text);
   const furnishing = /\b(fully furnished|semi furnished|unfurnished)\b/i.exec(text);
   const known = {
@@ -115,7 +115,7 @@ async function estimateRent(property: Property) {
   return { available: true, estimate: median, low: values[Math.floor((values.length - 1) * .25)]!, high: values[Math.ceil((values.length - 1) * .75)]!, confidence: suitable.length >= 10 ? "medium" : "low", sampleSize: suitable.length, comparables: suitable.slice(0, 20).map(toComparable), askingDifference: property.price - median, recommendation: property.price > median * 1.1 ? "Consider reviewing the asking rent; it is above the local inventory median." : property.price < median * .9 ? "Asking rent is below the local inventory median." : "Asking rent is within 10% of the local inventory median." };
 }
 function escapeRegex(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-function toComparable(item: any) { return { id: String(item._id), title: item.title, price: item.price, currency: item.currency, city: item.city, bedrooms: item.bedrooms, buildingArea: item.buildingArea }; }
+function toComparable(item: { _id: unknown; title?: string; price?: number; currency?: string; city?: string; bedrooms?: number; buildingArea?: number }) { return { id: String(item._id), title: item.title, price: item.price, currency: item.currency, city: item.city, bedrooms: item.bedrooms, buildingArea: item.buildingArea }; }
 
 async function duplicates(property: Property) {
   const query: Record<string, unknown>[] = [];
@@ -126,7 +126,7 @@ async function duplicates(property: Property) {
   if (property.city && property.bedrooms != null && typeof property.buildingArea === "number" && validNumber(property.buildingArea)) query.push({ city: new RegExp(`^${escapeRegex(property.city)}$`, "i"), bedrooms: property.bedrooms, buildingArea: { $gte: property.buildingArea * .9, $lte: property.buildingArea * 1.1 } });
   if (!query.length) return { suspected: false, matches: [] };
   const candidates = await PropertyModel.find({ _id: { $ne: property._id }, $or: query }).select("_id title address city bedrooms buildingArea images ownerId agentId").limit(30).lean();
-  const matches = candidates.map((item) => {
+  const matches = candidates.map((item: { _id: unknown; address?: string; city?: string; bedrooms?: number; buildingArea?: number; images?: Array<{ url?: string }>; ownerId?: unknown; agentId?: unknown; title?: string }) => {
     let points = 0;
     if (property.address && item.address && property.address.toLowerCase() === item.address.toLowerCase()) points += 45;
     if (property.ownerId && String(item.ownerId) === String(property.ownerId)) points += 35;
@@ -134,25 +134,21 @@ async function duplicates(property: Property) {
     if (property.city && item.city && property.city.toLowerCase() === item.city.toLowerCase()) points += 15;
     if (property.bedrooms != null && item.bedrooms === property.bedrooms) points += 15;
     if (property.buildingArea && item.buildingArea && Math.abs(property.buildingArea - item.buildingArea) / property.buildingArea < .1) points += 15;
-    if ((property.images ?? []).some((a: any) => (item.images ?? []).some((b: any) => a.url === b.url))) points += 30;
+    if ((property.images ?? []).some((a) => (item.images ?? []).some((b) => a.url === b.url))) points += 30;
     return { id: String(item._id), title: item.title, address: item.address, similarity: Math.min(100, points) };
   }).filter((item) => item.similarity >= 45).sort((a, b) => b.similarity - a.similarity);
   return { suspected: matches.length > 0, matches };
 }
 
-async function aiSuggestions(property: Property, quality: ReturnType<typeof score>) {
-  const key = process.env["GEMINI_API_KEY"];
-  if (!key) return { extracted: extract(property), recommendations: quality.missing.map((item) => `Add ${item} to improve this listing.`), modelVersion: "deterministic-v1" };
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`, { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(12000), body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: `Use only facts explicitly stated in this property listing. Never guess. Return JSON with extracted: {furnishing, parking, floor, securityDeposit}, recommendations: string array (up to 4). Unknown extracted values must be null.\nListing: ${JSON.stringify({ title: property.title, description: property.description, features: property.features, city: property.city, address: property.address })}` }] }], generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { extracted: { type: "OBJECT", properties: { furnishing: { type: "STRING", nullable: true }, parking: { type: "STRING", nullable: true }, floor: { type: "STRING", nullable: true }, securityDeposit: { type: "NUMBER", nullable: true } }, required: ["furnishing", "parking", "floor", "securityDeposit"] }, recommendations: { type: "ARRAY", items: { type: "STRING" } } }, required: ["extracted", "recommendations"] } } }) });
-    if (!response.ok) throw new Error(`Gemini returned ${response.status}`);
-    const body = await response.json() as any;
-    const text = body.candidates?.[0]?.content?.parts?.[0]?.text;
-    const result = JSON.parse(text);
-    return { extracted: { ...extract(property), ...result.extracted }, recommendations: Array.isArray(result.recommendations) ? result.recommendations.slice(0, 4) : [], modelVersion: MODEL_VERSION };
-  } catch (error) { console.error("[property-intelligence] AI suggestions unavailable", error); return { extracted: extract(property), recommendations: quality.missing.map((item) => `Add ${item} to improve this listing.`), modelVersion: "deterministic-fallback-v1" }; }
+function deterministicSuggestions(property: Property, quality: ReturnType<typeof score>) {
+  const recommendations = quality.missing.slice(0, 4).map((item) => `Add ${item} to improve listing completeness.`);
+  if (!property.images?.length) recommendations.push("Add verified property photos.");
+  return {
+    extracted: extract(property),
+    recommendations: recommendations.slice(0, 4),
+    modelVersion: MODEL_VERSION,
+  };
 }
-
 export async function analyzePropertyReport(reportId: string) {
   const report = await PropertyIntelligenceReport.findById(reportId);
   if (!report || report.status === "complete") return report;
@@ -161,7 +157,8 @@ export async function analyzePropertyReport(reportId: string) {
   report.status = "processing"; report.attempts += 1; await report.save();
   try {
     const quality = score(property);
-    const [pricing, duplicate, ai] = await Promise.all([estimateRent(property), duplicates(property), aiSuggestions(property, quality)]);
+    const [pricing, duplicate] = await Promise.all([estimateRent(property), duplicates(property)]);
+    const ai = deterministicSuggestions(property, quality);
     report.extracted = ai.extracted; report.quality = { overall: quality.overall, categories: quality.categories };
     report.pricing = pricing; report.duplicates = duplicate; report.missing = quality.missing;
     report.inconsistencies = quality.inconsistencies; report.recommendations = [...new Set([...ai.recommendations, ...(duplicate.suspected ? ["Review the possible duplicate matches before publishing changes."] : []), ...quality.inconsistencies])];

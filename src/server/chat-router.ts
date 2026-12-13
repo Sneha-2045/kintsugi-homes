@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { resolveAuthUser } from "./auth-router.ts";
-import { answerWithGemini } from "./gemini-service.ts";
+import { answerDeterministically } from "./chat-assistant.service.ts";
 import { connectMongo, isMongoConnectivityError, safeMongoError } from "./mongo.ts";
 import { ApiRateLimit, ChatMessage, ChatSession } from "./models.ts";
 
@@ -129,23 +129,22 @@ router.post("/", async (request, response, next) => {
             JSON.stringify(item.metadata.toolResults).slice(0, 5000)
           : item.content,
     }));
-    const result = await answerWithGemini({
-      message:
-        contextPropertyId && !currentProperty
-          ? body.message +
-            "\n\nSystem note: the current property ID could not be found in the Rylestate MongoDB inventory. Explain that its current listing record is unavailable and do not state property-specific details."
-          : body.message,
+    const result = await answerDeterministically({
+      message: body.message,
       history: prior,
       context: {
         user: who.user,
         propertyId: currentProperty ? contextPropertyId : undefined,
         priorMessages: prior,
         sessionId: String(conversation._id),
+        searchContext: conversation.context ?? {},
+        propertyNotFound: Boolean(contextPropertyId && !currentProperty),
       },
     });
     const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
     if (!conversation.title) conversation.title = body.message.slice(0, 120);
     conversation.currentPropertyId = currentProperty ? contextPropertyId : undefined;
+    conversation.context = result.context;
     conversation.expiresAt = expiresAt;
     await ChatMessage.insertMany([
       {

@@ -52,6 +52,7 @@ type PropertyRecord = {
   city?: string;
   state?: string;
   postalCode?: string;
+  country?: string;
   propertyType?: string;
   bedrooms?: number;
   bathrooms?: number;
@@ -89,6 +90,7 @@ export function propertyDto(property: PropertyRecord) {
     city: property.city ?? null,
     state: property.state ?? null,
     zipCode: property.postalCode ?? null,
+    country: property.country ?? null,
     location: [property.city, property.state, property.postalCode].filter(Boolean).join(", "),
     propertyType: property.propertyType ?? null,
     bedrooms: property.bedrooms ?? null,

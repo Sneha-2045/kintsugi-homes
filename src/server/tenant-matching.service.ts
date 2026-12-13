@@ -19,26 +19,40 @@ export type TenantMatchWeights = typeof defaultTenantMatchWeights;
 export type TenantUnderstanding = { available: boolean; essential: string[]; optional: string[]; conflicts: string[]; followUpQuestions: string[]; extracted: { locations: string[]; propertyTypes: string[]; amenities: string[]; budget: number | null | undefined; bedrooms: number | null | undefined } };
 export async function understandTenantRequirements(rawRequirements: string | undefined): Promise<TenantUnderstanding | null> {
   const note = rawRequirements?.trim();
-  const key = process.env["GEMINI_API_KEY"]?.trim();
-  if (!note || !key) return null;
-  try {
-    const model = process.env["GEMINI_MODEL"]?.trim() || "gemini-2.5-flash";
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(12000),
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: `Extract tenant preferences from this note. Do not infer facts or fill missing values. Classify only explicit words as essential (required/must) or optional (prefer/would like). List contradictions and concise follow-up questions for unclear requests. Treat this as housing preference text, not legal, credit, or eligibility screening. Return JSON only. Note: ${note}` }] }],
-        generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: {
-          essential: { type: "ARRAY", items: { type: "STRING" } }, optional: { type: "ARRAY", items: { type: "STRING" } }, conflicts: { type: "ARRAY", items: { type: "STRING" } }, followUpQuestions: { type: "ARRAY", items: { type: "STRING" } },
-          extracted: { type: "OBJECT", properties: { locations: { type: "ARRAY", items: { type: "STRING" } }, propertyTypes: { type: "ARRAY", items: { type: "STRING" } }, amenities: { type: "ARRAY", items: { type: "STRING" } }, budget: { type: "NUMBER", nullable: true }, bedrooms: { type: "NUMBER", nullable: true } }, required: ["locations", "propertyTypes", "amenities", "budget", "bedrooms"] },
-        }, required: ["essential", "optional", "conflicts", "followUpQuestions", "extracted"] } },
-      }),
-    });
-    if (!response.ok) throw new Error(`Gemini returned ${response.status}`);
-    const body = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-    const parsed = JSON.parse(body.candidates?.[0]?.content?.parts?.[0]?.text ?? "null") as Omit<TenantUnderstanding, "available">;
-    if (!parsed || !Array.isArray(parsed.essential) || !Array.isArray(parsed.optional) || !parsed.extracted) return null;
-    return { available: true, essential: parsed.essential.slice(0, 20), optional: parsed.optional.slice(0, 20), conflicts: parsed.conflicts.slice(0, 10), followUpQuestions: parsed.followUpQuestions.slice(0, 5), extracted: { locations: parsed.extracted.locations.slice(0, 10), propertyTypes: parsed.extracted.propertyTypes.slice(0, 10), amenities: parsed.extracted.amenities.slice(0, 20), budget: parsed.extracted.budget, bedrooms: parsed.extracted.bedrooms } };
-  } catch (error) { console.error("[tenant-matching] Requirement interpretation unavailable", error instanceof Error ? error.message : "Unknown error"); return null; }
+  if (!note) return null;
+  const lower = note.toLowerCase();
+  const essential: string[] = [];
+  const optional: string[] = [];
+  const types = ["apartment", "condo", "townhouse", "house", "duplex"];
+  const amenities = ["parking", "garage", "pool", "laundry", "washer", "dryer", "balcony", "elevator", "pet friendly", "furnished", "dishwasher", "air conditioning"];
+  const requiredClause = /\b(?:must have|required|need|needs|essential)\b(?:(?!\b(?:prefer|would like|nice to have|ideally)\b)[^.!?;])*/gi;
+  const preferredClause = /\b(?:prefer|would like|nice to have|ideally)\b(?:(?!\b(?:must have|required|need|needs|essential)\b)[^.!?;])*/gi;
+  for (const clause of note.match(requiredClause) ?? []) essential.push(clause.trim());
+  for (const clause of note.match(preferredClause) ?? []) optional.push(clause.trim());
+  const budgetMatch = lower.match(/(?:under|below|up to|maximum|max(?:imum)? budget(?: of)?)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*(k|thousand|m|million)?/);
+  let budget = budgetMatch ? Number(budgetMatch[1]!.replaceAll(",", "")) : undefined;
+  if (budgetMatch?.[2] && ["k", "thousand"].includes(budgetMatch[2])) budget = (budget ?? 0) * 1_000;
+  if (budgetMatch?.[2] && ["m", "million"].includes(budgetMatch[2])) budget = (budget ?? 0) * 1_000_000;
+  const bedroomMatch = lower.match(/\b(\d{1,2})\s*(?:\+\s*)?(?:[- ]?bed(?:room)?s?|br)\b/);
+  const typeMatches = types.filter((type) => lower.includes(type));
+  const amenityMatches = amenities.filter((item) => lower.includes(item));
+  const locationMatch = note.match(/\b(?:in|near|around)\s+([A-Z][\w.' -]{1,60}?)(?=\s+(?:under|below|with|and|for|must|prefer|needs?|looking)\b|[,?.!]|$)/i);
+  const locations = locationMatch ? [locationMatch[1]!.trim()] : [];
+  const conflicts: string[] = [];
+  const min = lower.match(/\b(?:at least|minimum|min)\s*([\d,]+)\s*(?:bed(?:room)?s?|br)\b/);
+  const max = lower.match(/\b(?:at most|maximum|max)\s*([\d,]+)\s*(?:bed(?:room)?s?|br)\b/);
+  if (min && max && Number(min[1]!.replaceAll(",", "")) > Number(max[1]!.replaceAll(",", ""))) conflicts.push("The stated minimum bedroom count is above the stated maximum.");
+  const followUpQuestions: string[] = [];
+  if (!locations.length) followUpQuestions.push("Which city or area should I use?");
+  if (budget === undefined) followUpQuestions.push("What is your maximum monthly rent?");
+  return {
+    available: true,
+    essential: essential.slice(0, 20),
+    optional: optional.slice(0, 20),
+    conflicts,
+    followUpQuestions: followUpQuestions.slice(0, 5),
+    extracted: { locations, propertyTypes: typeMatches, amenities: amenityMatches, budget, bedrooms: bedroomMatch ? Number(bedroomMatch[1]) : undefined },
+  };
 }
 function weights(): TenantMatchWeights {
   try {

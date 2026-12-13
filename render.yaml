@@ -12,13 +12,9 @@ services:
         value: https://rylestate.com
       - key: APP_BASE_URL
         value: https://rylestate.com
-      - key: GEMINI_MODEL
-        value: gemini-2.5-flash
       - key: MONGODB_URI
         sync: false
       - key: JWT_ACCESS_SECRET
-        sync: false
-      - key: GEMINI_API_KEY
         sync: false
       - key: REGRID_API_KEY
         sync: false

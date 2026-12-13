@@ -8,7 +8,7 @@ Reports and queue jobs are documents in MongoDB's `propertyIntelligenceReports` 
 
 Quality scores use deterministic, weighted completeness, description, images, location, pricing, amenities, and consistency checks. Rental estimates use the median and interquartile range of up to 100 active rental records in the same city, property type, and nearby bedroom count; estimates require at least three records and clearly expose sample size and confidence. The agent never creates comparable property records. Duplicate matches are suggestions for human review.
 
-When `GEMINI_API_KEY` is configured on the backend, Gemini JSON output is used only to extract text-stated furnishing, parking, floor, and deposit details and to suggest listing improvements. Unknown extracted values remain unknown. Deterministic scoring, rental calculations, and duplicate checks do not use the model. If Gemini is not configured or unavailable, the feature falls back to structured listing data and rule-based recommendations. The model name/version is stored on each report.
+Property extraction and recommendations are deterministic and use only fields present in each listing. Unknown values stay unknown. Quality scoring, rental calculations, and duplicate checks use the stored records and rule-based logic; no language-model API is needed. The report version identifies the deterministic analyzer.
 
 ## Endpoints
 
@@ -24,10 +24,10 @@ The report lets an admin correct common missing listing fields (price, area, loc
 
 ## Existing chatbot integration
 
-Rylestate's existing `/api/chat` Gemini function-calling flow is the conversational entry point. Admins receive the seven property-intelligence tools (`analyse_property`, `analyse_new_properties`, `get_property_intelligence`, `find_duplicate_properties`, `get_low_quality_properties`, `get_overpriced_properties`, and `generate_property_intelligence_report`). Tool output comes from MongoDB and is returned as structured report cards/tables with status and links back to the admin report. Non-admins are not sent these tool declarations, and the tool runner checks the role again before execution. The chatbot tools only queue analysis or read reports; they do not change a listing. Listing corrections require an explicit admin action in the report screen.
+Rylestate's existing `/api/chat` endpoint uses a deterministic natural-language parser and the same MongoDB-backed property services. The admin-only property-intelligence actions are `analyse_property`, `analyse_new_properties`, `get_property_intelligence`, `find_duplicate_properties`, `get_low_quality_properties`, `get_overpriced_properties`, and `generate_property_intelligence_report`. Server-side role checks protect internal reports. Tool results include execution status and render in the existing chat's intelligence panel. Chat analysis queues work or reads reports; it does not change listing fields.
 
 Chatbot tool arguments, result, actor, status, and any execution error are saved in the `chatToolAudits` MongoDB collection. Admins can review recent property-intelligence tool events through the audit endpoint above. Chat session history is scoped to the authenticated user when signed in, rather than sharing ownership through the anonymous visitor cookie.
 
 ## Deployment
 
-No additional environment variable is required. Keep `MONGODB_URI`, `JWT_ACCESS_SECRET`, and `GEMINI_API_KEY` configured on the existing Render service as applicable. MongoDB creates the new collection and indexes through the existing `initializeMongo()` model index setup at startup. Deploy the normal Vercel frontend and Render backend releases; the admin table calls the Render API through the existing `VITE_API_BASE_URL` configuration. Existing database records are analyzed in recently updated batches as the worker runs.
+No AI-provider key is required for chat or property intelligence. Keep the existing `MONGODB_URI` and `JWT_ACCESS_SECRET` configured on the Render service. This implementation reuses the existing property and intelligence collections and adds no MongoDB collection or schema. Deploy the normal Vercel frontend and Render backend releases; the admin table calls the Render API through the existing `VITE_API_BASE_URL` configuration. Existing database records are analyzed in recently updated batches as the worker runs.

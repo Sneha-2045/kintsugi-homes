@@ -47,7 +47,8 @@ const apiRoot = (import.meta.env["VITE_API_BASE_URL"] ?? "").replace(/\/$/, "");
 const welcome =
   "Hi! Welcome to Rylestate. I'm your AI Property Co-Pilot.\n\nI can search connected property listings, compare source-backed facts, explain auction basics, and run calculations from assumptions you provide.\n\nI'll identify when data is missing. Any estimates are for research only, not an appraisal or personal financial advice, and they don't guarantee an outcome.";
 const suggestions = [
-  "Find rental properties under $300,000 in Texas",
+  "Find 2-bedroom rentals in Austin under $2,000",
+  "Find homes for sale under $350,000 in Florida",
   "Show foreclosure properties in Florida",
   "Find upcoming auctions",
   "Compare properties",

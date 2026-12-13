@@ -6,7 +6,7 @@ The feature runs against published/active `rent` records in MongoDB. Tenant prof
 
 `src/server/tenant-matching.service.ts` computes a weighted, explainable score using location, budget, property type, listing features, lifestyle evidence, and availability metadata. Weights default to 25/25/20/15/10/5. `TENANT_MATCH_WEIGHTS` may override these as a JSON object; provided values are normalized to 100. The maximum rent is a hard filter, with at most 10% headroom only when the tenant enables budget flexibility. Minimum bedroom, bathroom, and size values are also hard filters. If currency, location, features, or availability cannot be verified, a listing is excluded or the missing information is called out rather than inferred.
 
-When `GEMINI_API_KEY` is configured, a tenant's optional natural-language note is sent without contact details for extraction of essential/optional preferences, conflicts, and follow-up questions. These are suggestions; the structured form fields alone control hard matching filters. No model result changes tenant requirements automatically.
+Optional natural-language notes are parsed deterministically into explicit preferences, conflicts, and follow-up questions. The parser does not infer unstated values; the structured profile fields control hard matching filters.
 
 ## API and access
 
