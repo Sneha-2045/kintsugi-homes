@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -25,9 +25,16 @@ const markets = [
   { name: "North Carolina", detail: "New listings weekly" },
   { name: "Japan", detail: "Akiya & investment" },
 ];
+const rotatingHeadlines = [
+  "Find Rentals Within Your Budget",
+  "Explore Properties in Your Market",
+  "Explore Foreclosure & Auction Deals",
+  "Model Your Investment Scenarios",
+];
 
 export function HeroSearch() {
   const navigate = useNavigate();
+  const [headlineIndex, setHeadlineIndex] = useState(0);
   const [tab, setTab] = useState<(typeof tabs)[number]>("Foreclosure");
   const [query, setQuery] = useState("");
   const [budget, setBudget] = useState(320000);
@@ -41,6 +48,36 @@ export function HeroSearch() {
   const [rentalAmenities, setRentalAmenities] = useState<string[]>([]);
   const [rentalMatches, setRentalMatches] = useState<number | null>(null);
   const [rentalCountLoading, setRentalCountLoading] = useState(false);
+
+  useEffect(() => {
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let interval: number | undefined;
+    const startRotation = () => {
+      if (motionPreference.matches || interval !== undefined) return;
+      interval = window.setInterval(() => {
+        setHeadlineIndex((current) => (current + 1) % rotatingHeadlines.length);
+      }, 3500);
+    };
+    const stopRotation = () => {
+      if (interval === undefined) return;
+      window.clearInterval(interval);
+      interval = undefined;
+    };
+    const handleMotionPreference = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        stopRotation();
+        setHeadlineIndex(0);
+      } else {
+        startRotation();
+      }
+    };
+    startRotation();
+    motionPreference.addEventListener("change", handleMotionPreference);
+    return () => {
+      stopRotation();
+      motionPreference.removeEventListener("change", handleMotionPreference);
+    };
+  }, []);
   const matchingListings = usListings.filter((listing) => {
     if (!(listing.priceUsd > 0 && listing.priceUsd <= budget)) return false;
     const term = query.trim().toLowerCase();
@@ -183,12 +220,22 @@ export function HeroSearch() {
               id="hero-title"
               className="max-w-3xl break-words text-[clamp(2rem,8.5vw,3rem)] font-bold leading-[1.04] tracking-tight text-white sm:text-5xl lg:text-[68px]"
             >
-              The AI That Helps You{" "}
-              <span className="text-[#d9bc78]">Build Wealth Through Real Estate.</span>
+              <span className="block">The AI That Helps You</span>
+              <span
+                aria-live="off"
+                className="block min-h-[3.12em] sm:min-h-[2.08em]"
+              >
+                <span
+                  key={headlineIndex}
+                  className="hero-headline-enter block text-[#d9bc78]"
+                >
+                  {rotatingHeadlines[headlineIndex]}
+                </span>
+              </span>
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">
-              Discover undervalued properties, analyze investment opportunities, uncover hidden land
-              potential, and manage rental investments — all powered by AI.
+              Explore affordable listings, compare rental options, estimate investment scenarios,
+              and discover Rylestate Rent Rewards with connected property data and AI assistance.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -217,6 +264,21 @@ export function HeroSearch() {
               >
                 <Sparkles className="h-4 w-4" /> Launch AI Co-Pilot
               </button>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Link
+                to="/properties"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#d9bc78]/45 bg-[#101a29]/70 px-5 text-sm font-semibold text-[#f0dda9] transition hover:border-[#d9bc78] hover:bg-[#d9bc78]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9bc78]"
+              >
+                Explore Properties <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                to="/ai-investor"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/[.06] px-5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9bc78]"
+              >
+                Explore AI Tools <Sparkles className="h-4 w-4" />
+              </Link>
             </div>
 
             <div className="mt-7 max-w-2xl overflow-hidden rounded-2xl border border-[#d9bc78]/25 bg-[#111e30] shadow-2xl shadow-black/30">
