@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { resolveAuthUser } from "./auth-router.ts";
-import { answerDeterministically } from "./chat-assistant.service.ts";
+import { answerDeterministically, sanitizeStoredAssistantContent } from "./chat-assistant.service.ts";
 import { connectMongo, isMongoConnectivityError, safeMongoError } from "./mongo.ts";
 import { ApiRateLimit, ChatMessage, ChatSession } from "./models.ts";
 
@@ -122,12 +122,7 @@ router.post("/", async (request, response, next) => {
       .lean();
     const prior = priorRows.reverse().map((item) => ({
       role: item.role,
-      content:
-        item.role === "assistant" && item.metadata?.toolResults?.length
-          ? item.content +
-            "\nVerified database tool results from that turn: " +
-            JSON.stringify(item.metadata.toolResults).slice(0, 5000)
-          : item.content,
+      content: item.role === "assistant" ? sanitizeStoredAssistantContent(item.content) : item.content,
     }));
     const result = await answerDeterministically({
       message: body.message,
@@ -200,7 +195,7 @@ router.get("/history/:sessionId", async (request, response, next) => {
       sessionId: String(found._id),
       messages: messages.map((item) => ({
         role: item.role,
-        content: item.content,
+        content: item.role === "assistant" ? sanitizeStoredAssistantContent(item.content) : item.content,
         createdAt: item.createdAt,
         properties: item.metadata?.properties ?? [],
         intelligence: item.metadata?.intelligence ?? [],

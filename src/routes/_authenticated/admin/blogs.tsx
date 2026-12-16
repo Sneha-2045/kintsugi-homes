@@ -1,0 +1,304 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "@/lib/api";
+import { PageShell } from "@/components/layout/PageShell";
+import { Button } from "@/components/common/Button";
+import { isCurrentUserAdmin } from "@/lib/property-db";
+
+type BlogItem = {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  category: string;
+  metaTitle: string;
+  metaDescription: string;
+  status: string;
+  publishedAt?: string;
+  generationMethod: string;
+  generationAttempts: number;
+  generationError?: string;
+  generationLog: string[];
+  featuredImageDescription?: string;
+  imageAlt?: string;
+};
+type Stats = {
+  total: number;
+  published: number;
+  failed: number;
+  generating: number;
+  today: number;
+  dailyTarget: number;
+  enabled: boolean;
+  timezone: string;
+  scheduleTimes: string[];
+  modelConfigured: boolean;
+};
+
+export const Route = createFileRoute("/_authenticated/admin/blogs")({
+  head: () => ({ meta: [{ title: "Blog automation — Rylestate admin" }] }),
+  component: () => (
+    <BlogGate>
+      <BlogAutomation />
+    </BlogGate>
+  ),
+});
+
+function BlogGate({ children }: { children: React.ReactNode }) {
+  const { data: isAdmin, isPending } = useQuery({
+    queryKey: ["is-admin"],
+    queryFn: isCurrentUserAdmin,
+  });
+  if (isPending) return <PageShell title="Loading…" />;
+  if (!isAdmin)
+    return (
+      <PageShell
+        title="Admin access required"
+        description="An admin account is required to manage automated articles."
+      />
+    );
+  return <>{children}</>;
+}
+
+function BlogAutomation() {
+  const client = useQueryClient();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Partial<BlogItem>>({});
+  const { data, isPending, error } = useQuery({
+    queryKey: ["admin-blogs"],
+    queryFn: () => api<{ blogs: BlogItem[]; total: number }>("/api/blogs?admin=1&limit=100"),
+  });
+  const { data: stats } = useQuery({
+    queryKey: ["admin-blog-stats"],
+    queryFn: () => api<Stats>("/api/blogs/admin/stats"),
+  });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ["admin-blogs"] }),
+      client.invalidateQueries({ queryKey: ["admin-blog-stats"] }),
+    ]);
+  const generate = useMutation({
+    mutationFn: (bulk: boolean) =>
+      api("/api/blogs/" + (bulk ? "generate-bulk" : "generate"), { method: "POST", body: "{}" }),
+    onSuccess: refresh,
+  });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      api("/api/blogs/admin/automation", { method: "PUT", body: JSON.stringify({ enabled }) }),
+    onSuccess: refresh,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, values }: { id: string; values: Partial<BlogItem> }) =>
+      api(`/api/blogs/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(values) }),
+    onSuccess: () => {
+      setEditingId(null);
+      void refresh();
+    },
+  });
+  const publish = useMutation({
+    mutationFn: ({ id, published }: { id: string; published: boolean }) =>
+      api(`/api/blogs/${encodeURIComponent(id)}/publish`, {
+        method: "POST",
+        body: JSON.stringify({ published }),
+      }),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/api/blogs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSuccess: refresh,
+  });
+
+  return (
+    <PageShell
+      title="Blog automation"
+      description="Review generated articles, schedule settings, publishing status, and SEO details."
+    >
+      {stats ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ["Total articles", stats.total],
+              ["Published", stats.published],
+              ["Failed", stats.failed],
+              ["Published today", `${stats.today} / ${stats.dailyTarget}`],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-xl border border-border bg-card p-4">
+                <p className="text-sm text-muted-foreground">{label}</p>
+                <p className="mt-1 text-2xl font-bold">{value}</p>
+              </div>
+            ))}
+          </div>
+          <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-5">
+            <div>
+              <h2 className="font-semibold">Daily schedule</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {stats.scheduleTimes.join(" · ")} ({stats.timezone}) · target {stats.dailyTarget}{" "}
+                articles per day
+              </p>
+              <p className="mt-1 text-sm">
+                Ollama{" "}
+                {stats.modelConfigured
+                  ? "is configured"
+                  : "needs a base URL and model before generation can work"}
+                .
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={toggle.isPending}
+                onClick={() => toggle.mutate(!stats.enabled)}
+              >
+                {stats.enabled ? "Pause automation" : "Enable automation"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={generate.isPending}
+                onClick={() => generate.mutate(false)}
+              >
+                Generate one now
+              </Button>
+              <Button disabled={generate.isPending} onClick={() => generate.mutate(true)}>
+                Generate three now
+              </Button>
+            </div>
+          </section>
+        </>
+      ) : null}
+      {generate.error || toggle.error || update.error || publish.error || remove.error ? (
+        <p
+          role="alert"
+          className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm"
+        >
+          {
+            (
+              generate.error ||
+              toggle.error ||
+              update.error ||
+              publish.error ||
+              (remove.error as Error)
+            ).message
+          }
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {(error as Error).message}
+        </p>
+      ) : null}
+      {isPending ? (
+        <p className="mt-6 text-sm text-muted-foreground">Loading blog activity…</p>
+      ) : null}
+      <ul className="mt-6 grid gap-4">
+        {data?.blogs.map((blog) => (
+          <li key={blog.id} className="rounded-xl border border-border bg-card p-5">
+            {editingId === blog.id ? (
+              <div className="grid gap-3">
+                <label className="text-sm">
+                  Title
+                  <input
+                    className="mt-1 w-full rounded-lg border border-border bg-background p-2"
+                    value={draft.title ?? blog.title}
+                    onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                  />
+                </label>
+                <label className="text-sm">
+                  Meta description
+                  <input
+                    className="mt-1 w-full rounded-lg border border-border bg-background p-2"
+                    value={draft.metaDescription ?? blog.metaDescription}
+                    onChange={(event) =>
+                      setDraft({ ...draft, metaDescription: event.target.value })
+                    }
+                  />
+                </label>
+                <label className="text-sm">
+                  Article Markdown
+                  <textarea
+                    rows={18}
+                    className="mt-1 w-full rounded-lg border border-border bg-background p-3 font-mono text-sm"
+                    value={draft.content ?? blog.content}
+                    onChange={(event) => setDraft({ ...draft, content: event.target.value })}
+                  />
+                </label>
+                <div className="flex gap-2">
+                  <Button
+                    disabled={update.isPending}
+                    onClick={() => update.mutate({ id: blog.id, values: draft })}
+                  >
+                    Save changes
+                  </Button>
+                  <Button variant="outline" onClick={() => setEditingId(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-primary-light">
+                      {blog.category} · {blog.status}
+                    </p>
+                    <h2 className="mt-1 text-xl font-semibold">{blog.title}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      /articles/{blog.slug} · {blog.generationMethod} · {blog.generationAttempts}{" "}
+                      attempt(s)
+                    </p>
+                    <p className="mt-2 text-sm">{blog.metaDescription}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingId(blog.id);
+                        setDraft({});
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={publish.isPending}
+                      onClick={() =>
+                        publish.mutate({ id: blog.id, published: blog.status !== "published" })
+                      }
+                    >
+                      {blog.status === "published" ? "Unpublish" : "Publish"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={remove.isPending}
+                      onClick={() => remove.mutate(blog.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+                {blog.featuredImageDescription || blog.imageAlt ? <div className="mt-3 rounded-lg bg-elevated p-3 text-sm"><p><strong>Suggested featured image:</strong> {blog.featuredImageDescription || "Not provided"}</p><p className="mt-1"><strong>Suggested alt text:</strong> {blog.imageAlt || "Not provided"}</p></div> : null}
+                {blog.generationError ? (
+                  <p className="mt-3 text-sm text-destructive">{blog.generationError}</p>
+                ) : null}
+                {blog.generationLog.length ? (
+                  <details className="mt-3 text-sm">
+                    <summary className="cursor-pointer font-medium">Generation log</summary>
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+                      {blog.generationLog.slice(-10).map((entry, index) => (
+                        <li key={`${blog.id}-${index}`}>{entry}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </PageShell>
+  );
+}

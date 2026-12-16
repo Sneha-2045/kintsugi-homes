@@ -22,6 +22,20 @@ services:
         sync: false
       - key: MORTGAGE_RATE_REFRESH_HOURS
         value: "24"
+      - key: OLLAMA_BASE_URL
+        sync: false
+      - key: OLLAMA_PROXY_TOKEN
+        sync: false
+      - key: OLLAMA_MODEL
+        value: qwen2.5:7b
+      - key: BLOG_AUTOMATION_ENABLED
+        value: "true"
+      - key: BLOG_DAILY_LIMIT
+        value: "3"
+      - key: BLOG_TIMEZONE
+        value: UTC
+      - key: BLOG_SCHEDULE_TIMES
+        value: 09:00,14:00,19:00
       - key: RENTCAST_API_KEY
         sync: false
       - key: REPLIERS_API_KEY

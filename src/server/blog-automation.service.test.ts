@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ollamaGenerate, validateGeneratedArticle } from "./blog-automation.service.ts";
+
+const longArticle = Array.from(
+  { length: 30 },
+  (_, index) =>
+    `This educational section explains how to compare housing information carefully. Use written records, note assumptions, ask clear questions, and verify details directly with the relevant provider. Examples should be treated as illustrations rather than a prediction or guarantee.`,
+).join(" ");
+
+function validDraft() {
+  return {
+    title: "How to Compare Rental Listings Carefully",
+    slug: "compare-rental-listings-carefully",
+    content: `A short introduction for renters who want an organized comparison.\n\n## Compare the full listing\n\n### Check the written details\n\n${longArticle}\n\n## Conclusion\n\nReview source documents and ask for clarification.`,
+    excerpt: "A practical way to compare listing details, costs, and questions before you apply.",
+    category: "Renting Guides",
+    tags: ["renting", "listings"],
+    metaTitle: "Compare Rental Listings | Rylestate",
+    metaDescription:
+      "Use a clear checklist to compare rental listing details before making a decision.",
+    keywords: ["rental listings", "renter checklist"],
+    featuredImageDescription: "A renter reviewing a property listing and checklist at a desk.",
+    imageAlt: "Renter comparing property listing details on a laptop.",
+    faqs: Array.from({ length: 5 }, (_, index) => ({
+      question: `Question ${index + 1}?`,
+      answer: "Check the written information with the listing source and ask for clarification.",
+    })),
+    sources: [],
+  };
+}
+
+test("generated articles pass the required content and metadata checks", () => {
+  const article = validateGeneratedArticle(validDraft());
+  assert.equal(article.slug, "compare-rental-listings-carefully");
+  assert.equal(article.faqs.length, 5);
+  assert.equal(article.category, "Renting Guides");
+});
+
+test("generated article validation blocks missing FAQs and malformed section hierarchy", () => {
+  const noFaqs = validDraft();
+  noFaqs.faqs = [];
+  assert.throws(() => validateGeneratedArticle(noFaqs), /5 to 7 FAQs/);
+  const noH3 = validDraft();
+  noH3.content = noH3.content.replace(
+    "### Check the written details",
+    "#### Check the written details",
+  );
+  assert.throws(() => validateGeneratedArticle(noH3), /H2\/H3/);
+});
+
+test("Ollama chat requests require the proxy token and do not retry authentication failures", async () => {
+  const previous = {
+    baseUrl: process.env["OLLAMA_BASE_URL"],
+    model: process.env["OLLAMA_MODEL"],
+    token: process.env["OLLAMA_PROXY_TOKEN"],
+  };
+  const originalFetch = globalThis.fetch;
+  process.env["OLLAMA_BASE_URL"] = "https://ollama-proxy.example";
+  process.env["OLLAMA_MODEL"] = "llama3.1";
+  process.env["OLLAMA_PROXY_TOKEN"] = "test-secret-token";
+  let requests = 0;
+  globalThis.fetch = (async (input, init) => {
+    requests += 1;
+    assert.equal(String(input), "https://ollama-proxy.example/api/chat");
+    assert.equal(init?.method, "POST");
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
+    const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    assert.equal(payload["model"], "llama3.1");
+    assert.equal(payload["stream"], false);
+    assert.ok(Array.isArray(payload["messages"]));
+    return new Response("Unauthorized", { status: 401 });
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(ollamaGenerate("A topic", "Renting Guides", []), (error: Error) => {
+      assert.match(error.message, /authentication failed \(HTTP 401\)/);
+      assert.equal(error.message.includes("test-secret-token"), false);
+      return true;
+    });
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous.baseUrl === undefined) delete process.env["OLLAMA_BASE_URL"];
+    else process.env["OLLAMA_BASE_URL"] = previous.baseUrl;
+    if (previous.model === undefined) delete process.env["OLLAMA_MODEL"];
+    else process.env["OLLAMA_MODEL"] = previous.model;
+    if (previous.token === undefined) delete process.env["OLLAMA_PROXY_TOKEN"];
+    else process.env["OLLAMA_PROXY_TOKEN"] = previous.token;
+  }
+});
+
+test("Ollama generation fails before making a request when the proxy token is empty", async () => {
+  const previous = {
+    baseUrl: process.env["OLLAMA_BASE_URL"],
+    model: process.env["OLLAMA_MODEL"],
+    token: process.env["OLLAMA_PROXY_TOKEN"],
+  };
+  const originalFetch = globalThis.fetch;
+  process.env["OLLAMA_BASE_URL"] = "https://ollama-proxy.example";
+  process.env["OLLAMA_MODEL"] = "llama3.1";
+  delete process.env["OLLAMA_PROXY_TOKEN"];
+  globalThis.fetch = (async () => {
+    throw new Error("fetch should not be called without the proxy token");
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      ollamaGenerate("A topic", "Renting Guides", []),
+      /Set OLLAMA_PROXY_TOKEN on the backend/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous.baseUrl === undefined) delete process.env["OLLAMA_BASE_URL"];
+    else process.env["OLLAMA_BASE_URL"] = previous.baseUrl;
+    if (previous.model === undefined) delete process.env["OLLAMA_MODEL"];
+    else process.env["OLLAMA_MODEL"] = previous.model;
+    if (previous.token === undefined) delete process.env["OLLAMA_PROXY_TOKEN"];
+    else process.env["OLLAMA_PROXY_TOKEN"] = previous.token;
+  }
+});

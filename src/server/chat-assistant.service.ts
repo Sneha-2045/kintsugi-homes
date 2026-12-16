@@ -710,6 +710,34 @@ type ChatAnswer = {
   context: SearchContext;
   intelligence?: Array<{ name: string; result: unknown }>;
 };
+
+export function formatGuideContent(guides: unknown[]): string {
+  return guides
+    .flatMap((guide) => {
+      if (!guide || typeof guide !== "object" || !("content" in guide)) return [];
+      const content = guide.content;
+      return typeof content === "string" && content.trim() ? [content.trim()] : [];
+    })
+    .join("\n\n");
+}
+
+const LEGACY_GUIDE_PREFIX = "Rylestate's reviewed guide results:";
+
+/** Hide metadata from guide replies persisted before they were content-only. */
+export function sanitizeStoredAssistantContent(content: string): string {
+  const trimmed = content.trim();
+  if (!trimmed.startsWith(LEGACY_GUIDE_PREFIX)) return content;
+
+  const serializedGuides = trimmed.slice(LEGACY_GUIDE_PREFIX.length).trim();
+  try {
+    const guides: unknown = JSON.parse(serializedGuides);
+    return Array.isArray(guides)
+      ? formatGuideContent(guides)
+      : "I couldn't load the reviewed guide text. Please ask again.";
+  } catch {
+    return "I couldn't load the reviewed guide text. Please ask again.";
+  }
+}
 type ChatContext = {
   user: User;
   propertyId: string | undefined;
@@ -1511,11 +1539,11 @@ export async function answerDeterministically(input: {
       result && typeof result === "object" && "guides" in result
         ? (result as { guides: unknown[] }).guides
         : [];
+    const guideContent = Array.isArray(guides) ? formatGuideContent(guides) : "";
     return {
-      content:
-        Array.isArray(guides) && guides.length
-          ? `Rylestate's reviewed guide results: ${JSON.stringify(guides)}`
-          : "I don't have a reviewed Rylestate guide for that question yet. Auction and foreclosure procedures vary by location; verify local sale terms, liens, occupancy, title, deposits, and redemption rules with a qualified local professional.",
+      content: guideContent
+        ? guideContent
+        : "I don't have a reviewed Rylestate guide for that question yet. Auction and foreclosure procedures vary by location; verify local sale terms, liens, occupancy, title, deposits, and redemption rules with a qualified local professional.",
       properties,
       toolCalls,
       toolResults,

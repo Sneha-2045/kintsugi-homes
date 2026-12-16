@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, CalendarDays, Clock3, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/layout/PageShell";
 import { PropertyCard } from "@/components/property/PropertyCard";
 import { blogPosts, type BlogPost } from "@/data/blog-posts";
@@ -9,6 +10,7 @@ import { apifyForeclosures } from "@/data/apify-foreclosures";
 import { tranchiProperties } from "@/data/tranchi-properties";
 import { canonicalLink } from "@/lib/seo";
 import { Link } from "@tanstack/react-router";
+import { getPublishedBlogs } from "@/lib/generated-blogs";
 
 export const Route = createFileRoute("/articles")({
   head: () => ({
@@ -32,13 +34,21 @@ export const Route = createFileRoute("/articles")({
 function ArticlesPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All topics");
+  const { data: generatedPosts = [] } = useQuery({
+    queryKey: ["published-blogs"],
+    queryFn: getPublishedBlogs,
+  });
+  const allPosts = useMemo(() => {
+    const generatedSlugs = new Set(generatedPosts.map((post) => post.slug));
+    return [...generatedPosts, ...blogPosts.filter((post) => !generatedSlugs.has(post.slug))];
+  }, [generatedPosts]);
   const categories = useMemo(
-    () => ["All topics", ...new Set(blogPosts.map((post) => post.category))],
-    [],
+    () => ["All topics", ...new Set(allPosts.map((post) => post.category))],
+    [allPosts],
   );
   const filteredPosts = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return blogPosts.filter((post) => {
+    return allPosts.filter((post) => {
       const matchesCategory = category === "All topics" || post.category === category;
       const matchesSearch =
         !query ||
@@ -47,7 +57,7 @@ function ArticlesPage() {
           .includes(query);
       return matchesCategory && matchesSearch;
     });
-  }, [category, search]);
+  }, [allPosts, category, search]);
   const featuredPost = category === "All topics" && !search.trim() ? filteredPosts[0] : undefined;
   const remainingPosts = featuredPost ? filteredPosts.slice(1) : filteredPosts;
   const featuredUsListings = [

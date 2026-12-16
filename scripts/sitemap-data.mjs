@@ -60,6 +60,7 @@ export async function loadSitemapData({ includeExternalSources = true } = {}) {
     }
 
     let databaseProperties = [];
+    let generatedBlogPosts = [];
     let mongoAvailable = false;
     if (includeExternalSources) {
       try {
@@ -71,6 +72,11 @@ export async function loadSitemapData({ includeExternalSources = true } = {}) {
           state: { $type: "string", $ne: "" },
         })
           .select("city state listingType foreclosureStatus sourceListingId updatedAt")
+          .limit(50_000)
+          .lean();
+        generatedBlogPosts = await modelsModule.Blog.find({ status: "published" })
+          .select("slug updatedAt publishedAt")
+          .sort({ publishedAt: -1 })
           .limit(50_000)
           .lean();
         mongoAvailable = true;
@@ -89,6 +95,7 @@ export async function loadSitemapData({ includeExternalSources = true } = {}) {
       databaseProperties,
       articles: articleModule.articles,
       blogPosts: blogModule.blogPosts,
+      generatedBlogPosts,
       regions: regionModule.regions,
       prefectures: prefectureModule.prefectures,
       categories: japanModule.propertyCategories,
@@ -257,10 +264,16 @@ export function buildSitemapGroups(data) {
     {
       name: "articles",
       entries: uniqueEntries([
-        ...(data.articles.length > 0 || (data.blogPosts ?? []).length > 0
+        ...(data.articles.length > 0 ||
+        (data.blogPosts ?? []).length > 0 ||
+        (data.generatedBlogPosts ?? []).length > 0
           ? [{ path: "/articles" }]
           : []),
         ...(data.blogPosts ?? []).map((post) => ({
+          path: `/articles/${encodeURIComponent(post.slug)}`,
+          lastmod: lastModified(post),
+        })),
+        ...(data.generatedBlogPosts ?? []).map((post) => ({
           path: `/articles/${encodeURIComponent(post.slug)}`,
           lastmod: lastModified(post),
         })),

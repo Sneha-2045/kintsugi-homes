@@ -51,7 +51,10 @@ function List() {
   });
 
   return (
-    <PageShell title="Properties" description="Manually entered listings you are authorized to reuse.">
+    <PageShell
+      title="Properties"
+      description="Manually entered listings you are authorized to reuse."
+    >
       <div className="mb-8 flex flex-wrap gap-3">
         <Button asChild>
           <Link to="/admin/new">
@@ -60,6 +63,9 @@ function List() {
         </Button>
         <Button asChild variant="outline">
           <Link to="/admin/backlinks">Backlink outreach</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/admin/blogs">Blog automation</Link>
         </Button>
         <Button asChild variant="outline">
           <Link to="/admin/tenant-matching">Tenant Matching Agent</Link>
@@ -92,7 +98,8 @@ function List() {
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold text-foreground">{p.title}</p>
               <p className="text-sm text-muted-foreground">
-                {[p.city, p.prefecture, p.country].filter(Boolean).join(", ")} · ID {p.source_listing_id}
+                {[p.city, p.prefecture, p.country].filter(Boolean).join(", ")} · ID{" "}
+                {p.source_listing_id}
               </p>
             </div>
             <Badge variant={p.status === "published" ? "solidBlue" : "neutral"} size="sm">

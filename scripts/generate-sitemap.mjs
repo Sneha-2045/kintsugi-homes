@@ -99,6 +99,7 @@ for (const group of groups) {
 
 const indexBody = sitemapFiles
   .map(({ filename }) => `  <sitemap>\n    <loc>${SITE_ORIGIN}/${filename}</loc>\n  </sitemap>`)
+  .concat(`  <sitemap>\n    <loc>${SITE_ORIGIN}/sitemap-blogs.xml</loc>\n  </sitemap>`)
   .join("\n");
 const indexXml =
   `<?xml version="1.0" encoding="UTF-8"?>\n` +

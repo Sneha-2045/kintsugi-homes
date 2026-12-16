@@ -3,19 +3,37 @@ import { ArrowLeft, ArrowRight, CalendarDays, Clock3 } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { blogPosts, getBlogPost } from "@/data/blog-posts";
 import { breadcrumbSchema, canonicalLink, canonicalUrl } from "@/lib/seo";
+import { getPublishedBlog, toBlogPost, type GeneratedBlog } from "@/lib/generated-blogs";
 
 export const Route = createFileRoute("/articles_/$slug")({
-  head: ({ params }) => {
-    const post = getBlogPost(params.slug);
+  loader: ({ params }) => getPublishedBlog(params.slug),
+  head: ({ params, loaderData }) => {
+    const generated = loaderData;
+    const post = getBlogPost(params.slug) ?? (generated ? toBlogPost(generated) : undefined);
     if (!post) return { meta: [{ title: "Article not found | Rylestate" }] };
+    const faqSchema = generated?.faqs?.length
+      ? [
+          {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: generated.faqs.map((faq) => ({
+              "@type": "Question",
+              name: faq.question,
+              acceptedAnswer: { "@type": "Answer", text: faq.answer },
+            })),
+          },
+        ]
+      : [];
     return {
       meta: [
-        { title: `${post.title} | Rylestate` },
-        { name: "description", content: post.excerpt },
+        { title: generated?.metaTitle || `${post.title} | Rylestate` },
+        { name: "description", content: generated?.metaDescription || post.excerpt },
         { property: "og:title", content: post.title },
-        { property: "og:description", content: post.excerpt },
-        { property: "og:image", content: post.image },
+        { property: "og:description", content: generated?.metaDescription || post.excerpt },
+        { property: "og:image", content: generated ? "/rylestate-logo-blue-black.png" : post.image },
         { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: generated?.metaTitle || post.title },
+        { name: "twitter:description", content: generated?.metaDescription || post.excerpt },
       ],
       links: [canonicalLink(`/articles/${post.slug}`)],
       scripts: [
@@ -26,7 +44,7 @@ export const Route = createFileRoute("/articles_/$slug")({
             "@type": "Article",
             headline: post.title,
             description: post.excerpt,
-            image: post.image,
+            image: generated ? canonicalUrl("/rylestate-logo-blue-black.png") : post.image,
             datePublished: post.publishedAt,
             dateModified: post.publishedAt,
             author: { "@type": "Organization", name: "Rylestate" },
@@ -44,6 +62,10 @@ export const Route = createFileRoute("/articles_/$slug")({
             ]),
           ),
         },
+        ...faqSchema.map((schema) => ({
+          type: "application/ld+json",
+          children: JSON.stringify(schema),
+        })),
       ],
     };
   },
@@ -52,7 +74,8 @@ export const Route = createFileRoute("/articles_/$slug")({
 
 function BlogArticlePage() {
   const { slug } = Route.useParams();
-  const post = getBlogPost(slug);
+  const generated = Route.useLoaderData() as GeneratedBlog | undefined;
+  const post = getBlogPost(slug) ?? (generated ? toBlogPost(generated) : undefined);
   if (!post) {
     return (
       <PageShell
@@ -110,18 +133,54 @@ function BlogArticlePage() {
           </div>
         </header>
 
-        <figure className="mt-8 overflow-hidden rounded-3xl border border-border bg-elevated">
+        {!generated ? <figure className="mt-8 overflow-hidden rounded-3xl border border-border bg-elevated">
           <img
             src={post.image}
             alt={post.imageAlt}
             className="aspect-[16/9] w-full object-cover"
             fetchPriority="high"
           />
-        </figure>
+        </figure> : null}
 
         <div className="article-reading mt-9">
           <MarkdownArticle content={post.content} />
         </div>
+
+        {generated?.faqs?.length ? (
+          <section className="mt-10 space-y-4" aria-labelledby="generated-article-faqs">
+            <h2 id="generated-article-faqs" className="font-serif text-2xl font-bold">
+              Frequently asked questions
+            </h2>
+            {generated.faqs.map((faq, index) => (
+              <details
+                key={`${generated.id}-faq-${index}`}
+                className="rounded-xl border border-border bg-card p-4"
+              >
+                <summary className="cursor-pointer font-semibold">{faq.question}</summary>
+                <p className="mt-3 text-sm leading-7 text-muted-foreground">{faq.answer}</p>
+              </details>
+            ))}
+          </section>
+        ) : null}
+        {generated?.sources?.length ? (
+          <aside className="mt-8 rounded-xl border border-border bg-card p-5">
+            <h2 className="font-semibold">Sources</h2>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+              {generated.sources.map((source) => (
+                <li key={source}>
+                  <a
+                    href={source}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="break-all text-primary-light underline"
+                  >
+                    {source}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        ) : null}
 
         <aside className="mt-10 rounded-2xl border border-primary/25 bg-primary/5 p-6 sm:p-8">
           <h2 className="text-xl font-bold text-foreground">Keep exploring your housing options</h2>
@@ -190,7 +249,7 @@ function BlogArticlePage() {
 }
 
 type ArticleBlock =
-  | { type: "heading"; text: string }
+  | { type: "heading"; text: string; level: 2 | 3 }
   | { type: "paragraph"; text: string }
   | { type: "list"; items: string[] }
   | { type: "table"; rows: string[][] };
@@ -205,8 +264,13 @@ function MarkdownArticle({ content }: { content: string }) {
       index += 1;
       continue;
     }
+    if (line.startsWith("### ")) {
+      blocks.push({ type: "heading", text: line.slice(4), level: 3 });
+      index += 1;
+      continue;
+    }
     if (line.startsWith("## ")) {
-      blocks.push({ type: "heading", text: line.slice(3) });
+      blocks.push({ type: "heading", text: line.slice(3), level: 2 });
       index += 1;
       continue;
     }
@@ -237,6 +301,7 @@ function MarkdownArticle({ content }: { content: string }) {
       const current = lines[index]?.trim() ?? "";
       if (
         !current ||
+        current.startsWith("### ") ||
         current.startsWith("## ") ||
         current.startsWith("- ") ||
         current.startsWith("|")
@@ -251,7 +316,7 @@ function MarkdownArticle({ content }: { content: string }) {
   return (
     <div className="space-y-6 text-base leading-8 text-foreground sm:text-lg">
       {blocks.map((block, blockIndex) => {
-        if (block.type === "heading")
+        if (block.type === "heading" && block.level === 2)
           return (
             <h2
               key={blockIndex}
@@ -259,6 +324,12 @@ function MarkdownArticle({ content }: { content: string }) {
             >
               {block.text}
             </h2>
+          );
+        if (block.type === "heading")
+          return (
+            <h3 key={blockIndex} className="pt-2 text-xl font-bold leading-snug">
+              {block.text}
+            </h3>
           );
         if (block.type === "list")
           return (
@@ -306,8 +377,23 @@ function MarkdownArticle({ content }: { content: string }) {
 }
 
 function renderLinks(text: string) {
-  const parts = text.split(/(https?:\/\/[^\s)]+)/g);
+  const parts = text.split(/(\[[^\]]+\]\(\/[^)]+\)|https?:\/\/[^\s)]+)/g);
   return parts.map((part, index) => {
+    const internal = part.match(
+      /^\[([^\]]+)\]\((\/(?:properties|us-properties|tools\/[a-z-]+|rent-rewards|articles|mortgage-rates))\)$/,
+    );
+    if (internal) {
+      const [, label, href] = internal;
+      return (
+        <a
+          key={`${index}-${href}`}
+          href={href}
+          className="text-primary-light underline decoration-primary/40 underline-offset-4 hover:text-primary"
+        >
+          {label}
+        </a>
+      );
+    }
     if (!/^https?:\/\//.test(part)) return part;
     const trimmed = part.replace(/[.,;!?]+$/, "");
     const suffix = part.slice(trimmed.length);

@@ -895,6 +895,48 @@ export const RealEstateAgent = model("RealEstateAgent", realEstateAgentSchema);
 export const AgentSyncLog = model("AgentSyncLog", agentSyncLogSchema);
 export const BacklinkOpportunity = model("BacklinkOpportunity", backlinkOpportunitySchema);
 
+const blogFaqSchema = new Schema({
+  question: { type: String, required: true, trim: true, maxlength: 300 },
+  answer: { type: String, required: true, trim: true, maxlength: 3000 },
+}, { _id: false });
+const blogSchema = new Schema({
+  title: { type: String, required: true, trim: true, maxlength: 180 },
+  slug: { type: String, required: true, trim: true, lowercase: true, maxlength: 200 },
+  content: { type: String, required: true, maxlength: 40000 },
+  excerpt: { type: String, required: true, trim: true, maxlength: 320 },
+  category: { type: String, required: true, trim: true, maxlength: 80 },
+  tags: { type: [String], default: [] },
+  metaTitle: { type: String, required: true, trim: true, maxlength: 70 },
+  metaDescription: { type: String, required: true, trim: true, maxlength: 170 },
+  keywords: { type: [String], default: [] },
+  featuredImage: { type: String, default: "/images/house-placeholder.svg" },
+  featuredImageDescription: { type: String, maxlength: 500 },
+  imageAlt: { type: String, required: true, trim: true, maxlength: 300 },
+  faqs: { type: [blogFaqSchema], default: [] },
+  schema: { type: Mixed, default: {} },
+  sources: { type: [String], default: [] },
+  status: { type: String, enum: ["generating", "published", "failed", "draft"], default: "generating", index: true },
+  publishedAt: { type: Date },
+  generationMethod: { type: String, default: "ollama" },
+  topicKey: { type: String, index: true },
+  scheduledKey: { type: String },
+  generationError: { type: String, maxlength: 1000 },
+  generationAttempts: { type: Number, default: 0, min: 0 },
+  generationLog: { type: [String], default: [] },
+  createdBy: { type: ObjectId, ref: "User" },
+}, { timestamps: true, collection: "blogs", strict: true });
+blogSchema.index({ slug: 1 }, { unique: true });
+blogSchema.index({ scheduledKey: 1 }, { unique: true, sparse: true });
+blogSchema.index({ status: 1, publishedAt: -1 });
+export const Blog = model("Blog", blogSchema);
+
+const blogAutomationSettingsSchema = new Schema({
+  _id: { type: String, default: "global" },
+  enabled: { type: Boolean, default: true },
+  updatedBy: { type: ObjectId, ref: "User" },
+}, { timestamps: true, collection: "blogAutomationSettings", strict: true });
+export const BlogAutomationSettings = model("BlogAutomationSettings", blogAutomationSettingsSchema);
+
 const mortgageRateSnapshotSchema = new Schema(
   {
     publishedDate: { type: Date, required: true, unique: true, index: true },
@@ -973,6 +1015,8 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   RealEstateAgent,
   AgentSyncLog,
   BacklinkOpportunity,
+  Blog,
+  BlogAutomationSettings,
   MortgageRateSnapshot,
   MortgageRateHistoryCache,
   MortgageRateRefreshState,

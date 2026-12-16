@@ -33,6 +33,8 @@ import {
   getEnabledPropertySyncSources,
   runPropertySync,
 } from "../src/server/property-sync.service.ts";
+import { blogRouter } from "../src/server/blog-router.ts";
+import { startBlogAutomation } from "../src/server/blog-automation.service.ts";
 
 const app = express();
 const port = Number.parseInt(process.env["PORT"] ?? "3000", 10);
@@ -128,6 +130,9 @@ app.use("/api/admin/agents", express.json({ limit: "32kb" }), mongoRateLimit, ad
 app.use("/api/stripe", express.json({ limit: "32kb" }), mongoRateLimit, stripeRouter);
 app.use("/api/bookings", express.json({ limit: "32kb" }), mongoRateLimit, bookingRouter);
 app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRouter);
+app.use("/api/blogs", express.json({ limit: "256kb" }), mongoRateLimit, blogRouter);
+
+const blogAutomationJobs = await startBlogAutomation();
 
 const agentSyncDays = Number(process.env["AGENT_SYNC_INTERVAL_DAYS"] ?? 7);
 const intelligenceInterval = setInterval(() => {
@@ -243,6 +248,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
       ...mongoConnectionDiagnostics(),
     });
     shutdownPromise = new Promise((resolve) => {
+      for (const job of blogAutomationJobs) job.stop();
       server.close((serverError) => {
         void mongoose
           .disconnect()

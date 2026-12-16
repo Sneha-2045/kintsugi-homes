@@ -101,6 +101,11 @@ for (const reference of referencedSitemaps) {
   if (!/^sitemap-[a-z-]+(?:-\d+)?\.xml$/.test(filename)) {
     fail(`sitemap index references an unexpected file: ${filename}`);
   }
+  if (filename === "sitemap-blogs.xml") {
+    // This sitemap is a live TanStack SSR endpoint backed by published MongoDB articles.
+    referencedFiles.push(filename);
+    continue;
+  }
   if (!names.includes(filename)) fail(`sitemap index references missing file ${filename}`);
   referencedFiles.push(filename);
 

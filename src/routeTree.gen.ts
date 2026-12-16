@@ -37,6 +37,7 @@ import { Route as SavedPropertiesRouteImport } from './routes/saved-properties'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SitemapRouteImport } from './routes/sitemap'
+import { Route as SitemapBlogsDotxmlRouteImport } from './routes/sitemap-blogs[.]xml'
 import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as UsPropertiesRouteImport } from './routes/us-properties'
 import { Route as AuthenticatedRewardsRouteImport } from './routes/_authenticated/rewards'
@@ -69,6 +70,7 @@ import { Route as ToolsRentalYieldCalculatorRouteImport } from './routes/tools.r
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminIdRouteImport } from './routes/_authenticated/admin/$id'
 import { Route as AuthenticatedAdminBacklinksRouteImport } from './routes/_authenticated/admin/backlinks'
+import { Route as AuthenticatedAdminBlogsRouteImport } from './routes/_authenticated/admin/blogs'
 import { Route as AuthenticatedAdminNewRouteImport } from './routes/_authenticated/admin/new'
 import { Route as AuthenticatedAdminPropertyDataRouteImport } from './routes/_authenticated/admin/property-data'
 import { Route as AuthenticatedAdminTenantMatchingRouteImport } from './routes/_authenticated/admin/tenant-matching'
@@ -227,6 +229,11 @@ const SignupRoute = SignupRouteImport.update({
 const SitemapRoute = SitemapRouteImport.update({
   id: '/sitemap',
   path: '/sitemap',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapBlogsDotxmlRoute = SitemapBlogsDotxmlRouteImport.update({
+  id: '/sitemap-blogs.xml',
+  path: '/sitemap-blogs.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ToolsRoute = ToolsRouteImport.update({
@@ -395,6 +402,11 @@ const AuthenticatedAdminBacklinksRoute =
     path: '/admin/backlinks',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAdminBlogsRoute = AuthenticatedAdminBlogsRouteImport.update({
+  id: '/admin/blogs',
+  path: '/admin/blogs',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAdminNewRoute = AuthenticatedAdminNewRouteImport.update({
   id: '/admin/new',
   path: '/admin/new',
@@ -528,6 +540,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof SearchRoute
   '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
+  '/sitemap-blogs.xml': typeof SitemapBlogsDotxmlRoute
   '/tools': typeof ToolsRouteWithChildren
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
@@ -559,6 +572,7 @@ export interface FileRoutesByFullPath {
   '/negotiations/': typeof NegotiationsIndexRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
+  '/admin/blogs': typeof AuthenticatedAdminBlogsRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
   '/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
@@ -609,6 +623,7 @@ export interface FileRoutesByTo {
   '/search': typeof SearchRoute
   '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
+  '/sitemap-blogs.xml': typeof SitemapBlogsDotxmlRoute
   '/tools': typeof ToolsRouteWithChildren
   '/us-properties': typeof UsPropertiesRoute
   '/rewards': typeof AuthenticatedRewardsRoute
@@ -640,6 +655,7 @@ export interface FileRoutesByTo {
   '/negotiations': typeof NegotiationsIndexRoute
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
+  '/admin/blogs': typeof AuthenticatedAdminBlogsRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
   '/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
@@ -692,6 +708,7 @@ export interface FileRoutesById {
   '/search': typeof SearchRoute
   '/signup': typeof SignupRoute
   '/sitemap': typeof SitemapRoute
+  '/sitemap-blogs.xml': typeof SitemapBlogsDotxmlRoute
   '/tools': typeof ToolsRouteWithChildren
   '/us-properties': typeof UsPropertiesRoute
   '/_authenticated/rewards': typeof AuthenticatedRewardsRoute
@@ -723,6 +740,7 @@ export interface FileRoutesById {
   '/negotiations/': typeof NegotiationsIndexRoute
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
   '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
+  '/_authenticated/admin/blogs': typeof AuthenticatedAdminBlogsRoute
   '/_authenticated/admin/new': typeof AuthenticatedAdminNewRoute
   '/_authenticated/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/_authenticated/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
@@ -775,6 +793,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/signup'
     | '/sitemap'
+    | '/sitemap-blogs.xml'
     | '/tools'
     | '/us-properties'
     | '/rewards'
@@ -806,6 +825,7 @@ export interface FileRouteTypes {
     | '/negotiations/'
     | '/admin/$id'
     | '/admin/backlinks'
+    | '/admin/blogs'
     | '/admin/new'
     | '/admin/property-data'
     | '/admin/tenant-matching'
@@ -856,6 +876,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/signup'
     | '/sitemap'
+    | '/sitemap-blogs.xml'
     | '/tools'
     | '/us-properties'
     | '/rewards'
@@ -887,6 +908,7 @@ export interface FileRouteTypes {
     | '/negotiations'
     | '/admin/$id'
     | '/admin/backlinks'
+    | '/admin/blogs'
     | '/admin/new'
     | '/admin/property-data'
     | '/admin/tenant-matching'
@@ -938,6 +960,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/signup'
     | '/sitemap'
+    | '/sitemap-blogs.xml'
     | '/tools'
     | '/us-properties'
     | '/_authenticated/rewards'
@@ -969,6 +992,7 @@ export interface FileRouteTypes {
     | '/negotiations/'
     | '/_authenticated/admin/$id'
     | '/_authenticated/admin/backlinks'
+    | '/_authenticated/admin/blogs'
     | '/_authenticated/admin/new'
     | '/_authenticated/admin/property-data'
     | '/_authenticated/admin/tenant-matching'
@@ -1021,6 +1045,7 @@ export interface RootRouteChildren {
   SearchRoute: typeof SearchRoute
   SignupRoute: typeof SignupRoute
   SitemapRoute: typeof SitemapRoute
+  SitemapBlogsDotxmlRoute: typeof SitemapBlogsDotxmlRoute
   ToolsRoute: typeof ToolsRouteWithChildren
   UsPropertiesRoute: typeof UsPropertiesRoute
   ApiAgentsRoute: typeof ApiAgentsRouteWithChildren
@@ -1247,6 +1272,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sitemap-blogs.xml': {
+      id: '/sitemap-blogs.xml'
+      path: '/sitemap-blogs.xml'
+      fullPath: '/sitemap-blogs.xml'
+      preLoaderRoute: typeof SitemapBlogsDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tools': {
       id: '/tools'
       path: '/tools'
@@ -1471,6 +1503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminBacklinksRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/blogs': {
+      id: '/_authenticated/admin/blogs'
+      path: '/admin/blogs'
+      fullPath: '/admin/blogs'
+      preLoaderRoute: typeof AuthenticatedAdminBlogsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/new': {
       id: '/_authenticated/admin/new'
       path: '/admin/new'
@@ -1619,6 +1658,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedTenantMatchingRoute: typeof AuthenticatedTenantMatchingRoute
   AuthenticatedAdminIdRoute: typeof AuthenticatedAdminIdRoute
   AuthenticatedAdminBacklinksRoute: typeof AuthenticatedAdminBacklinksRoute
+  AuthenticatedAdminBlogsRoute: typeof AuthenticatedAdminBlogsRoute
   AuthenticatedAdminNewRoute: typeof AuthenticatedAdminNewRoute
   AuthenticatedAdminPropertyDataRoute: typeof AuthenticatedAdminPropertyDataRoute
   AuthenticatedAdminTenantMatchingRoute: typeof AuthenticatedAdminTenantMatchingRoute
@@ -1630,6 +1670,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedTenantMatchingRoute: AuthenticatedTenantMatchingRoute,
   AuthenticatedAdminIdRoute: AuthenticatedAdminIdRoute,
   AuthenticatedAdminBacklinksRoute: AuthenticatedAdminBacklinksRoute,
+  AuthenticatedAdminBlogsRoute: AuthenticatedAdminBlogsRoute,
   AuthenticatedAdminNewRoute: AuthenticatedAdminNewRoute,
   AuthenticatedAdminPropertyDataRoute: AuthenticatedAdminPropertyDataRoute,
   AuthenticatedAdminTenantMatchingRoute: AuthenticatedAdminTenantMatchingRoute,
@@ -1793,6 +1834,7 @@ const rootRouteChildren: RootRouteChildren = {
   SearchRoute: SearchRoute,
   SignupRoute: SignupRoute,
   SitemapRoute: SitemapRoute,
+  SitemapBlogsDotxmlRoute: SitemapBlogsDotxmlRoute,
   ToolsRoute: ToolsRouteWithChildren,
   UsPropertiesRoute: UsPropertiesRoute,
   ApiAgentsRoute: ApiAgentsRouteWithChildren,

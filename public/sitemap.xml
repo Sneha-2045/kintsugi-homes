@@ -15,4 +15,7 @@
   <sitemap>
     <loc>https://www.rylestate.com/sitemap-articles.xml</loc>
   </sitemap>
+  <sitemap>
+    <loc>https://www.rylestate.com/sitemap-blogs.xml</loc>
+  </sitemap>
 </sitemapindex>

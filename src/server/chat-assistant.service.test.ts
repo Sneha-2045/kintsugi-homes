@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseChatSearch } from "./chat-assistant.service.ts";
+import {
+  formatGuideContent,
+  parseChatSearch,
+  sanitizeStoredAssistantContent,
+} from "./chat-assistant.service.ts";
 import { understandTenantRequirements } from "./tenant-matching.service.ts";
 
 test("chat search extracts real inventory filters from a natural language request", () => {
@@ -17,6 +21,44 @@ test("chat search extracts real inventory filters from a natural language reques
       limit: 8,
     },
   );
+});
+
+test("guide responses contain only guide content, never database record metadata", () => {
+  const response = formatGuideContent([
+    {
+      _id: "internal-record-id",
+      title: "Internal title",
+      category: "auction",
+      reviewedAt: "2026-11-29T10:34:11.100Z",
+      content: "Verify the official sale terms before bidding.",
+    },
+    { _id: "another-id", content: "Check the title and occupancy." },
+  ]);
+
+  assert.equal(
+    response,
+    "Verify the official sale terms before bidding.\n\nCheck the title and occupancy.",
+  );
+  assert.equal(response.includes("internal-record-id"), false);
+  assert.equal(response.includes("Internal title"), false);
+});
+
+test("old saved guide replies are cleaned when chat history is read", () => {
+  const oldResponse = `Rylestate's reviewed guide results: ${JSON.stringify([
+    {
+      _id: "private-id",
+      category: "auction",
+      content: "Read the official sale terms before bidding.",
+      reviewedAt: "2026-11-29T10:34:11.100Z",
+      title: "Auction terms",
+    },
+  ])}`;
+
+  assert.equal(
+    sanitizeStoredAssistantContent(oldResponse),
+    "Read the official sale terms before bidding.",
+  );
+  assert.equal(sanitizeStoredAssistantContent("A normal assistant response."), "A normal assistant response.");
 });
 
 test("chat search handles sale budgets, ZIP codes, and shorthand amounts", () => {
