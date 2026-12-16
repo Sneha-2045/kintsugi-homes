@@ -7,7 +7,11 @@ import {
   type AuthenticatedRequest,
 } from "./auth-router.ts";
 import { Blog, BlogAutomationSettings } from "./models.ts";
-import { blogAutomationCategories, generateManualBlogs } from "./blog-automation.service.ts";
+import {
+  BlogGenerationInProgressError,
+  blogAutomationCategories,
+  generateManualBlogs,
+} from "./blog-automation.service.ts";
 
 const router = Router();
 const admin = [authenticate, requireRole("admin")];
@@ -93,7 +97,7 @@ router.get("/", async (request, response, next) => {
 
 router.get("/admin/stats", ...admin, async (_request, response, next) => {
   try {
-    const timezone = process.env["BLOG_TIMEZONE"]?.trim() || "UTC";
+    const timezone = process.env["BLOG_TIMEZONE"]?.trim() || "Asia/Kolkata";
     const parts = new Intl.DateTimeFormat("en-CA", {
       timeZone: timezone,
       year: "numeric",
@@ -154,8 +158,20 @@ router.post("/generate", ...admin, async (request, response, next) => {
   try {
     const user = (request as AuthenticatedRequest).authUser!;
     const results = await generateManualBlogs(1, user.id);
-    return response.status(201).json({ blogs: results.map((item) => item.blog) });
+    const blog = results[0]?.blog;
+    if (!blog) return response.status(500).json({ error: "Blog generation returned no result." });
+    return response.status(201).json({
+      blog: {
+        id: String(blog._id),
+        title: blog.title,
+        slug: blog.slug,
+        status: blog.status,
+        publishedAt: blog.publishedAt,
+      },
+    });
   } catch (error) {
+    if (error instanceof BlogGenerationInProgressError)
+      return response.status(409).json({ error: error.message });
     return next(error);
   }
 });
@@ -166,6 +182,8 @@ router.post("/generate-bulk", ...admin, async (request, response, next) => {
     const results = await generateManualBlogs(3, user.id);
     return response.status(201).json({ blogs: results.map((item) => item.blog) });
   } catch (error) {
+    if (error instanceof BlogGenerationInProgressError)
+      return response.status(409).json({ error: error.message });
     return next(error);
   }
 });

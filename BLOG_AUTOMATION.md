@@ -1,6 +1,6 @@
 # Rylestate blog automation
 
-The root Express service schedules one article at 09:00, 14:00, and 19:00 in `BLOG_TIMEZONE`. Each slot has a unique MongoDB key and a distributed lease, so concurrent Render instances cannot publish twice for one slot. A ten-minute recovery job retries failed or interrupted slots for the current local day. Each generation makes up to three Ollama attempts; a slot stops retrying after six persisted attempts. Articles are saved in the existing MongoDB database in the new `blogs` collection. Existing collections and documents are not changed.
+The root Express service schedules one article at 09:00, 14:00, and 19:00 Asia/Kolkata by default (`BLOG_TIMEZONE`). Each slot has a unique MongoDB key and a distributed lease, so concurrent Render instances cannot publish twice for one slot. A ten-minute recovery job retries failed or interrupted slots for the current local day. Each generation makes up to three Ollama attempts; a slot stops retrying after six persisted attempts. Articles are saved in the existing MongoDB database in the new `blogs` collection. Existing collections and documents are not changed.
 
 The system uses a curated evergreen topic pool that rotates through the requested categories. It instructs Ollama not to generate current market statistics, prices, rates, news, legal rules, financial claims, or external URLs. Validation rejects unverified numbers, legal claims, unchecked links, short articles, malformed headings, missing conclusions, and articles without five to seven FAQs. This reduces factual-risk exposure but does not replace human editorial review; language models can still make unsupported qualitative claims. Review generated content in Admin → Blog automation.
 
@@ -25,7 +25,7 @@ OLLAMA_MODEL=qwen2.5:7b
 OLLAMA_PROXY_TOKEN=<proxy token>
 BLOG_AUTOMATION_ENABLED=true
 BLOG_DAILY_LIMIT=3
-BLOG_TIMEZONE=America/New_York
+BLOG_TIMEZONE=Asia/Kolkata
 BLOG_SCHEDULE_TIMES=09:00,14:00,19:00
 ```
 

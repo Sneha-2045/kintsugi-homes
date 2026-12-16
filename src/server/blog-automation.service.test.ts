@@ -60,6 +60,7 @@ test("Ollama chat requests require the proxy token and do not retry authenticati
   process.env["OLLAMA_MODEL"] = "llama3.1";
   process.env["OLLAMA_PROXY_TOKEN"] = "test-secret-token";
   let requests = 0;
+  const stages: string[] = [];
   globalThis.fetch = (async (input, init) => {
     requests += 1;
     assert.equal(String(input), "https://ollama-proxy.example/api/chat");
@@ -73,12 +74,17 @@ test("Ollama chat requests require the proxy token and do not retry authenticati
   }) as typeof fetch;
 
   try {
-    await assert.rejects(ollamaGenerate("A topic", "Renting Guides", []), (error: Error) => {
-      assert.match(error.message, /authentication failed \(HTTP 401\)/);
-      assert.equal(error.message.includes("test-secret-token"), false);
-      return true;
-    });
+    await assert.rejects(
+      ollamaGenerate("A topic", "Renting Guides", [], async (stage) => void stages.push(stage)),
+      (error: Error) => {
+        assert.match(error.message, /authentication failed \(HTTP 401\)/);
+        assert.equal(error.message.includes("test-secret-token"), false);
+        return true;
+      },
+    );
     assert.equal(requests, 1);
+    assert.ok(stages.some((stage) => stage.includes("Ollama request started")));
+    assert.ok(stages.some((stage) => stage.includes("Ollama request failed")));
   } finally {
     globalThis.fetch = originalFetch;
     if (previous.baseUrl === undefined) delete process.env["OLLAMA_BASE_URL"];

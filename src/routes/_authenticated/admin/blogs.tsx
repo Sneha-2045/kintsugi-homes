@@ -36,6 +36,9 @@ type Stats = {
   scheduleTimes: string[];
   modelConfigured: boolean;
 };
+type GenerationResult = {
+  blog: { id: string; title: string; slug: string; status: string; publishedAt?: string };
+};
 
 export const Route = createFileRoute("/_authenticated/admin/blogs")({
   head: () => ({ meta: [{ title: "Blog automation — Rylestate admin" }] }),
@@ -66,6 +69,7 @@ function BlogAutomation() {
   const client = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<BlogItem>>({});
+  const [generatedBlog, setGeneratedBlog] = useState<GenerationResult["blog"] | null>(null);
   const { data, isPending, error } = useQuery({
     queryKey: ["admin-blogs"],
     queryFn: () => api<{ blogs: BlogItem[]; total: number }>("/api/blogs?admin=1&limit=100"),
@@ -81,8 +85,14 @@ function BlogAutomation() {
     ]);
   const generate = useMutation({
     mutationFn: (bulk: boolean) =>
-      api("/api/blogs/" + (bulk ? "generate-bulk" : "generate"), { method: "POST", body: "{}" }),
-    onSuccess: refresh,
+      api<GenerationResult | { blogs: BlogItem[] }>(
+        "/api/blogs/" + (bulk ? "generate-bulk" : "generate"),
+        { method: "POST", body: "{}" },
+      ),
+    onSuccess: (result) => {
+      if ("blog" in result) setGeneratedBlog(result.blog);
+    },
+    onSettled: () => void refresh(),
   });
   const toggle = useMutation({
     mutationFn: (enabled: boolean) =>
@@ -141,7 +151,7 @@ function BlogAutomation() {
                 Ollama{" "}
                 {stats.modelConfigured
                   ? "is configured"
-                  : "needs a base URL and model before generation can work"}
+                  : "needs an Ollama URL, model, and proxy token before generation can work"}
                 .
               </p>
             </div>
@@ -158,7 +168,7 @@ function BlogAutomation() {
                 disabled={generate.isPending}
                 onClick={() => generate.mutate(false)}
               >
-                Generate one now
+                Generate Blog Now
               </Button>
               <Button disabled={generate.isPending} onClick={() => generate.mutate(true)}>
                 Generate three now
@@ -181,6 +191,20 @@ function BlogAutomation() {
               (remove.error as Error)
             ).message
           }
+        </p>
+      ) : null}
+      {generatedBlog ? (
+        <p className="mt-4 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+          Generated “{generatedBlog.title}” —{" "}
+          <a className="underline" href={`/articles/${generatedBlog.slug}`}>
+            /articles/{generatedBlog.slug}
+          </a>
+          <span>
+            {" · "}
+            {generatedBlog.status}
+            {" · ID "}
+            {generatedBlog.id}
+          </span>
         </p>
       ) : null}
       {error ? (
@@ -280,7 +304,17 @@ function BlogAutomation() {
                     </Button>
                   </div>
                 </div>
-                {blog.featuredImageDescription || blog.imageAlt ? <div className="mt-3 rounded-lg bg-elevated p-3 text-sm"><p><strong>Suggested featured image:</strong> {blog.featuredImageDescription || "Not provided"}</p><p className="mt-1"><strong>Suggested alt text:</strong> {blog.imageAlt || "Not provided"}</p></div> : null}
+                {blog.featuredImageDescription || blog.imageAlt ? (
+                  <div className="mt-3 rounded-lg bg-elevated p-3 text-sm">
+                    <p>
+                      <strong>Suggested featured image:</strong>{" "}
+                      {blog.featuredImageDescription || "Not provided"}
+                    </p>
+                    <p className="mt-1">
+                      <strong>Suggested alt text:</strong> {blog.imageAlt || "Not provided"}
+                    </p>
+                  </div>
+                ) : null}
                 {blog.generationError ? (
                   <p className="mt-3 text-sm text-destructive">{blog.generationError}</p>
                 ) : null}

@@ -89,6 +89,13 @@ function setting(name: string, fallback: string) {
   return process.env[name]?.trim() || fallback;
 }
 
+function safeErrorMessage(error: unknown, limit = 500) {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const token = process.env["OLLAMA_PROXY_TOKEN"]?.trim();
+  const withoutToken = token ? raw.replaceAll(token, "[redacted]") : raw;
+  return withoutToken.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, limit);
+}
+
 function safeSlug(value: string) {
   return value
     .normalize("NFKD")
@@ -199,6 +206,22 @@ export function validateGeneratedArticle(value: unknown): GeneratedArticle {
 }
 
 class OllamaAuthenticationError extends Error {}
+export class BlogGenerationInProgressError extends Error {}
+
+type GenerationStageLogger = (stage: string) => Promise<void>;
+
+async function recordGenerationStage(blogId: unknown, stage: string) {
+  const entry = `${new Date().toISOString()} ${stage}`;
+  try {
+    await Blog.updateOne({ _id: blogId }, { $push: { generationLog: entry } });
+  } catch (error) {
+    console.error("[blog-automation] Could not persist generation stage", {
+      blogId: String(blogId),
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+  console.info("[blog-automation] Generation stage", { blogId: String(blogId), stage });
+}
 
 function withInternalLinks(content: string, category: string) {
   const byCategory: Record<string, Array<[string, string]>> = {
@@ -244,16 +267,25 @@ function withInternalLinks(content: string, category: string) {
     .join("\n")}`;
 }
 
-export async function ollamaGenerate(topic: string, category: string, priorTopics: string[]) {
+export async function ollamaGenerate(
+  topic: string,
+  category: string,
+  priorTopics: string[],
+  logStage?: GenerationStageLogger,
+) {
   const baseUrl = setting("OLLAMA_BASE_URL", "").replace(/\/$/, "");
   const model = setting("OLLAMA_MODEL", "");
   const proxyToken = process.env["OLLAMA_PROXY_TOKEN"]?.trim();
-  if (!baseUrl || !model)
+  if (!baseUrl || !model) {
+    await logStage?.("Ollama request blocked: URL or model is not configured");
     throw new Error("Ollama is not configured. Set OLLAMA_BASE_URL and OLLAMA_MODEL.");
-  if (!proxyToken)
+  }
+  if (!proxyToken) {
+    await logStage?.("Ollama request blocked: OLLAMA_PROXY_TOKEN is missing");
     throw new Error(
       "Ollama proxy authentication is not configured. Set OLLAMA_PROXY_TOKEN on the backend.",
     );
+  }
   const payload = {
     model,
     stream: false,
@@ -274,6 +306,7 @@ export async function ollamaGenerate(topic: string, category: string, priorTopic
   let lastError: unknown;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
+      await logStage?.(`Ollama request started (attempt ${attempt})`);
       const response = await fetch(`${baseUrl}/api/chat`, {
         method: "POST",
         headers: {
@@ -291,8 +324,12 @@ export async function ollamaGenerate(topic: string, category: string, priorTopic
       const envelope = (await response.json()) as { message?: { content?: unknown } };
       if (typeof envelope.message?.content !== "string" || !envelope.message.content.trim())
         throw new Error("Ollama returned no article content.");
-      return validateGeneratedArticle(JSON.parse(envelope.message.content.trim()));
+      const article = validateGeneratedArticle(JSON.parse(envelope.message.content.trim()));
+      await logStage?.(`Ollama request succeeded and response validated (attempt ${attempt})`);
+      return article;
     } catch (error) {
+      const safeMessage = safeErrorMessage(error);
+      await logStage?.(`Ollama request failed (attempt ${attempt}): ${safeMessage}`);
       if (error instanceof OllamaAuthenticationError) throw error;
       lastError = error;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
@@ -343,7 +380,7 @@ async function acquireLease(key: string) {
         _id: key,
         $or: [{ lockedUntil: { $lte: new Date() } }, { lockedUntil: { $exists: false } }],
       },
-      { $set: { owner, lockedUntil: new Date(Date.now() + 15 * 60_000) } },
+      { $set: { owner, lockedUntil: new Date(Date.now() + 20 * 60_000) } },
       { upsert: true, new: true },
     );
     return lease?.owner === owner ? owner : null;
@@ -352,8 +389,7 @@ async function acquireLease(key: string) {
   }
 }
 
-async function generateForSlot(slotKey: string, createdBy?: string) {
-  await connectMongo();
+async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
   const scheduledKey = slotKey || undefined;
   if (scheduledKey) {
     const existing = await Blog.findOne({ scheduledKey }).lean();
@@ -361,7 +397,13 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
       return { skipped: true, reason: "slot-already-published", blog: existing };
   }
   const now = new Date();
+  console.info("[blog-automation] Topic selection started", { slotKey: scheduledKey ?? "manual" });
   const selected = await chooseTopic(now);
+  console.info("[blog-automation] Topic selected", {
+    slotKey: scheduledKey ?? "manual",
+    category: selected.category,
+    topic: selected.topic,
+  });
   const key = topicKey(selected.topic);
   const draft = scheduledKey
     ? await Blog.findOneAndUpdate(
@@ -369,7 +411,7 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
         {
           $set: {
             title: selected.topic,
-            slug: `${safeSlug(selected.topic)}-${dateKey(now, setting("BLOG_TIMEZONE", "UTC"))}`,
+            slug: `${safeSlug(selected.topic)}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`,
             content: "Generation in progress.",
             excerpt: selected.topic,
             category: selected.category,
@@ -400,8 +442,18 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
         ...(createdBy ? { createdBy } : {}),
       });
   if (!draft) throw new Error("Could not reserve the blog generation slot.");
+  await recordGenerationStage(
+    draft._id,
+    `Topic selected: ${selected.category} — ${selected.topic}`,
+  );
+  await recordGenerationStage(draft._id, "MongoDB generation record reserved");
   try {
-    const article = await ollamaGenerate(selected.topic, selected.category, selected.recentTopics);
+    const article = await ollamaGenerate(
+      selected.topic,
+      selected.category,
+      selected.recentTopics,
+      (stage) => recordGenerationStage(draft._id, stage),
+    );
     const duplicate = await Blog.findOne({
       _id: { $ne: draft._id },
       status: "published",
@@ -421,6 +473,8 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
       throw new Error(
         "Generated article duplicates or closely resembles a published topic or URL.",
       );
+    await recordGenerationStage(draft._id, "Existing blog duplicate and topic checks passed");
+    await recordGenerationStage(draft._id, "Article content validation passed");
     const canonicalUrl = `https://rylestate.com/articles/${article.slug}`;
     const publishedAt = new Date();
     const blog = await Blog.findByIdAndUpdate(
@@ -453,7 +507,7 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
               : {}),
           },
           slug: scheduledKey
-            ? `${article.slug}-${dateKey(now, setting("BLOG_TIMEZONE", "UTC"))}`
+            ? `${article.slug}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`
             : article.slug,
           status: "published",
           publishedAt,
@@ -465,15 +519,21 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
       { new: true, runValidators: true },
     ).lean();
     if (!blog) throw new Error("Published blog record could not be loaded after save.");
+    await recordGenerationStage(blog._id, "MongoDB save and publishing complete");
     console.info("[blog-automation] Article generated and published", {
       blogId: String(blog._id),
       slug: blog.slug,
       scheduledKey,
     });
+    console.info("[blog-automation] MongoDB save and publishing complete", {
+      blogId: String(blog._id),
+      title: blog.title,
+      slug: blog.slug,
+      status: blog.status,
+    });
     return { skipped: false, blog };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message.slice(0, 900) : "Unknown generation error.";
+    const message = safeErrorMessage(error, 900);
     await Blog.updateOne(
       { _id: draft._id },
       {
@@ -486,10 +546,26 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
   }
 }
 
+async function generateForSlot(slotKey: string, createdBy?: string) {
+  await connectMongo();
+  const leaseKey = "blog-generation-global";
+  const owner = await acquireLease(leaseKey);
+  if (!owner) throw new BlogGenerationInProgressError("A blog generation is already in progress.");
+  console.info("[blog-automation] Generation lock acquired", { slotKey: slotKey || "manual" });
+  try {
+    return await generateForSlotUnlocked(slotKey, createdBy);
+  } finally {
+    await JobLease.updateOne(
+      { _id: leaseKey, owner },
+      { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
+    );
+  }
+}
+
 export async function generateScheduledBlog(now = new Date()) {
   if (!setting("OLLAMA_BASE_URL", "") || !setting("OLLAMA_MODEL", ""))
     return { skipped: true, reason: "ollama-not-configured" };
-  const timeZone = setting("BLOG_TIMEZONE", "UTC");
+  const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
   const hourMinute = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     hour: "2-digit",
@@ -525,7 +601,7 @@ async function processDueSlots() {
     !(await BlogAutomationSettings.exists({ _id: "global", enabled: true }))
   )
     return;
-  const timeZone = setting("BLOG_TIMEZONE", "UTC");
+  const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
   const currentTime = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     hour: "2-digit",
@@ -571,17 +647,7 @@ export async function generateManualBlogs(count: number, createdBy: string) {
     throw new Error("Generate between one and three articles per manual request.");
   const results = [];
   for (let index = 0; index < count; index += 1) {
-    const leaseKey = `blog-manual-${randomUUID()}`;
-    const owner = await acquireLease(leaseKey);
-    if (!owner) throw new Error("Another manual article generation is currently running.");
-    try {
-      results.push(await generateForSlot("", createdBy));
-    } finally {
-      await JobLease.updateOne(
-        { _id: leaseKey, owner },
-        { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
-      );
-    }
+    results.push(await generateForSlot("", createdBy));
   }
   return results;
 }
@@ -590,7 +656,7 @@ export async function startBlogAutomation() {
   const times = setting("BLOG_SCHEDULE_TIMES", "09:00,14:00,19:00")
     .split(",")
     .map((value) => value.trim());
-  const timeZone = setting("BLOG_TIMEZONE", "UTC");
+  const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
   if (
     times.length !== 3 ||
     new Set(times).size !== 3 ||

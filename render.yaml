@@ -33,7 +33,7 @@ services:
       - key: BLOG_DAILY_LIMIT
         value: "3"
       - key: BLOG_TIMEZONE
-        value: UTC
+        value: Asia/Kolkata
       - key: BLOG_SCHEDULE_TIMES
         value: 09:00,14:00,19:00
       - key: RENTCAST_API_KEY
