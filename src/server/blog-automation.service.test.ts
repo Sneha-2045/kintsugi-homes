@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ollamaGenerate, validateGeneratedArticle } from "./blog-automation.service.ts";
+import {
+  hasSimilarPublishedTopic,
+  ollamaGenerate,
+  validateGeneratedArticle,
+} from "./blog-automation.service.ts";
 
 const longArticle = Array.from(
   { length: 30 },
@@ -47,6 +51,21 @@ test("generated article validation blocks missing FAQs and malformed section hie
     "#### Check the written details",
   );
   assert.throws(() => validateGeneratedArticle(noH3), /H2\/H3/);
+});
+
+test("topic selection duplicate guard rejects a previously published close topic", () => {
+  assert.equal(
+    hasSimilarPublishedTopic("How to Compare Rental Listings Before Applying", [
+      { title: "How to Compare Rental Listings Before You Apply" },
+    ]),
+    true,
+  );
+  assert.equal(
+    hasSimilarPublishedTopic("How to Compare Rental Listings Before Applying", [
+      { title: "Mortgage questions for first-time homebuyers" },
+    ]),
+    false,
+  );
 });
 
 test("Ollama chat requests require the proxy token and do not retry authentication failures", async () => {

@@ -923,11 +923,21 @@ const blogSchema = new Schema({
   generationError: { type: String, maxlength: 1000 },
   generationAttempts: { type: Number, default: 0, min: 0 },
   generationLog: { type: [String], default: [] },
+  githubCommitStatus: { type: String, enum: ["pending", "committing", "committed", "failed"] },
+  githubCommitSha: { type: String, trim: true, maxlength: 64 },
+  githubCommitUrl: { type: String, trim: true, maxlength: 2000 },
+  githubCommitPath: { type: String, trim: true, maxlength: 500 },
+  githubCommitError: { type: String, trim: true, maxlength: 700 },
+  githubCommitAttempts: { type: Number, default: 0, min: 0 },
+  githubCommitLastAttemptAt: { type: Date },
+  githubNextAttemptAt: { type: Date },
+  githubCommittedAt: { type: Date },
   createdBy: { type: ObjectId, ref: "User" },
 }, { timestamps: true, collection: "blogs", strict: true });
 blogSchema.index({ slug: 1 }, { unique: true });
 blogSchema.index({ scheduledKey: 1 }, { unique: true, sparse: true });
 blogSchema.index({ status: 1, publishedAt: -1 });
+blogSchema.index({ status: 1, githubCommitStatus: 1, githubNextAttemptAt: 1 });
 export const Blog = model("Blog", blogSchema);
 
 const blogAutomationSettingsSchema = new Schema({

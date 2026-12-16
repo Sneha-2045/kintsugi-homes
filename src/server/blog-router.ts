@@ -12,6 +12,7 @@ import {
   blogAutomationCategories,
   generateManualBlogs,
 } from "./blog-automation.service.ts";
+import { isGitHubConfigured } from "./blog-github.service.ts";
 
 const router = Router();
 const admin = [authenticate, requireRole("admin")];
@@ -64,6 +65,15 @@ function publicBlog(blog: Record<string, unknown>, includeAdminFields = false) {
           generationAttempts: blog["generationAttempts"],
           generationError: blog["generationError"],
           generationLog: blog["generationLog"] ?? [],
+          githubCommitStatus: blog["githubCommitStatus"] ?? "not-started",
+          githubCommitSha: blog["githubCommitSha"],
+          githubCommitUrl: blog["githubCommitUrl"],
+          githubCommitPath: blog["githubCommitPath"],
+          githubCommitError: blog["githubCommitError"],
+          githubCommitAttempts: blog["githubCommitAttempts"] ?? 0,
+          githubCommitLastAttemptAt: blog["githubCommitLastAttemptAt"],
+          githubNextAttemptAt: blog["githubNextAttemptAt"],
+          githubCommittedAt: blog["githubCommittedAt"],
         }
       : {}),
   };
@@ -132,6 +142,7 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
         process.env["OLLAMA_MODEL"] &&
         process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
       ),
+      githubConfigured: isGitHubConfigured(),
       recent: recent.map((blog) => publicBlog(blog as Record<string, unknown>, true)),
     });
   } catch (error) {
@@ -167,6 +178,10 @@ router.post("/generate", ...admin, async (request, response, next) => {
         slug: blog.slug,
         status: blog.status,
         publishedAt: blog.publishedAt,
+        githubCommitStatus: blog.githubCommitStatus ?? "pending",
+        githubCommitSha: blog.githubCommitSha,
+        githubCommitUrl: blog.githubCommitUrl,
+        githubCommitError: blog.githubCommitError,
       },
     });
   } catch (error) {

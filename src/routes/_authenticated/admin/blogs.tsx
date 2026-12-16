@@ -21,6 +21,13 @@ type BlogItem = {
   generationAttempts: number;
   generationError?: string;
   generationLog: string[];
+  githubCommitStatus: string;
+  githubCommitSha?: string;
+  githubCommitUrl?: string;
+  githubCommitPath?: string;
+  githubCommitError?: string;
+  githubCommitAttempts: number;
+  githubCommittedAt?: string;
   featuredImageDescription?: string;
   imageAlt?: string;
 };
@@ -35,9 +42,20 @@ type Stats = {
   timezone: string;
   scheduleTimes: string[];
   modelConfigured: boolean;
+  githubConfigured: boolean;
 };
 type GenerationResult = {
-  blog: { id: string; title: string; slug: string; status: string; publishedAt?: string };
+  blog: {
+    id: string;
+    title: string;
+    slug: string;
+    status: string;
+    publishedAt?: string;
+    githubCommitStatus?: string;
+    githubCommitSha?: string;
+    githubCommitUrl?: string;
+    githubCommitError?: string;
+  };
 };
 
 export const Route = createFileRoute("/_authenticated/admin/blogs")({
@@ -154,6 +172,13 @@ function BlogAutomation() {
                   : "needs an Ollama URL, model, and proxy token before generation can work"}
                 .
               </p>
+              <p className="mt-1 text-sm">
+                GitHub publishing{" "}
+                {stats.githubConfigured
+                  ? "is configured"
+                  : "needs a backend token and repository settings"}
+                .
+              </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -205,6 +230,23 @@ function BlogAutomation() {
             {" · ID "}
             {generatedBlog.id}
           </span>
+          <span>
+            {" · GitHub "}
+            {generatedBlog.githubCommitStatus ?? "queued for synchronization"}
+          </span>
+          {generatedBlog.githubCommitUrl ? (
+            <a
+              className="ml-2 underline"
+              href={generatedBlog.githubCommitUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View commit
+            </a>
+          ) : null}
+          {generatedBlog.githubCommitError ? (
+            <span className="block text-destructive">{generatedBlog.githubCommitError}</span>
+          ) : null}
         </p>
       ) : null}
       {error ? (
@@ -318,6 +360,44 @@ function BlogAutomation() {
                 {blog.generationError ? (
                   <p className="mt-3 text-sm text-destructive">{blog.generationError}</p>
                 ) : null}
+                <div className="mt-3 rounded-lg border border-border bg-elevated p-3 text-sm">
+                  <p>
+                    <strong>Publication:</strong> {blog.status}
+                    {blog.publishedAt ? ` · ${new Date(blog.publishedAt).toLocaleString()}` : ""}
+                  </p>
+                  <p className="mt-1">
+                    <strong>GitHub commit:</strong> {blog.githubCommitStatus} ·{" "}
+                    {blog.githubCommitAttempts} attempt(s)
+                  </p>
+                  {blog.githubCommitPath ? (
+                    <p className="mt-1 break-all">File: {blog.githubCommitPath}</p>
+                  ) : null}
+                  {blog.githubCommitSha ? (
+                    <p className="mt-1 break-all">
+                      SHA: {blog.githubCommitSha}{" "}
+                      {blog.githubCommitUrl ? (
+                        <a
+                          className="underline"
+                          href={blog.githubCommitUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          View commit
+                        </a>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {blog.githubCommittedAt ? (
+                    <p className="mt-1">
+                      Committed: {new Date(blog.githubCommittedAt).toLocaleString()}
+                    </p>
+                  ) : null}
+                  {blog.githubCommitError ? (
+                    <p role="alert" className="mt-2 text-destructive">
+                      GitHub error: {blog.githubCommitError}
+                    </p>
+                  ) : null}
+                </div>
                 {blog.generationLog.length ? (
                   <details className="mt-3 text-sm">
                     <summary className="cursor-pointer font-medium">Generation log</summary>

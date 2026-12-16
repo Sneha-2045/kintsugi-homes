@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import cron from "node-cron";
 import { Blog, BlogAutomationSettings, JobLease } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
+import {
+  processPendingBlogGithubCommits,
+  syncPublishedBlogToGitHub,
+} from "./blog-github.service.ts";
 
 const categories = [
   "Renting Guides",
@@ -91,9 +95,13 @@ function setting(name: string, fallback: string) {
 
 function safeErrorMessage(error: unknown, limit = 500) {
   const raw = error instanceof Error ? error.message : "Unknown error";
-  const token = process.env["OLLAMA_PROXY_TOKEN"]?.trim();
-  const withoutToken = token ? raw.replaceAll(token, "[redacted]") : raw;
-  return withoutToken.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, limit);
+  return ["OLLAMA_PROXY_TOKEN", "GITHUB_TOKEN"]
+    .reduce((message, name) => {
+      const token = process.env[name]?.trim();
+      return token ? message.replaceAll(token, "[redacted]") : message;
+    }, raw)
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .slice(0, limit);
 }
 
 function safeSlug(value: string) {
@@ -124,6 +132,14 @@ function similarTopic(left: string, right: string) {
   if (!a.size || !b.size) return false;
   const overlap = [...a].filter((word) => b.has(word)).length;
   return overlap / Math.min(a.size, b.size) >= 0.72;
+}
+
+export function hasSimilarPublishedTopic(
+  title: string,
+  published: Array<{ title: string; topicKey?: string }>,
+) {
+  const normalized = topicKey(title);
+  return published.some((item) => similarTopic(normalized, item.topicKey ?? topicKey(item.title)));
 }
 
 export function validateGeneratedArticle(value: unknown): GeneratedArticle {
@@ -372,6 +388,21 @@ function dateKey(date: Date, timeZone: string) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+export function getScheduledBlogSlot(
+  now: Date,
+  timeZone = "Asia/Kolkata",
+  times = ["09:00", "14:00", "19:00"],
+) {
+  const hourMinute = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(now);
+  if (!times.includes(hourMinute)) return null;
+  return `${dateKey(now, timeZone)}:${hourMinute}`;
+}
+
 async function acquireLease(key: string) {
   const owner = randomUUID();
   try {
@@ -464,18 +495,16 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       .limit(40)
       .select("title topicKey")
       .lean();
-    if (
-      duplicate ||
-      similar.some((item) =>
-        similarTopic(topicKey(article.title), item.topicKey ?? topicKey(item.title)),
-      )
-    )
+    if (duplicate || hasSimilarPublishedTopic(article.title, similar))
       throw new Error(
         "Generated article duplicates or closely resembles a published topic or URL.",
       );
     await recordGenerationStage(draft._id, "Existing blog duplicate and topic checks passed");
     await recordGenerationStage(draft._id, "Article content validation passed");
-    const canonicalUrl = `https://rylestate.com/articles/${article.slug}`;
+    const publishedSlug = scheduledKey
+      ? `${article.slug}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`
+      : article.slug;
+    const canonicalUrl = `https://rylestate.com/articles/${publishedSlug}`;
     const publishedAt = new Date();
     const blog = await Blog.findByIdAndUpdate(
       draft._id,
@@ -506,13 +535,19 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
                 }
               : {}),
           },
-          slug: scheduledKey
-            ? `${article.slug}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`
-            : article.slug,
+          slug: publishedSlug,
           status: "published",
           publishedAt,
-          generationMethod: `ollama:${setting("OLLAMA_MODEL", "configured-model")}`,
+          generationMethod: `ollama:${setting("OLLAMA_MODEL", "llama3.1:8b")}`,
           generationError: null,
+          githubCommitStatus: "pending",
+          githubCommitAttempts: 0,
+          githubCommitPath: `src/content/blogs/${publishedSlug}.md`,
+          githubCommitError: null,
+          githubNextAttemptAt: null,
+          githubCommitSha: null,
+          githubCommitUrl: null,
+          githubCommittedAt: null,
         },
         $push: { generationLog: `${publishedAt.toISOString()} validated and published` },
       },
@@ -525,13 +560,40 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       slug: blog.slug,
       scheduledKey,
     });
+    try {
+      const github = await syncPublishedBlogToGitHub(String(blog._id));
+      if (github.status === "committed") {
+        console.info("[blog-automation] GitHub publishing complete", {
+          blogId: String(blog._id),
+          sha: github.sha,
+          url: github.url,
+        });
+      } else if (github.status === "failed") {
+        console.error("[blog-automation] GitHub publishing failed; queued for retry", {
+          blogId: String(blog._id),
+          error: github.error,
+        });
+      }
+    } catch (githubError) {
+      const githubMessage = safeErrorMessage(githubError, 700);
+      console.error("[blog-automation] GitHub sync deferred to retry worker", {
+        blogId: String(blog._id),
+        error: githubMessage,
+      });
+    }
+    let finalBlog = blog;
+    try {
+      finalBlog = (await Blog.findById(blog._id).lean()) ?? blog;
+    } catch {
+      // Publishing is already durable; the GitHub retry worker can recover status later.
+    }
     console.info("[blog-automation] MongoDB save and publishing complete", {
       blogId: String(blog._id),
       title: blog.title,
       slug: blog.slug,
       status: blog.status,
     });
-    return { skipped: false, blog };
+    return { skipped: false, blog: finalBlog ?? blog };
   } catch (error) {
     const message = safeErrorMessage(error, 900);
     await Blog.updateOne(
@@ -566,17 +628,11 @@ export async function generateScheduledBlog(now = new Date()) {
   if (!setting("OLLAMA_BASE_URL", "") || !setting("OLLAMA_MODEL", ""))
     return { skipped: true, reason: "ollama-not-configured" };
   const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
-  const hourMinute = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(now);
   const times = setting("BLOG_SCHEDULE_TIMES", "09:00,14:00,19:00")
     .split(",")
     .map((value) => value.trim());
-  if (!times.includes(hourMinute)) return { skipped: true, reason: "not-a-scheduled-slot" };
-  const scheduledKey = `${dateKey(now, timeZone)}:${hourMinute}`;
+  const scheduledKey = getScheduledBlogSlot(now, timeZone, times);
+  if (!scheduledKey) return { skipped: true, reason: "not-a-scheduled-slot" };
   const leaseKey = `blog-generation-${scheduledKey}`;
   const owner = await acquireLease(leaseKey);
   if (!owner) return { skipped: true, reason: "slot-locked-or-complete" };
@@ -709,11 +765,29 @@ export async function startBlogAutomation() {
       },
       { timezone: timeZone, noOverlap: true },
     ),
+    cron.schedule(
+      "*/10 * * * *",
+      () => {
+        void processPendingBlogGithubCommits().catch((error) =>
+          console.error(
+            "[blog-automation] GitHub commit retry worker failed",
+            error instanceof Error ? safeErrorMessage(error) : "Unknown error",
+          ),
+        );
+      },
+      { timezone: timeZone, noOverlap: true },
+    ),
   );
   void processDueSlots().catch((error) =>
     console.error(
       "[blog-automation] Startup recovery failed",
       error instanceof Error ? error.message : "Unknown error",
+    ),
+  );
+  void processPendingBlogGithubCommits().catch((error) =>
+    console.error(
+      "[blog-automation] GitHub startup retry failed",
+      error instanceof Error ? safeErrorMessage(error) : "Unknown error",
     ),
   );
   console.info("[blog-automation] Scheduler started", {
