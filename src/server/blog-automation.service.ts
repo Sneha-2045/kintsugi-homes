@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import cron from "node-cron";
-import { Blog, BlogAutomationSettings, JobLease } from "./models.ts";
+import { Blog, BlogAutomationRun, BlogAutomationSettings, JobLease } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
 import {
+  isGitHubConfigured,
   processPendingBlogGithubCommits,
   syncPublishedBlogToGitHub,
 } from "./blog-github.service.ts";
@@ -223,6 +224,10 @@ export function validateGeneratedArticle(value: unknown): GeneratedArticle {
 
 class OllamaAuthenticationError extends Error {}
 export class BlogGenerationInProgressError extends Error {}
+export class BlogDailyLimitReachedError extends Error {}
+
+let activeSchedulerJobs: cron.ScheduledTask[] | null = null;
+let schedulerStartedAt: Date | null = null;
 
 type GenerationStageLogger = (stage: string) => Promise<void>;
 
@@ -354,6 +359,65 @@ export async function ollamaGenerate(
   throw lastError instanceof Error ? lastError : new Error("Ollama article generation failed.");
 }
 
+export async function checkOllamaConnection(
+  options: {
+    env?: NodeJS.ProcessEnv;
+    fetcher?: typeof fetch;
+    now?: () => Date;
+  } = {},
+) {
+  const env = options.env ?? process.env;
+  const baseUrl = env["OLLAMA_BASE_URL"]?.trim().replace(/\/$/, "");
+  const model = env["OLLAMA_MODEL"]?.trim();
+  const token = env["OLLAMA_PROXY_TOKEN"]?.trim();
+  const checkedAt = options.now?.() ?? new Date();
+  const started = Date.now();
+  const errorResult = (error: string) => ({
+    ok: false as const,
+    checkedAt,
+    latencyMs: Date.now() - started,
+    model: model || null,
+    error: error.slice(0, 500),
+  });
+  if (!baseUrl) return errorResult("OLLAMA_BASE_URL is missing on the backend.");
+  if (!model) return errorResult("OLLAMA_MODEL is missing on the backend.");
+  if (!token) return errorResult("OLLAMA_PROXY_TOKEN is missing on the backend.");
+  try {
+    const response = await (options.fetcher ?? fetch)(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        keep_alive: "0",
+        options: { num_predict: 1 },
+        messages: [{ role: "user", content: "Reply with OK." }],
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (response.status === 401 || response.status === 403)
+      return errorResult(`Ollama proxy authentication failed (HTTP ${response.status}).`);
+    if (!response.ok) return errorResult(`Ollama endpoint returned HTTP ${response.status}.`);
+    const payload = (await response.json()) as { message?: { content?: unknown } };
+    if (typeof payload.message?.content !== "string" || !payload.message.content.trim())
+      return errorResult("Ollama returned an empty response to the connectivity check.");
+    return {
+      ok: true as const,
+      checkedAt,
+      latencyMs: Date.now() - started,
+      model,
+      error: null,
+    };
+  } catch (error) {
+    let message = safeErrorMessage(error, 500);
+    message = message.replaceAll(token, "[redacted]");
+    return errorResult(`Ollama connection failed: ${message}`);
+  }
+}
+
 async function chooseTopic(now: Date) {
   const history = await Blog.find({ status: { $in: ["published", "generating"] } })
     .sort({ createdAt: -1 })
@@ -388,6 +452,70 @@ function dateKey(date: Date, timeZone: string) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+function localDateTimeToInstant(date: string, time: string, timeZone: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const target = Date.UTC(year!, month! - 1, day!, hour!, minute!);
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  let candidate = target;
+  for (let iteration = 0; iteration < 3; iteration += 1) {
+    const parts = formatter.formatToParts(new Date(candidate));
+    const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+    const represented = Date.UTC(
+      Number(values["year"]),
+      Number(values["month"]) - 1,
+      Number(values["day"]),
+      Number(values["hour"]),
+      Number(values["minute"]),
+    );
+    candidate = target - (represented - candidate);
+  }
+  return new Date(candidate);
+}
+
+export function getNextScheduledBlogAt(
+  now = new Date(),
+  timeZone = "Asia/Kolkata",
+  times = ["09:00", "14:00", "19:00"],
+) {
+  const today = dateKey(now, timeZone);
+  const [year, month, day] = today.split("-").map(Number);
+  const candidates: Date[] = [];
+  for (let offset = 0; offset < 8; offset += 1) {
+    const dayDate = new Date(Date.UTC(year!, month! - 1, day! + offset));
+    const localDate = `${dayDate.getUTCFullYear()}-${String(dayDate.getUTCMonth() + 1).padStart(2, "0")}-${String(dayDate.getUTCDate()).padStart(2, "0")}`;
+    for (const time of times) {
+      const candidate = localDateTimeToInstant(localDate, time, timeZone);
+      if (candidate.getTime() > now.getTime()) candidates.push(candidate);
+    }
+    if (candidates.length) break;
+  }
+  return candidates.sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+}
+
+export function getBlogSchedulerStatus(now = new Date()) {
+  const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
+  const times = setting("BLOG_SCHEDULE_TIMES", "09:00,14:00,19:00")
+    .split(",")
+    .map((value) => value.trim());
+  return {
+    running: activeSchedulerJobs !== null,
+    startedAt: schedulerStartedAt,
+    jobCount: activeSchedulerJobs?.length ?? 0,
+    nextScheduledAt: getNextScheduledBlogAt(now, timeZone, times),
+    timeZone,
+    times,
+  };
+}
+
 export function getScheduledBlogSlot(
   now: Date,
   timeZone = "Asia/Kolkata",
@@ -415,9 +543,50 @@ async function acquireLease(key: string) {
       { upsert: true, new: true },
     );
     return lease?.owner === owner ? owner : null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === 11000
+    )
+      return null;
+    throw new Error(`Could not acquire MongoDB job lease '${key}': ${safeErrorMessage(error)}`);
   }
+}
+
+function dailyLimit() {
+  const value = Number(setting("BLOG_DAILY_LIMIT", "3"));
+  if (!Number.isInteger(value) || value < 1 || value > 3)
+    throw new Error("BLOG_DAILY_LIMIT must be an integer between 1 and 3.");
+  return value;
+}
+
+export async function countPublishedBlogsToday(
+  now = new Date(),
+  timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata"),
+) {
+  const today = dateKey(now, timeZone);
+  return Blog.countDocuments({
+    status: "published",
+    $expr: {
+      $eq: [
+        { $dateToString: { format: "%Y-%m-%d", date: "$publishedAt", timezone: timeZone } },
+        today,
+      ],
+    },
+  });
+}
+
+export function assertDailyPublicationCapacity(
+  publishedToday: number,
+  requested: number,
+  limit = dailyLimit(),
+) {
+  if (publishedToday + requested > limit)
+    throw new BlogDailyLimitReachedError(
+      `Only ${Math.max(0, limit - publishedToday)} article(s) remain under today's publishing limit.`,
+    );
 }
 
 async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
@@ -428,6 +597,12 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       return { skipped: true, reason: "slot-already-published", blog: existing };
   }
   const now = new Date();
+  if ((await countPublishedBlogsToday(now)) >= dailyLimit()) {
+    if (scheduledKey) return { skipped: true, reason: "daily-limit-reached" };
+    throw new BlogDailyLimitReachedError(
+      `The daily publishing limit of ${dailyLimit()} article(s) has been reached.`,
+    );
+  }
   console.info("[blog-automation] Topic selection started", { slotKey: scheduledKey ?? "manual" });
   const selected = await chooseTopic(now);
   console.info("[blog-automation] Topic selected", {
@@ -624,9 +799,117 @@ async function generateForSlot(slotKey: string, createdBy?: string) {
   }
 }
 
+function scheduledInstant(scheduledKey: string) {
+  const match = /^(\d{4}-\d{2}-\d{2}):(\d{2}:\d{2})$/.exec(scheduledKey);
+  if (!match) throw new Error("Invalid persisted blog schedule key.");
+  return localDateTimeToInstant(match[1]!, match[2]!, setting("BLOG_TIMEZONE", "Asia/Kolkata"));
+}
+
+async function runTrackedScheduledSlot(scheduledKey: string) {
+  const scheduledAt = scheduledInstant(scheduledKey);
+  const prior = await BlogAutomationRun.findOne({ scheduledKey }).lean();
+  if (prior?.status === "published")
+    return { skipped: true, reason: "slot-already-published" as const };
+  if (prior?.status === "failed" && (prior.attempts ?? 0) >= 6)
+    return { skipped: true, reason: "retry-limit-reached" as const };
+
+  const settingDoc = await BlogAutomationSettings.findById("global").lean();
+  const enabled = settingDoc?.enabled ?? setting("BLOG_AUTOMATION_ENABLED", "false") === "true";
+  if (!enabled) {
+    if (prior?.status === "skipped" && prior.skipReason === "automation-disabled")
+      return { skipped: true, reason: "automation-disabled" as const };
+    const existingBlog = await Blog.findOne({ scheduledKey, status: "published" }).lean();
+    if (existingBlog) {
+      await BlogAutomationRun.findOneAndUpdate(
+        { scheduledKey },
+        {
+          $set: {
+            scheduledAt,
+            status: "published",
+            blogId: existingBlog._id,
+            blogSlug: existingBlog.slug,
+            githubCommitStatus: existingBlog.githubCommitStatus,
+            githubCommitSha: existingBlog.githubCommitSha,
+            githubCommitUrl: existingBlog.githubCommitUrl,
+            finishedAt: existingBlog.publishedAt ?? new Date(),
+            error: null,
+            skipReason: null,
+          },
+        },
+        { upsert: true, new: true },
+      );
+      return { skipped: true, reason: "slot-already-published" as const, blog: existingBlog };
+    }
+    await BlogAutomationRun.findOneAndUpdate(
+      { scheduledKey },
+      {
+        $set: {
+          scheduledAt,
+          status: "skipped",
+          finishedAt: new Date(),
+          skipReason: "automation-disabled",
+          error: null,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    return { skipped: true, reason: "automation-disabled" as const };
+  }
+
+  const start = new Date();
+  await BlogAutomationRun.findOneAndUpdate(
+    { scheduledKey },
+    {
+      $set: {
+        scheduledAt,
+        status: "running",
+        startedAt: start,
+        finishedAt: null,
+        error: null,
+        skipReason: null,
+      },
+      $inc: { attempts: 1 },
+    },
+    { upsert: true, new: true },
+  );
+  try {
+    if (!setting("OLLAMA_BASE_URL", ""))
+      throw new Error("OLLAMA_BASE_URL is missing on the backend.");
+    if (!setting("OLLAMA_MODEL", "")) throw new Error("OLLAMA_MODEL is missing on the backend.");
+    if (!process.env["OLLAMA_PROXY_TOKEN"]?.trim())
+      throw new Error("OLLAMA_PROXY_TOKEN is missing on the backend.");
+    const result = await generateForSlot(scheduledKey);
+    const blog = result.blog ?? (await Blog.findOne({ scheduledKey }).lean());
+    const status = blog?.status === "published" ? "published" : "skipped";
+    const skipReason = result.skipped ? result.reason : undefined;
+    await BlogAutomationRun.updateOne(
+      { scheduledKey },
+      {
+        $set: {
+          status,
+          finishedAt: new Date(),
+          blogId: blog?._id,
+          blogSlug: blog?.slug,
+          githubCommitStatus: blog?.githubCommitStatus,
+          githubCommitSha: blog?.githubCommitSha,
+          githubCommitUrl: blog?.githubCommitUrl,
+          skipReason: skipReason ?? null,
+          error: blog?.githubCommitStatus === "failed" ? blog.githubCommitError : null,
+        },
+      },
+    );
+    return result;
+  } catch (error) {
+    const message = safeErrorMessage(error, 900);
+    await BlogAutomationRun.updateOne(
+      { scheduledKey },
+      { $set: { status: "failed", finishedAt: new Date(), error: message, skipReason: null } },
+    );
+    throw error;
+  }
+}
+
 export async function generateScheduledBlog(now = new Date()) {
-  if (!setting("OLLAMA_BASE_URL", "") || !setting("OLLAMA_MODEL", ""))
-    return { skipped: true, reason: "ollama-not-configured" };
   const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
   const times = setting("BLOG_SCHEDULE_TIMES", "09:00,14:00,19:00")
     .split(",")
@@ -637,10 +920,7 @@ export async function generateScheduledBlog(now = new Date()) {
   const owner = await acquireLease(leaseKey);
   if (!owner) return { skipped: true, reason: "slot-locked-or-complete" };
   try {
-    const enabled = await BlogAutomationSettings.findById("global").lean();
-    if ((enabled?.enabled ?? setting("BLOG_AUTOMATION_ENABLED", "false") === "true") !== true)
-      return { skipped: true, reason: "automation-disabled" };
-    return await generateForSlot(scheduledKey);
+    return await runTrackedScheduledSlot(scheduledKey);
   } finally {
     await JobLease.updateOne(
       { _id: leaseKey, owner },
@@ -650,13 +930,6 @@ export async function generateScheduledBlog(now = new Date()) {
 }
 
 async function processDueSlots() {
-  if (!setting("OLLAMA_BASE_URL", "") || !setting("OLLAMA_MODEL", "")) return;
-  if ((await BlogAutomationSettings.findById("global").lean())?.enabled === false) return;
-  if (
-    setting("BLOG_AUTOMATION_ENABLED", "false") !== "true" &&
-    !(await BlogAutomationSettings.exists({ _id: "global", enabled: true }))
-  )
-    return;
   const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
   const currentTime = new Intl.DateTimeFormat("en-GB", {
     timeZone,
@@ -670,20 +943,51 @@ async function processDueSlots() {
     .map((value) => value.trim());
   for (const time of times.filter((slot) => slot <= currentTime)) {
     const scheduledKey = `${today}:${time}`;
-    const state = await Blog.findOne({ scheduledKey })
-      .select("status generationAttempts updatedAt")
-      .lean();
+    const [state, execution] = await Promise.all([
+      Blog.findOne({ scheduledKey }).select("status generationAttempts updatedAt").lean(),
+      BlogAutomationRun.findOne({ scheduledKey }).lean(),
+    ]);
+    if (state?.status === "published" || execution?.status === "published") {
+      if (!execution && state) {
+        const publishedBlog = await Blog.findOne({ scheduledKey }).lean();
+        if (publishedBlog)
+          await BlogAutomationRun.findOneAndUpdate(
+            { scheduledKey },
+            {
+              $set: {
+                scheduledAt: scheduledInstant(scheduledKey),
+                status: "published",
+                finishedAt: publishedBlog.publishedAt ?? new Date(),
+                blogId: publishedBlog._id,
+                blogSlug: publishedBlog.slug,
+                githubCommitStatus: publishedBlog.githubCommitStatus,
+                githubCommitSha: publishedBlog.githubCommitSha,
+                githubCommitUrl: publishedBlog.githubCommitUrl,
+              },
+            },
+            { upsert: true, new: true },
+          );
+      }
+      continue;
+    }
     if (
-      state?.status === "published" ||
+      execution?.skipReason === "daily-limit-reached" ||
+      (execution?.status === "failed" && (execution.attempts ?? 0) >= 6) ||
       (state?.status === "failed" && (state.generationAttempts ?? 0) >= 6)
     )
       continue;
     if (state?.status === "generating" && Date.now() - state.updatedAt.getTime() < 15 * 60_000)
       continue;
+    if (
+      execution?.status === "running" &&
+      execution.startedAt &&
+      Date.now() - execution.startedAt.getTime() < 15 * 60_000
+    )
+      continue;
     const owner = await acquireLease(`blog-generation-${scheduledKey}`);
     if (!owner) continue;
     try {
-      await generateForSlot(scheduledKey);
+      await runTrackedScheduledSlot(scheduledKey);
     } catch (error) {
       console.error("[blog-automation] Retry of due slot failed", {
         scheduledKey,
@@ -701,26 +1005,39 @@ async function processDueSlots() {
 export async function generateManualBlogs(count: number, createdBy: string) {
   if (!Number.isInteger(count) || count < 1 || count > 3)
     throw new Error("Generate between one and three articles per manual request.");
-  const results = [];
-  for (let index = 0; index < count; index += 1) {
-    results.push(await generateForSlot("", createdBy));
+  await connectMongo();
+  const leaseKey = "blog-generation-global";
+  const owner = await acquireLease(leaseKey);
+  if (!owner) throw new BlogGenerationInProgressError("A blog generation is already in progress.");
+  try {
+    const limit = dailyLimit();
+    const publishedToday = await countPublishedBlogsToday();
+    assertDailyPublicationCapacity(publishedToday, count, limit);
+    const results = [];
+    for (let index = 0; index < count; index += 1) {
+      results.push(await generateForSlotUnlocked("", createdBy));
+    }
+    return results;
+  } finally {
+    await JobLease.updateOne(
+      { _id: leaseKey, owner },
+      { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
+    );
   }
-  return results;
 }
 
 export async function startBlogAutomation() {
+  if (activeSchedulerJobs) {
+    console.warn("[blog-automation] Scheduler already started; duplicate initialization ignored.");
+    return activeSchedulerJobs;
+  }
   const times = setting("BLOG_SCHEDULE_TIMES", "09:00,14:00,19:00")
     .split(",")
     .map((value) => value.trim());
   const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
-  if (
-    times.length !== 3 ||
-    new Set(times).size !== 3 ||
-    Number(setting("BLOG_DAILY_LIMIT", "3")) !== 3
-  )
-    throw new Error(
-      "Configure exactly three unique BLOG_SCHEDULE_TIMES and set BLOG_DAILY_LIMIT=3.",
-    );
+  dailyLimit();
+  if (times.length !== 3 || new Set(times).size !== 3)
+    throw new Error("Configure exactly three unique BLOG_SCHEDULE_TIMES.");
   for (const time of times) {
     const match = /^(\d{2}):(\d{2})$/.exec(time);
     if (
@@ -742,10 +1059,7 @@ export async function startBlogAutomation() {
       `${minute} ${hour} * * *`,
       () => {
         void generateScheduledBlog().catch((error) =>
-          console.error(
-            "[blog-automation] Scheduled execution error",
-            error instanceof Error ? error.message : "Unknown error",
-          ),
+          console.error("[blog-automation] Scheduled execution error", safeErrorMessage(error)),
         );
       },
       { timezone: timeZone, noOverlap: true },
@@ -759,7 +1073,7 @@ export async function startBlogAutomation() {
         void processDueSlots().catch((error) =>
           console.error(
             "[blog-automation] Scheduled slot recovery failed",
-            error instanceof Error ? error.message : "Unknown error",
+            safeErrorMessage(error),
           ),
         );
       },
@@ -779,10 +1093,7 @@ export async function startBlogAutomation() {
     ),
   );
   void processDueSlots().catch((error) =>
-    console.error(
-      "[blog-automation] Startup recovery failed",
-      error instanceof Error ? error.message : "Unknown error",
-    ),
+    console.error("[blog-automation] Startup recovery failed", safeErrorMessage(error)),
   );
   void processPendingBlogGithubCommits().catch((error) =>
     console.error(
@@ -794,8 +1105,16 @@ export async function startBlogAutomation() {
     times,
     timeZone,
     model: setting("OLLAMA_MODEL", "not configured"),
+    ollamaConfigured: Boolean(
+      setting("OLLAMA_BASE_URL", "") &&
+      setting("OLLAMA_MODEL", "") &&
+      process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
+    ),
+    githubConfigured: isGitHubConfigured(),
   });
-  return jobs;
+  activeSchedulerJobs = jobs;
+  schedulerStartedAt = new Date();
+  return activeSchedulerJobs;
 }
 
 export const blogAutomationCategories = categories;

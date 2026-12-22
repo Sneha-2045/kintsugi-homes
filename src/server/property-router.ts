@@ -4,6 +4,7 @@ import { authenticate, requireRole, type AuthenticatedRequest } from "./auth-rou
 import { connectMongo } from "./mongo.ts";
 import { Favorite, ListingIssueReport, PropertyModel } from "./models.ts";
 import { enqueuePropertyAnalysis } from "./property-intelligence.service.ts";
+import { scheduleConciergePropertyRefresh } from "./concierge-embedding.ts";
 import {
   calculatePricePerSqft,
   calculateTargetOffer,
@@ -195,6 +196,7 @@ router.post(
     const input = propertyInput.parse(request.body);
     const user = (request as AuthenticatedRequest).authUser!;
     const doc = await PropertyModel.create(propertyDocument(input, user.id));
+    scheduleConciergePropertyRefresh(String(doc._id));
     void enqueuePropertyAnalysis(String(doc._id)).catch((error) => console.error("[property-intelligence] Could not queue new listing", error));
     return response.status(201).json({ property: propertyRow(doc.toObject()) });
   }),
@@ -214,7 +216,10 @@ router.patch(
       { $set: propertyDocument(input) },
       { new: true, runValidators: true },
     ).lean();
-    if (doc) void enqueuePropertyAnalysis(String(doc._id)).catch((error) => console.error("[property-intelligence] Could not queue updated listing", error));
+    if (doc) {
+      scheduleConciergePropertyRefresh(String(doc._id));
+      void enqueuePropertyAnalysis(String(doc._id)).catch((error) => console.error("[property-intelligence] Could not queue updated listing", error));
+    }
     return doc
       ? response.json({ property: propertyRow(doc) })
       : response.status(404).json({ error: "Property not found." });
@@ -229,7 +234,9 @@ router.delete(
     const id = pathParam(request, "id");
     const clauses: Record<string, unknown>[] = [{ legacyId: id }, { sourceListingId: id }];
     if (/^[a-f\d]{24}$/i.test(id)) clauses.push({ _id: id });
-    const result = await PropertyModel.deleteOne({ $or: clauses });
+    const existing = await PropertyModel.findOne({ $or: clauses }).select("_id").lean();
+    const result = existing ? await PropertyModel.deleteOne({ _id: existing._id }) : { deletedCount: 0 };
+    if (result.deletedCount && existing) scheduleConciergePropertyRefresh(String(existing._id));
     return result.deletedCount
       ? response.status(204).end()
       : response.status(404).json({ error: "Property not found." });

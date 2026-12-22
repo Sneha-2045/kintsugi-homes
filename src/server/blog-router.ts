@@ -6,10 +6,13 @@ import {
   resolveAuthUser,
   type AuthenticatedRequest,
 } from "./auth-router.ts";
-import { Blog, BlogAutomationSettings } from "./models.ts";
+import { Blog, BlogAutomationRun, BlogAutomationSettings } from "./models.ts";
 import {
+  BlogDailyLimitReachedError,
   BlogGenerationInProgressError,
   blogAutomationCategories,
+  checkOllamaConnection,
+  getBlogSchedulerStatus,
   generateManualBlogs,
 } from "./blog-automation.service.ts";
 import { isGitHubConfigured } from "./blog-github.service.ts";
@@ -115,7 +118,7 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
       day: "2-digit",
     }).formatToParts(new Date());
     const date = `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
-    const [counts, today, recent, settings] = await Promise.all([
+    const [counts, today, recent, settings, lastExecution] = await Promise.all([
       Blog.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
       Blog.countDocuments({
         status: "published",
@@ -125,6 +128,7 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
       }),
       Blog.find().sort({ updatedAt: -1 }).limit(12).lean(),
       BlogAutomationSettings.findById("global").lean(),
+      BlogAutomationRun.findOne().sort({ scheduledAt: -1, updatedAt: -1 }).lean(),
     ]);
     const totals = Object.fromEntries(counts.map((item) => [item._id, item.count]));
     return response.json({
@@ -142,9 +146,61 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
         process.env["OLLAMA_MODEL"] &&
         process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
       ),
+      ollama: {
+        configured: Boolean(
+          process.env["OLLAMA_BASE_URL"] &&
+          process.env["OLLAMA_MODEL"] &&
+          process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
+        ),
+        lastCheckAt: settings?.lastOllamaCheckAt,
+        lastCheckStatus: settings?.lastOllamaCheckStatus ?? "unknown",
+        lastCheckError: settings?.lastOllamaCheckError,
+        lastCheckLatencyMs: settings?.lastOllamaLatencyMs,
+      },
+      scheduler: {
+        ...getBlogSchedulerStatus(),
+        lastExecution: lastExecution
+          ? {
+              scheduledKey: lastExecution.scheduledKey,
+              status: lastExecution.status,
+              startedAt: lastExecution.startedAt,
+              finishedAt: lastExecution.finishedAt,
+              attempts: lastExecution.attempts,
+              error: lastExecution.error,
+              blogSlug: lastExecution.blogSlug,
+              githubCommitStatus: lastExecution.githubCommitStatus,
+              githubCommitSha: lastExecution.githubCommitSha,
+              githubCommitUrl: lastExecution.githubCommitUrl,
+            }
+          : null,
+      },
       githubConfigured: isGitHubConfigured(),
       recent: recent.map((blog) => publicBlog(blog as Record<string, unknown>, true)),
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/admin/test-ollama", ...admin, async (_request, response, next) => {
+  try {
+    const result = await checkOllamaConnection();
+    await BlogAutomationSettings.findByIdAndUpdate(
+      "global",
+      {
+        $set: {
+          lastOllamaCheckAt: result.checkedAt,
+          lastOllamaCheckStatus: result.ok ? "reachable" : "unreachable",
+          lastOllamaCheckError: result.error,
+          lastOllamaLatencyMs: result.latencyMs,
+        },
+        $setOnInsert: {
+          enabled: process.env["BLOG_AUTOMATION_ENABLED"] === "true",
+        },
+      },
+      { upsert: true, new: true },
+    );
+    return response.json(result);
   } catch (error) {
     return next(error);
   }
@@ -187,6 +243,8 @@ router.post("/generate", ...admin, async (request, response, next) => {
   } catch (error) {
     if (error instanceof BlogGenerationInProgressError)
       return response.status(409).json({ error: error.message });
+    if (error instanceof BlogDailyLimitReachedError)
+      return response.status(429).json({ error: error.message });
     return next(error);
   }
 });
@@ -199,6 +257,8 @@ router.post("/generate-bulk", ...admin, async (request, response, next) => {
   } catch (error) {
     if (error instanceof BlogGenerationInProgressError)
       return response.status(409).json({ error: error.message });
+    if (error instanceof BlogDailyLimitReachedError)
+      return response.status(429).json({ error: error.message });
     return next(error);
   }
 });

@@ -26,10 +26,13 @@
     "test:ai-services": "node --experimental-strip-types --test src/server/property-service.test.ts",
     "test:chat-assistant": "node --experimental-strip-types --test src/server/chat-assistant.service.test.ts src/server/property-service.test.ts src/lib/investment-calculators.test.ts",
     "test:blog-automation": "node --experimental-strip-types --test src/server/blog-automation.service.test.ts src/server/blog-github.service.test.ts",
-    "test:investment-calculators": "node --experimental-strip-types --test src/lib/investment-calculators.test.ts"
+    "test:investment-calculators": "node --experimental-strip-types --test src/lib/investment-calculators.test.ts",
+    "test:concierge": "node --experimental-strip-types --experimental-transform-types --test src/server/concierge.test.ts scripts/concierge-ui.test.mjs",
+    "prepare:concierge": "node --experimental-strip-types --experimental-transform-types scripts/prepare-concierge-model.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
+    "@huggingface/transformers": "^4.3.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.8",

@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  assertDailyPublicationCapacity,
+  checkOllamaConnection,
+  getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
+  BlogDailyLimitReachedError,
   ollamaGenerate,
   validateGeneratedArticle,
 } from "./blog-automation.service.ts";
+import { BlogAutomationRun } from "./models.ts";
 
 const longArticle = Array.from(
   { length: 30 },
@@ -66,6 +71,70 @@ test("topic selection duplicate guard rejects a previously published close topic
     ]),
     false,
   );
+});
+
+test("manual and scheduled publishing honor the configured daily cap", () => {
+  assert.doesNotThrow(() => assertDailyPublicationCapacity(1, 2, 3));
+  assert.throws(
+    () => assertDailyPublicationCapacity(2, 2, 3),
+    (error: unknown) => error instanceof BlogDailyLimitReachedError,
+  );
+});
+
+test("next scheduled run reports the next Asia/Kolkata wall-clock slot", () => {
+  const now = new Date("2026-12-18T03:30:00.000Z"); // 09:00 IST
+  assert.equal(getNextScheduledBlogAt(now)?.toISOString(), "2026-12-18T08:30:00.000Z");
+});
+
+test("Ollama connectivity check verifies the protected chat endpoint without running article generation", async () => {
+  let calls = 0;
+  const result = await checkOllamaConnection({
+    env: {
+      OLLAMA_BASE_URL: "https://ollama-proxy.example/",
+      OLLAMA_MODEL: "llama3.1:8b",
+      OLLAMA_PROXY_TOKEN: "probe-token",
+    } as NodeJS.ProcessEnv,
+    fetcher: (async (input, init) => {
+      calls += 1;
+      assert.equal(String(input), "https://ollama-proxy.example/api/chat");
+      assert.equal(init?.method, "POST");
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer probe-token");
+      const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      assert.equal(payload["model"], "llama3.1:8b");
+      assert.equal(payload["stream"], false);
+      assert.equal(payload["keep_alive"], "0");
+      return Response.json({ message: { content: "OK" } });
+    }) as typeof fetch,
+    now: () => new Date("2026-12-18T00:00:00Z"),
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.ok, true);
+});
+
+test("Ollama connectivity check reports unreachable/auth failures without leaking the token", async () => {
+  const result = await checkOllamaConnection({
+    env: {
+      OLLAMA_BASE_URL: "https://ollama-proxy.example",
+      OLLAMA_MODEL: "llama3.1:8b",
+      OLLAMA_PROXY_TOKEN: "never-log-this-token",
+    } as NodeJS.ProcessEnv,
+    fetcher: (async () => new Response("Unauthorized", { status: 401 })) as typeof fetch,
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /authentication failed \(HTTP 401\)/);
+  assert.equal((result.error ?? "").includes("never-log-this-token"), false);
+});
+
+test("persistent scheduler execution schema records schedule state and retries", async () => {
+  const run = new BlogAutomationRun({
+    scheduledKey: "2026-12-18:09:00",
+    scheduledAt: new Date("2026-12-18T03:30:00Z"),
+    status: "failed",
+    attempts: 2,
+    error: "Ollama endpoint unavailable",
+  });
+  await run.validate();
+  assert.equal(run.collection.collectionName, "blogAutomationRuns");
 });
 
 test("Ollama chat requests require the proxy token and do not retry authentication failures", async () => {

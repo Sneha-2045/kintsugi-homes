@@ -69,7 +69,7 @@ function ownerFilter(
   identity: { user: { id: string } | undefined; visitorId: string },
 ) {
   const owner = identity.user ? { userId: identity.user.id } : { visitorId: identity.visitorId };
-  return { _id: sessionId, expiresAt: { $gt: new Date() }, ...owner };
+  return { _id: sessionId, expiresAt: { $gt: new Date() }, "context.concierge": { $ne: true }, ...owner };
 }
 
 async function ensureConversation(
@@ -93,6 +93,7 @@ router.get("/session", async (request, response, next) => {
     const who = await identity(request, response);
     const existing = await ChatSession.findOne({
       ...(who.user ? { userId: who.user.id } : { visitorId: who.visitorId }),
+      "context.concierge": { $ne: true },
       expiresAt: { $gt: new Date() },
     })
       .sort({ updatedAt: -1 })
@@ -234,7 +235,9 @@ export async function mongoRateLimit(request: Request, response: Response, next:
       return response.status(403).json({ error: "Origin not allowed." });
     const windowMs = 60_000;
     const startMs = Math.floor(Date.now() / windowMs) * windowMs;
-    const routeKey = request.baseUrl.includes("/auth")
+    const routeKey = request.baseUrl.includes("/ai-concierge")
+      ? request.baseUrl + "/" + (request.path.split("/")[1] ?? "")
+      : request.baseUrl.includes("/auth")
       ? request.baseUrl + request.path
       : request.baseUrl;
     const key = digest((request.ip || "unknown") + "|" + routeKey);
@@ -254,7 +257,7 @@ export async function mongoRateLimit(request: Request, response: Response, next:
         { new: true },
       ).lean();
     }
-    const max = request.baseUrl.includes("/chat")
+    const max = request.baseUrl.includes("/chat") || (request.baseUrl.includes("/ai-concierge") && ["/chat", "/search"].includes(request.path))
       ? 15
       : request.baseUrl.includes("/auth") && request.path.includes("password-reset")
         ? 5

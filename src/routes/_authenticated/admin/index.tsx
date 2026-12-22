@@ -5,6 +5,7 @@ import { Badge } from "@/components/common/Badge";
 import { Button } from "@/components/common/Button";
 import { PageShell } from "@/components/layout/PageShell";
 import { PropertyIntelligence } from "@/components/admin/PropertyIntelligence";
+import { ConciergeAnalytics } from "@/components/admin/ConciergeAnalytics";
 import { fetchAdminProperties, isCurrentUserAdmin } from "@/lib/property-db";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
@@ -75,6 +76,7 @@ function List() {
         </Button>
       </div>
 
+      <ConciergeAnalytics />
       <PropertyIntelligence />
 
       {error ? <p className="text-sm text-destructive">{(error as Error).message}</p> : null}

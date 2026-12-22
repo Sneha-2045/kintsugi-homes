@@ -10,6 +10,20 @@ services:
     envVars:
       - key: CLIENT_URL
         value: https://rylestate.com
+      - key: AI_PROPERTY_CONCIERGE_ENABLED
+        value: "true"
+      - key: AI_EMBEDDING_MODEL
+        value: Xenova/all-MiniLM-L6-v2
+      - key: AI_EMBEDDING_DEVICE
+        value: cpu
+      - key: AI_EMBEDDING_CACHE_ENABLED
+        value: "true"
+      - key: AI_EMBEDDING_BATCH_SIZE
+        value: "16"
+      - key: AI_CONCIERGE_MAX_RESULTS
+        value: "20"
+      - key: AI_CONCIERGE_SESSION_TTL
+        value: "86400"
       - key: APP_BASE_URL
         value: https://rylestate.com
       - key: MONGODB_URI

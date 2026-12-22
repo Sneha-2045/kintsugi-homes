@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { authenticate, type AuthenticatedRequest } from "./auth-router.ts";
-import { Booking, PropertyModel } from "./models.ts";
+import { Booking, ChatSession, PropertyModel } from "./models.ts";
+import { recordConciergeEvent } from "./concierge-analytics.ts";
 
 const router = Router();
 const bookingId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid booking ID.");
@@ -11,6 +12,7 @@ const createBooking = z
     bookingType: z.enum(["viewing", "consultation"]),
     bookingDate: z.string().datetime(),
     note: z.string().trim().max(2000).optional(),
+    conciergeSessionId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   })
   .strict();
 
@@ -32,11 +34,16 @@ router.post("/", authenticate, async (request, response, next) => {
     const body = createBooking.parse(request.body);
     const property = await propertyId(body.propertyId);
     if (!property) return response.status(404).json({ error: "Property not found." });
+    const user = userId(request as AuthenticatedRequest);
+    if (body.conciergeSessionId && !await ChatSession.exists({
+      _id: body.conciergeSessionId, userId: user, "context.concierge": true,
+      "context.recommendedIds": String(property._id), expiresAt: { $gt: new Date() },
+    })) return response.status(400).json({ error: "Concierge conversation not found." });
     const date = new Date(body.bookingDate);
     if (date.getTime() <= Date.now())
       return response.status(400).json({ error: "Choose a future booking time." });
     const booking = await Booking.create({
-      userId: userId(request as AuthenticatedRequest),
+      userId: user,
       propertyId: property._id,
       bookingType: body.bookingType,
       bookingDate: date,
@@ -45,6 +52,9 @@ router.post("/", authenticate, async (request, response, next) => {
       paymentStatus: "not_required",
       bookingStatus: "requested",
       ...(body.note ? { note: body.note } : {}),
+    });
+    if (body.conciergeSessionId) await recordConciergeEvent("enquiry", {
+      sessionId: body.conciergeSessionId, propertyId: property._id,
     });
     return response.status(201).json({ booking });
   } catch (error) {

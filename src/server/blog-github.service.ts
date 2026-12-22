@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Blog, JobLease } from "./models.ts";
+import { Blog, BlogAutomationRun, JobLease } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
 
 type GitHubBlog = {
@@ -13,6 +13,7 @@ type GitHubBlog = {
   category: string;
   publishedAt?: Date | string;
   content: string;
+  scheduledKey?: string;
   githubCommitStatus?: string;
   githubCommitAttempts?: number;
   githubNextAttemptAt?: Date;
@@ -269,10 +270,26 @@ export async function syncPublishedBlogToGitHub(blogId: string) {
     const blog = (await Blog.findById(blogId).lean()) as GitHubBlog | null;
     if (!blog) return { status: "missing" as const };
     if (blog.status !== "published") return { status: "not-published" as const };
-    return await runGitHubCommitForPublishedBlog(blog, {
+    const result = await runGitHubCommitForPublishedBlog(blog, {
       updateBlog: (id, update) => Blog.updateOne({ _id: id }, update),
       commitFile: (record) => commitBlogMarkdownToGitHub(record),
     });
+    if (blog.scheduledKey && (result.status === "committed" || result.status === "failed")) {
+      await BlogAutomationRun.updateOne(
+        { scheduledKey: blog.scheduledKey },
+        {
+          $set: {
+            status: "published",
+            githubCommitStatus: result.status,
+            githubCommitSha: result.status === "committed" ? result.sha : null,
+            githubCommitUrl: result.status === "committed" ? result.url : null,
+            error: result.status === "failed" ? result.error : null,
+            finishedAt: new Date(),
+          },
+        },
+      );
+    }
+    return result;
   } finally {
     await JobLease.updateOne(
       { _id: leaseKey, owner },

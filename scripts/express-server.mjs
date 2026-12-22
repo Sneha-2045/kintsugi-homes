@@ -35,6 +35,8 @@ import {
 } from "../src/server/property-sync.service.ts";
 import { blogRouter } from "../src/server/blog-router.ts";
 import { startBlogAutomation } from "../src/server/blog-automation.service.ts";
+import { conciergeRouter } from "../src/server/concierge-router.ts";
+import { refreshConciergeEmbeddings } from "../src/server/concierge-embedding.ts";
 
 const app = express();
 const port = Number.parseInt(process.env["PORT"] ?? "3000", 10);
@@ -101,6 +103,7 @@ app.get("/__health", (_request, response) => {
 app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), stripeWebhook);
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
+app.use("/api/ai-concierge", express.json({ limit: "16kb" }), mongoRateLimit, conciergeRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
 app.use(
   "/api/admin/property-intelligence",
@@ -133,6 +136,16 @@ app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRoute
 app.use("/api/blogs", express.json({ limit: "256kb" }), mongoRateLimit, blogRouter);
 
 const blogAutomationJobs = await startBlogAutomation();
+const refreshConciergeCache = () => {
+  if (process.env["AI_PROPERTY_CONCIERGE_ENABLED"] === "false") return;
+  void refreshConciergeEmbeddings().catch(() =>
+    console.warn("[concierge] Embedding refresh failed; keyword search remains available."),
+  );
+};
+const conciergeWarmup = setTimeout(refreshConciergeCache, 60_000);
+conciergeWarmup.unref();
+const conciergeRefresh = setInterval(refreshConciergeCache, 6 * 60 * 60_000);
+conciergeRefresh.unref();
 
 const agentSyncDays = Number(process.env["AGENT_SYNC_INTERVAL_DAYS"] ?? 7);
 const intelligenceInterval = setInterval(() => {
@@ -249,6 +262,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     });
     shutdownPromise = new Promise((resolve) => {
       for (const job of blogAutomationJobs) job.stop();
+      clearTimeout(conciergeWarmup);
+      clearInterval(conciergeRefresh);
       server.close((serverError) => {
         void mongoose
           .disconnect()

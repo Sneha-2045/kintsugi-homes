@@ -16,6 +16,7 @@ import { Footer } from "@/components/layout/Footer";
 import { BackToTop } from "@/components/layout/BackToTop";
 import { PropertyComparisonProvider } from "@/components/property/PropertyComparison";
 import { AIAssistant } from "@/components/ai/AIAssistant";
+import { AIConcierge } from "@/components/ai-concierge/AIConcierge";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 
 function NotFoundComponent() {
@@ -180,6 +181,7 @@ function RootComponent() {
           <Footer />
           <BackToTop />
           <AIAssistant />
+          <AIConcierge />
         </PropertyComparisonProvider>
       </AuthProvider>
     </QueryClientProvider>

@@ -43,6 +43,31 @@ type Stats = {
   scheduleTimes: string[];
   modelConfigured: boolean;
   githubConfigured: boolean;
+  scheduler: {
+    running: boolean;
+    startedAt?: string | null;
+    jobCount: number;
+    nextScheduledAt?: string | null;
+    lastExecution: null | {
+      scheduledKey: string;
+      status: string;
+      startedAt?: string;
+      finishedAt?: string;
+      attempts: number;
+      error?: string;
+      blogSlug?: string;
+      githubCommitStatus?: string;
+      githubCommitSha?: string;
+      githubCommitUrl?: string;
+    };
+  };
+  ollama: {
+    configured: boolean;
+    lastCheckAt?: string;
+    lastCheckStatus: "reachable" | "unreachable" | "unknown";
+    lastCheckError?: string;
+    lastCheckLatencyMs?: number;
+  };
 };
 type GenerationResult = {
   blog: {
@@ -95,6 +120,7 @@ function BlogAutomation() {
   const { data: stats } = useQuery({
     queryKey: ["admin-blog-stats"],
     queryFn: () => api<Stats>("/api/blogs/admin/stats"),
+    refetchInterval: 30_000,
   });
   const refresh = () =>
     Promise.all([
@@ -116,6 +142,14 @@ function BlogAutomation() {
     mutationFn: (enabled: boolean) =>
       api("/api/blogs/admin/automation", { method: "PUT", body: JSON.stringify({ enabled }) }),
     onSuccess: refresh,
+  });
+  const testOllama = useMutation({
+    mutationFn: () =>
+      api<{ ok: boolean; checkedAt: string; latencyMs: number; error: string | null }>(
+        "/api/blogs/admin/test-ollama",
+        { method: "POST", body: "{}" },
+      ),
+    onSettled: () => void refresh(),
   });
   const update = useMutation({
     mutationFn: ({ id, values }: { id: string; values: Partial<BlogItem> }) =>
@@ -167,11 +201,25 @@ function BlogAutomation() {
               </p>
               <p className="mt-1 text-sm">
                 Ollama{" "}
-                {stats.modelConfigured
-                  ? "is configured"
-                  : "needs an Ollama URL, model, and proxy token before generation can work"}
+                {stats.ollama.lastCheckStatus === "reachable"
+                  ? `is reachable (${stats.ollama.lastCheckLatencyMs ?? "?"} ms)`
+                  : stats.ollama.lastCheckStatus === "unreachable"
+                    ? "is unreachable; see the last check error below"
+                    : stats.modelConfigured
+                      ? "is configured; connectivity has not been verified from this server"
+                      : "needs an Ollama URL, model, and proxy token before generation can work"}
                 .
               </p>
+              {stats.ollama.lastCheckAt ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Last Ollama check: {new Date(stats.ollama.lastCheckAt).toLocaleString()}
+                </p>
+              ) : null}
+              {stats.ollama.lastCheckError ? (
+                <p role="status" className="mt-1 text-sm text-destructive">
+                  {stats.ollama.lastCheckError}
+                </p>
+              ) : null}
               <p className="mt-1 text-sm">
                 GitHub publishing{" "}
                 {stats.githubConfigured
@@ -179,8 +227,64 @@ function BlogAutomation() {
                   : "needs a backend token and repository settings"}
                 .
               </p>
+              <p className="mt-2 text-sm">
+                Scheduler: {stats.scheduler.running ? "running" : "not running"} ·{" "}
+                {stats.scheduler.jobCount} jobs
+                {stats.scheduler.startedAt
+                  ? ` · started ${new Date(stats.scheduler.startedAt).toLocaleString()}`
+                  : ""}
+              </p>
+              <p className="mt-1 text-sm">
+                Next scheduled run:{" "}
+                {stats.scheduler.nextScheduledAt
+                  ? new Date(stats.scheduler.nextScheduledAt).toLocaleString()
+                  : "unavailable"}
+              </p>
+              {stats.scheduler.lastExecution ? (
+                <div className="mt-1 text-sm">
+                  <p>
+                    Last execution: {stats.scheduler.lastExecution.status} ·{" "}
+                    {stats.scheduler.lastExecution.scheduledKey} ·{" "}
+                    {stats.scheduler.lastExecution.attempts} attempt(s)
+                  </p>
+                  {stats.scheduler.lastExecution.blogSlug ? (
+                    <p>Blog: {stats.scheduler.lastExecution.blogSlug}</p>
+                  ) : null}
+                  {stats.scheduler.lastExecution.githubCommitSha ? (
+                    <p className="break-all">
+                      GitHub SHA: {stats.scheduler.lastExecution.githubCommitSha}
+                    </p>
+                  ) : null}
+                  {stats.scheduler.lastExecution.githubCommitUrl ? (
+                    <a
+                      className="underline"
+                      href={stats.scheduler.lastExecution.githubCommitUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open latest commit
+                    </a>
+                  ) : null}
+                  {stats.scheduler.lastExecution.error ? (
+                    <p role="alert" className="text-destructive">
+                      {stats.scheduler.lastExecution.error}
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  No scheduled execution has been recorded yet.
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={testOllama.isPending}
+                onClick={() => testOllama.mutate()}
+              >
+                {testOllama.isPending ? "Checking Ollama…" : "Test Ollama connection"}
+              </Button>
               <Button
                 variant="outline"
                 disabled={toggle.isPending}
@@ -193,7 +297,7 @@ function BlogAutomation() {
                 disabled={generate.isPending}
                 onClick={() => generate.mutate(false)}
               >
-                Generate Blog Now
+                Run Blog Generation Now
               </Button>
               <Button disabled={generate.isPending} onClick={() => generate.mutate(true)}>
                 Generate three now
@@ -202,7 +306,12 @@ function BlogAutomation() {
           </section>
         </>
       ) : null}
-      {generate.error || toggle.error || update.error || publish.error || remove.error ? (
+      {generate.error ||
+      toggle.error ||
+      testOllama.error ||
+      update.error ||
+      publish.error ||
+      remove.error ? (
         <p
           role="alert"
           className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm"
@@ -211,6 +320,7 @@ function BlogAutomation() {
             (
               generate.error ||
               toggle.error ||
+              testOllama.error ||
               update.error ||
               publish.error ||
               (remove.error as Error)

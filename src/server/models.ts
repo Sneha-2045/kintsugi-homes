@@ -196,7 +196,18 @@ savedSearchSchema.index(
 const savedCalculationSchema = new Schema(
   {
     userId: { type: ObjectId, ref: "User", required: true, index: true },
-    calculatorType: { type: String, enum: ["rental-yield-calculator", "property-roi-calculator", "mortgage-calculator", "rental-affordability-calculator", "investment-cash-flow-calculator", "property-comparison"], required: true },
+    calculatorType: {
+      type: String,
+      enum: [
+        "rental-yield-calculator",
+        "property-roi-calculator",
+        "mortgage-calculator",
+        "rental-affordability-calculator",
+        "investment-cash-flow-calculator",
+        "property-comparison",
+      ],
+      required: true,
+    },
     name: { type: String, required: true, trim: true, minlength: 1, maxlength: 80 },
     inputs: { type: Mixed, required: true },
     currency: { type: String, required: true, match: /^[A-Z]{3}$/ },
@@ -316,68 +327,92 @@ const negotiationSchema = new Schema(
 negotiationSchema.index({ tenantId: 1, updatedAt: -1 });
 negotiationSchema.index({ respondentId: 1, updatedAt: -1 });
 
-const tenantLocationSchema = new Schema({
-  country: { type: String, required: true, trim: true, maxlength: 120 },
-  state: { type: String, trim: true, maxlength: 120 },
-  city: { type: String, trim: true, maxlength: 120 },
-  neighborhoods: { type: [String], default: [] },
-}, { _id: false });
-const tenantProfileSchema = new Schema({
-  tenantId: { type: ObjectId, ref: "User", required: true, unique: true, index: true },
-  fullName: { type: String, required: true, trim: true, maxlength: 160 },
-  email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
-  phone: { type: String, trim: true, maxlength: 40 },
-  communication: { type: String, enum: ["whatsapp", "email", "both"], default: "email" },
-  contactConsent: { type: Boolean, default: false, required: true },
-  locations: { type: [tenantLocationSchema], default: [] },
-  propertyTypes: { type: [String], default: [] },
-  minBudget: { type: Number, min: 0, required: true },
-  maxBudget: { type: Number, min: 0, required: true },
-  currency: { type: String, default: "USD", uppercase: true, minlength: 3, maxlength: 3 },
-  bedrooms: { type: Number, min: 0 },
-  bathrooms: { type: Number, min: 0 },
-  minSize: { type: Number, min: 0 },
-  preferences: { type: [String], default: [] },
-  lifestyle: { type: [String], default: [] },
-  moveIn: { type: String, enum: ["immediately", "15_days", "30_days", "2_3_months", "flexible"], default: "flexible" },
-  flexibleBudget: { type: Boolean, default: false },
-  rawRequirements: { type: String, maxlength: 4000 },
-  understanding: { type: Mixed },
-  active: { type: Boolean, default: true, index: true },
-  lastMatchedAt: { type: Date },
-}, { timestamps: true, collection: "tenantProfiles", strict: true });
+const tenantLocationSchema = new Schema(
+  {
+    country: { type: String, required: true, trim: true, maxlength: 120 },
+    state: { type: String, trim: true, maxlength: 120 },
+    city: { type: String, trim: true, maxlength: 120 },
+    neighborhoods: { type: [String], default: [] },
+  },
+  { _id: false },
+);
+const tenantProfileSchema = new Schema(
+  {
+    tenantId: { type: ObjectId, ref: "User", required: true, unique: true, index: true },
+    fullName: { type: String, required: true, trim: true, maxlength: 160 },
+    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
+    phone: { type: String, trim: true, maxlength: 40 },
+    communication: { type: String, enum: ["whatsapp", "email", "both"], default: "email" },
+    contactConsent: { type: Boolean, default: false, required: true },
+    locations: { type: [tenantLocationSchema], default: [] },
+    propertyTypes: { type: [String], default: [] },
+    minBudget: { type: Number, min: 0, required: true },
+    maxBudget: { type: Number, min: 0, required: true },
+    currency: { type: String, default: "USD", uppercase: true, minlength: 3, maxlength: 3 },
+    bedrooms: { type: Number, min: 0 },
+    bathrooms: { type: Number, min: 0 },
+    minSize: { type: Number, min: 0 },
+    preferences: { type: [String], default: [] },
+    lifestyle: { type: [String], default: [] },
+    moveIn: {
+      type: String,
+      enum: ["immediately", "15_days", "30_days", "2_3_months", "flexible"],
+      default: "flexible",
+    },
+    flexibleBudget: { type: Boolean, default: false },
+    rawRequirements: { type: String, maxlength: 4000 },
+    understanding: { type: Mixed },
+    active: { type: Boolean, default: true, index: true },
+    lastMatchedAt: { type: Date },
+  },
+  { timestamps: true, collection: "tenantProfiles", strict: true },
+);
 tenantProfileSchema.index({ active: 1, "locations.city": 1, maxBudget: 1 });
-const tenantMatchItemSchema = new Schema({
-  propertyId: { type: ObjectId, ref: "Property", required: true },
-  score: { type: Number, required: true, min: 0, max: 100 },
-  reasons: { type: [String], default: [] },
-  missingPreferences: { type: [String], default: [] },
-  compromises: { type: [String], default: [] },
-  reviewedAt: { type: Date },
-  reviewStatus: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
-  tenantResponse: { type: String, enum: ["interested", "rejected", "too_expensive"] },
-  respondedAt: { type: Date },
-}, { _id: false });
-const tenantMatchSchema = new Schema({
-  tenantId: { type: ObjectId, ref: "User", required: true, index: true },
-  profileId: { type: ObjectId, ref: "TenantProfile", required: true, index: true },
-  status: { type: String, enum: ["pending", "complete", "failed"], default: "pending", index: true },
-  results: { type: [tenantMatchItemSchema], default: [] },
-  error: { type: String, maxlength: 1000 },
-  startedBy: { type: ObjectId, ref: "User", required: true },
-  completedAt: { type: Date },
-}, { timestamps: true, collection: "tenantMatches", strict: true });
+const tenantMatchItemSchema = new Schema(
+  {
+    propertyId: { type: ObjectId, ref: "Property", required: true },
+    score: { type: Number, required: true, min: 0, max: 100 },
+    reasons: { type: [String], default: [] },
+    missingPreferences: { type: [String], default: [] },
+    compromises: { type: [String], default: [] },
+    reviewedAt: { type: Date },
+    reviewStatus: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+    tenantResponse: { type: String, enum: ["interested", "rejected", "too_expensive"] },
+    respondedAt: { type: Date },
+  },
+  { _id: false },
+);
+const tenantMatchSchema = new Schema(
+  {
+    tenantId: { type: ObjectId, ref: "User", required: true, index: true },
+    profileId: { type: ObjectId, ref: "TenantProfile", required: true, index: true },
+    status: {
+      type: String,
+      enum: ["pending", "complete", "failed"],
+      default: "pending",
+      index: true,
+    },
+    results: { type: [tenantMatchItemSchema], default: [] },
+    error: { type: String, maxlength: 1000 },
+    startedBy: { type: ObjectId, ref: "User", required: true },
+    completedAt: { type: Date },
+  },
+  { timestamps: true, collection: "tenantMatches", strict: true },
+);
 tenantMatchSchema.index({ tenantId: 1, createdAt: -1 });
-const tenantCommunicationSchema = new Schema({
-  tenantId: { type: ObjectId, ref: "User", required: true, index: true },
-  matchId: { type: ObjectId, ref: "TenantMatch", required: true, index: true },
-  channel: { type: String, enum: ["whatsapp", "email"], required: true },
-  status: { type: String, enum: ["sent", "failed", "blocked", "unconfigured"], required: true },
-  recipientMasked: { type: String, maxlength: 254 },
-  messageId: { type: String, maxlength: 200 },
-  error: { type: String, maxlength: 1000 },
-  attemptedBy: { type: ObjectId, ref: "User", required: true },
-}, { timestamps: true, collection: "tenantCommunications", strict: true });
+const tenantCommunicationSchema = new Schema(
+  {
+    tenantId: { type: ObjectId, ref: "User", required: true, index: true },
+    matchId: { type: ObjectId, ref: "TenantMatch", required: true, index: true },
+    channel: { type: String, enum: ["whatsapp", "email"], required: true },
+    status: { type: String, enum: ["sent", "failed", "blocked", "unconfigured"], required: true },
+    recipientMasked: { type: String, maxlength: 254 },
+    messageId: { type: String, maxlength: 200 },
+    error: { type: String, maxlength: 1000 },
+    attemptedBy: { type: ObjectId, ref: "User", required: true },
+  },
+  { timestamps: true, collection: "tenantCommunications", strict: true },
+);
 tenantCommunicationSchema.index({ tenantId: 1, createdAt: -1 });
 
 const notificationSchema = new Schema(
@@ -575,8 +610,17 @@ const paymentSchema = new Schema(
     userId: { type: ObjectId, ref: "User", index: true },
     customerEmail: { type: String, lowercase: true, trim: true, maxlength: 254, index: true },
     bookingId: { type: ObjectId, ref: "Booking", index: true },
-    kind: { type: String, enum: ["membership", "booking", "service"], default: "membership", index: true },
-    plan: { type: String, enum: ["monthly", "yearly", "professional_agent_services"], required: true },
+    kind: {
+      type: String,
+      enum: ["membership", "booking", "service"],
+      default: "membership",
+      index: true,
+    },
+    plan: {
+      type: String,
+      enum: ["monthly", "yearly", "professional_agent_services"],
+      required: true,
+    },
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, required: true, uppercase: true, maxlength: 3 },
     status: {
@@ -669,13 +713,20 @@ const syncLogSchema = new Schema(
 );
 syncLogSchema.index({ source: 1, startedAt: -1 });
 
-const providerSyncControlSchema = new Schema({
-  source: { type: String, enum: ["repliers", "apify", "rentcast"], required: true, unique: true },
-  enabled: { type: Boolean, default: false },
-  paused: { type: Boolean, default: false },
-  permissionStatus: { type: String, enum: ["pending_confirmation", "approved", "not_approved"], default: "pending_confirmation" },
-  updatedBy: { type: ObjectId, ref: "User" },
-}, { timestamps: true, collection: "propertyProviderControls" });
+const providerSyncControlSchema = new Schema(
+  {
+    source: { type: String, enum: ["repliers", "apify", "rentcast"], required: true, unique: true },
+    enabled: { type: Boolean, default: false },
+    paused: { type: Boolean, default: false },
+    permissionStatus: {
+      type: String,
+      enum: ["pending_confirmation", "approved", "not_approved"],
+      default: "pending_confirmation",
+    },
+    updatedBy: { type: ObjectId, ref: "User" },
+  },
+  { timestamps: true, collection: "propertyProviderControls" },
+);
 
 const storageObjectSchema = new Schema(
   {
@@ -821,7 +872,12 @@ const propertyIntelligenceReportSchema = new Schema(
     propertyId: { type: ObjectId, ref: "Property", required: true, index: true },
     fingerprint: { type: String, required: true, index: true },
     analyzedAt: { type: Date, required: true, default: Date.now },
-    status: { type: String, enum: ["queued", "processing", "complete", "failed"], required: true, index: true },
+    status: {
+      type: String,
+      enum: ["queued", "processing", "complete", "failed"],
+      required: true,
+      index: true,
+    },
     attempts: { type: Number, min: 0, default: 0 },
     nextAttemptAt: { type: Date, index: true },
     error: { type: String, maxlength: 1000 },
@@ -840,7 +896,10 @@ const propertyIntelligenceReportSchema = new Schema(
 );
 propertyIntelligenceReportSchema.index({ propertyId: 1, createdAt: -1 });
 propertyIntelligenceReportSchema.index({ status: 1, nextAttemptAt: 1 });
-export const PropertyIntelligenceReport = model("PropertyIntelligenceReport", propertyIntelligenceReportSchema);
+export const PropertyIntelligenceReport = model(
+  "PropertyIntelligenceReport",
+  propertyIntelligenceReportSchema,
+);
 const geocodeCacheSchema = new Schema(
   {
     addressKey: { type: String, required: true },
@@ -878,6 +937,31 @@ export const PropertyComparison = model("PropertyComparison", comparisonSchema);
 export const ChatSession = model("ChatSession", chatSessionSchema);
 export const ChatMessage = model("ChatMessage", chatMessageSchema);
 export const ChatToolAudit = model("ChatToolAudit", chatToolAuditSchema);
+
+const conciergeEmbeddingSchema = new Schema({
+  propertyId: { type: ObjectId, required: true },
+  model: { type: String, required: true },
+  fingerprint: { type: String, required: true },
+  vector: { type: [Number], required: true },
+}, { timestamps: true, collection: "conciergeEmbeddings" });
+conciergeEmbeddingSchema.index({ propertyId: 1, model: 1 }, { unique: true });
+export const ConciergeEmbedding = model("ConciergeEmbedding", conciergeEmbeddingSchema);
+
+const conciergeEventSchema = new Schema({
+  kind: { type: String, enum: ["session", "search", "recommendation", "click", "save", "enquiry"], required: true },
+  sessionId: { type: ObjectId },
+  city: { type: String, maxlength: 80 },
+  budgetRange: { type: String, maxlength: 40 },
+  propertyType: { type: String, maxlength: 60 },
+  propertyId: { type: ObjectId },
+  resultCount: { type: Number, min: 0 },
+  durationMs: { type: Number, min: 0 },
+  fallback: { type: Boolean },
+  expiresAt: { type: Date, required: true },
+}, { timestamps: true, collection: "conciergeEvents" });
+conciergeEventSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+conciergeEventSchema.index({ kind: 1, createdAt: -1 });
+export const ConciergeEvent = model("ConciergeEvent", conciergeEventSchema);
 export const KnowledgeBase = model("KnowledgeBase", knowledgeBaseSchema);
 export const ApiRateLimit = model("ApiRateLimit", apiRateLimitSchema);
 export const SearchCache = model("SearchCache", searchCacheSchema);
@@ -895,57 +979,97 @@ export const RealEstateAgent = model("RealEstateAgent", realEstateAgentSchema);
 export const AgentSyncLog = model("AgentSyncLog", agentSyncLogSchema);
 export const BacklinkOpportunity = model("BacklinkOpportunity", backlinkOpportunitySchema);
 
-const blogFaqSchema = new Schema({
-  question: { type: String, required: true, trim: true, maxlength: 300 },
-  answer: { type: String, required: true, trim: true, maxlength: 3000 },
-}, { _id: false });
-const blogSchema = new Schema({
-  title: { type: String, required: true, trim: true, maxlength: 180 },
-  slug: { type: String, required: true, trim: true, lowercase: true, maxlength: 200 },
-  content: { type: String, required: true, maxlength: 40000 },
-  excerpt: { type: String, required: true, trim: true, maxlength: 320 },
-  category: { type: String, required: true, trim: true, maxlength: 80 },
-  tags: { type: [String], default: [] },
-  metaTitle: { type: String, required: true, trim: true, maxlength: 70 },
-  metaDescription: { type: String, required: true, trim: true, maxlength: 170 },
-  keywords: { type: [String], default: [] },
-  featuredImage: { type: String, default: "/images/house-placeholder.svg" },
-  featuredImageDescription: { type: String, maxlength: 500 },
-  imageAlt: { type: String, required: true, trim: true, maxlength: 300 },
-  faqs: { type: [blogFaqSchema], default: [] },
-  schema: { type: Mixed, default: {} },
-  sources: { type: [String], default: [] },
-  status: { type: String, enum: ["generating", "published", "failed", "draft"], default: "generating", index: true },
-  publishedAt: { type: Date },
-  generationMethod: { type: String, default: "ollama" },
-  topicKey: { type: String, index: true },
-  scheduledKey: { type: String },
-  generationError: { type: String, maxlength: 1000 },
-  generationAttempts: { type: Number, default: 0, min: 0 },
-  generationLog: { type: [String], default: [] },
-  githubCommitStatus: { type: String, enum: ["pending", "committing", "committed", "failed"] },
-  githubCommitSha: { type: String, trim: true, maxlength: 64 },
-  githubCommitUrl: { type: String, trim: true, maxlength: 2000 },
-  githubCommitPath: { type: String, trim: true, maxlength: 500 },
-  githubCommitError: { type: String, trim: true, maxlength: 700 },
-  githubCommitAttempts: { type: Number, default: 0, min: 0 },
-  githubCommitLastAttemptAt: { type: Date },
-  githubNextAttemptAt: { type: Date },
-  githubCommittedAt: { type: Date },
-  createdBy: { type: ObjectId, ref: "User" },
-}, { timestamps: true, collection: "blogs", strict: true });
+const blogFaqSchema = new Schema(
+  {
+    question: { type: String, required: true, trim: true, maxlength: 300 },
+    answer: { type: String, required: true, trim: true, maxlength: 3000 },
+  },
+  { _id: false },
+);
+const blogSchema = new Schema(
+  {
+    title: { type: String, required: true, trim: true, maxlength: 180 },
+    slug: { type: String, required: true, trim: true, lowercase: true, maxlength: 200 },
+    content: { type: String, required: true, maxlength: 40000 },
+    excerpt: { type: String, required: true, trim: true, maxlength: 320 },
+    category: { type: String, required: true, trim: true, maxlength: 80 },
+    tags: { type: [String], default: [] },
+    metaTitle: { type: String, required: true, trim: true, maxlength: 70 },
+    metaDescription: { type: String, required: true, trim: true, maxlength: 170 },
+    keywords: { type: [String], default: [] },
+    featuredImage: { type: String, default: "/images/house-placeholder.svg" },
+    featuredImageDescription: { type: String, maxlength: 500 },
+    imageAlt: { type: String, required: true, trim: true, maxlength: 300 },
+    faqs: { type: [blogFaqSchema], default: [] },
+    schema: { type: Mixed, default: {} },
+    sources: { type: [String], default: [] },
+    status: {
+      type: String,
+      enum: ["generating", "published", "failed", "draft"],
+      default: "generating",
+      index: true,
+    },
+    publishedAt: { type: Date },
+    generationMethod: { type: String, default: "ollama" },
+    topicKey: { type: String, index: true },
+    scheduledKey: { type: String },
+    generationError: { type: String, maxlength: 1000 },
+    generationAttempts: { type: Number, default: 0, min: 0 },
+    generationLog: { type: [String], default: [] },
+    githubCommitStatus: { type: String, enum: ["pending", "committing", "committed", "failed"] },
+    githubCommitSha: { type: String, trim: true, maxlength: 64 },
+    githubCommitUrl: { type: String, trim: true, maxlength: 2000 },
+    githubCommitPath: { type: String, trim: true, maxlength: 500 },
+    githubCommitError: { type: String, trim: true, maxlength: 700 },
+    githubCommitAttempts: { type: Number, default: 0, min: 0 },
+    githubCommitLastAttemptAt: { type: Date },
+    githubNextAttemptAt: { type: Date },
+    githubCommittedAt: { type: Date },
+    createdBy: { type: ObjectId, ref: "User" },
+  },
+  { timestamps: true, collection: "blogs", strict: true },
+);
 blogSchema.index({ slug: 1 }, { unique: true });
 blogSchema.index({ scheduledKey: 1 }, { unique: true, sparse: true });
 blogSchema.index({ status: 1, publishedAt: -1 });
 blogSchema.index({ status: 1, githubCommitStatus: 1, githubNextAttemptAt: 1 });
 export const Blog = model("Blog", blogSchema);
 
-const blogAutomationSettingsSchema = new Schema({
-  _id: { type: String, default: "global" },
-  enabled: { type: Boolean, default: true },
-  updatedBy: { type: ObjectId, ref: "User" },
-}, { timestamps: true, collection: "blogAutomationSettings", strict: true });
+const blogAutomationSettingsSchema = new Schema(
+  {
+    _id: { type: String, default: "global" },
+    enabled: { type: Boolean, default: true },
+    updatedBy: { type: ObjectId, ref: "User" },
+    lastOllamaCheckAt: { type: Date },
+    lastOllamaCheckStatus: { type: String, enum: ["reachable", "unreachable"] },
+    lastOllamaCheckError: { type: String, maxlength: 500 },
+    lastOllamaLatencyMs: { type: Number, min: 0 },
+  },
+  { timestamps: true, collection: "blogAutomationSettings", strict: true },
+);
 export const BlogAutomationSettings = model("BlogAutomationSettings", blogAutomationSettingsSchema);
+
+const blogAutomationRunSchema = new Schema(
+  {
+    scheduledKey: { type: String, required: true, trim: true },
+    scheduledAt: { type: Date, required: true },
+    status: { type: String, enum: ["running", "published", "failed", "skipped"], required: true },
+  attempts: { type: Number, min: 0 },
+    startedAt: { type: Date },
+    finishedAt: { type: Date },
+    error: { type: String, maxlength: 900 },
+    skipReason: { type: String, maxlength: 200 },
+    blogId: { type: ObjectId, ref: "Blog" },
+    blogSlug: { type: String, trim: true, maxlength: 200 },
+    githubCommitStatus: { type: String, enum: ["pending", "committing", "committed", "failed"] },
+    githubCommitSha: { type: String, trim: true, maxlength: 64 },
+    githubCommitUrl: { type: String, trim: true, maxlength: 2000 },
+  },
+  { timestamps: true, collection: "blogAutomationRuns", strict: true },
+);
+blogAutomationRunSchema.index({ scheduledKey: 1 }, { unique: true });
+blogAutomationRunSchema.index({ scheduledAt: -1, status: 1 });
+export const BlogAutomationRun = model("BlogAutomationRun", blogAutomationRunSchema);
 
 const mortgageRateSnapshotSchema = new Schema(
   {
@@ -970,7 +1094,10 @@ const mortgageRateHistoryCacheSchema = new Schema(
   },
   { timestamps: true, collection: "mortgageRateHistoryCache" },
 );
-export const MortgageRateHistoryCache = model("MortgageRateHistoryCache", mortgageRateHistoryCacheSchema);
+export const MortgageRateHistoryCache = model(
+  "MortgageRateHistoryCache",
+  mortgageRateHistoryCacheSchema,
+);
 const mortgageRateRefreshStateSchema = new Schema(
   {
     _id: { type: String, default: "current" },
@@ -980,9 +1107,14 @@ const mortgageRateRefreshStateSchema = new Schema(
   },
   { timestamps: true, collection: "mortgageRateRefreshState" },
 );
-export const MortgageRateRefreshState = model("MortgageRateRefreshState", mortgageRateRefreshStateSchema);
+export const MortgageRateRefreshState = model(
+  "MortgageRateRefreshState",
+  mortgageRateRefreshStateSchema,
+);
 
 export const mongoModels: mongoose.Model<unknown>[] = [
+  ConciergeEmbedding,
+  ConciergeEvent,
   User,
   PropertyModel,
   PropertyIntelligenceReport,
@@ -1027,6 +1159,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   BacklinkOpportunity,
   Blog,
   BlogAutomationSettings,
+  BlogAutomationRun,
   MortgageRateSnapshot,
   MortgageRateHistoryCache,
   MortgageRateRefreshState,
