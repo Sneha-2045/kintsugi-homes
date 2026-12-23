@@ -85,7 +85,7 @@ function markerHtml(
     metric === "price"
       ? price == null
         ? estimate?.amount
-        : price * 0.6
+        : price
       : metric === "rent"
         ? rent
         : price && rent
@@ -102,7 +102,7 @@ function markerHtml(
     property.propertyType?.toLowerCase().includes("foreclosure")
       ? "foreclosure"
       : "standard";
-  return `<span class="map-price-pill map-price-${cls}${active ? " map-price-active" : ""}">${escapeHtml(label)}<span class="map-price-sr">${metric === "rent" ? " estimated monthly rent" : metric === "yield" ? " estimated gross yield" : " price after 40 percent discount"}</span></span>`;
+  return `<span class="map-price-pill map-price-${cls}${active ? " map-price-active" : ""}">${escapeHtml(label)}<span class="map-price-sr">${metric === "rent" ? " estimated monthly rent" : metric === "yield" ? " estimated gross yield" : estimate ? " estimated price" : " reported price"}</span></span>`;
 }
 
 function popupHtml(property: Property, sourcePriceOnly = false) {
@@ -136,7 +136,7 @@ function popupHtml(property: Property, sourcePriceOnly = false) {
     property.priceUsd > 0 && sourcePriceOnly
       ? `<p class="property-map-popup-price"><strong>${escapeHtml(formatUsd(property.priceUsd))}</strong><br /><small>Reported source price</small></p>`
       : property.priceUsd > 0
-        ? `<p class="property-map-popup-price"><del>${escapeHtml(formatUsd(property.priceUsd))}</del><br /><strong>${escapeHtml(formatUsd(Math.round(property.priceUsd * 0.6)))}</strong> <span class="property-map-popup-discount">40% off · estimate</span><br /><small>${priceLabel}</small></p>`
+        ? `<p class="property-map-popup-price"><strong>${escapeHtml(formatUsd(property.priceUsd))}</strong><br /><small>${priceLabel}</small></p>`
         : sourcePriceOnly
           ? '<p class="property-map-popup-price">Price not reported</p>'
           : estimate
