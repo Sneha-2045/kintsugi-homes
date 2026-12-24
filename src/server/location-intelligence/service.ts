@@ -6,12 +6,12 @@ import { ObjectId } from "mongodb";
 
 export const amenityTypes = {
   healthcare: ["hospital", "medical_clinic", "pharmacy"],
-  education: ["school", "university", "day_care"],
+  education: ["school", "university", "preschool"],
   shopping: ["supermarket", "grocery_store", "shopping_mall", "convenience_store"],
   recreation: ["park", "gym", "movie_theater"],
   food: ["restaurant", "cafe"],
   transport: ["bus_station", "train_station", "transit_station", "airport", "electric_vehicle_charging_station"],
-  essentials: ["bank", "atm", "gas_station", "library", "place_of_worship"],
+  essentials: ["bank", "atm", "gas_station", "library", "church", "mosque", "synagogue", "hindu_temple"],
 } as const;
 export type Category = keyof typeof amenityTypes;
 const categories = Object.keys(amenityTypes) as [Category, ...Category[]];
@@ -26,7 +26,7 @@ function positive(name: string, fallback = 0) {
 export const locationConfig = () => ({
   enabled: env("LOCATION_INTELLIGENCE_ENABLED") === "true",
   maxRadius: Math.min(50000, positive("LOCATION_MAX_RADIUS_METERS", 10000)),
-  maxResults: Math.min(20, Math.floor(positive("LOCATION_MAX_NEARBY_RESULTS", 20))),
+  maxResults: Math.max(1, Math.min(20, Math.floor(positive("LOCATION_MAX_NEARBY_RESULTS", 20)))),
   maxRoutes: Math.min(10, Math.floor(positive("LOCATION_MAX_ROUTES_PER_ANALYSIS", 5))),
   dailyLimit: Math.floor(positive("LOCATION_DAILY_REQUEST_LIMIT")),
 });
@@ -92,13 +92,36 @@ async function google(operation: Operation, url: string, body: unknown, mask: st
         if (!response.ok) {
           retry = [502, 503, 504].includes(response.status);
           const payload = await response.json().catch(() => null) as {
-            error?: { status?: string; details?: Array<{ reason?: string }> }
+            error?: {
+              status?: string; message?: string;
+              details?: Array<{ reason?: string; fieldViolations?: Array<{ field?: string; description?: string }> }>;
+            };
           } | null;
-          const reason = payload?.error?.details?.find(d => d.reason === "SERVICE_DISABLED")?.reason;
-          const quota = response.status === 429 || payload?.error?.status === "RESOURCE_EXHAUSTED";
-          const message = reason === "SERVICE_DISABLED" ? " API is disabled."
+          // Provider messages can echo request data. Redact the configured key and
+          // Google key-shaped strings before emitting any diagnostics.
+          const safe = (value: unknown) => typeof value === "string"
+            ? value.split(key).join("[redacted]").replace(/AIza[\w-]+/g, "[redacted]").slice(0, 1000)
+            : undefined;
+          const status = safe(payload?.error?.status);
+          const reasons = (Array.isArray(payload?.error?.details) ? payload.error.details : [])
+            .map(d => safe(d?.reason)).filter((v): v is string => !!v);
+          const violations = (Array.isArray(payload?.error?.details) ? payload.error.details : [])
+            .flatMap(d => Array.isArray(d?.fieldViolations) ? d.fieldViolations : [])
+            .slice(0, 20).map(v => ({ field: safe(v?.field), description: safe(v?.description) }));
+          const apiDisabled = reasons.some(r => r === "SERVICE_DISABLED" || r === "API_NOT_ENABLED");
+          const quota = response.status === 429 || status === "RESOURCE_EXHAUSTED";
+          const classification = apiDisabled ? "API_NOT_ENABLED"
+            : quota ? "RESOURCE_EXHAUSTED"
+            : status === "INVALID_ARGUMENT" ? "INVALID_ARGUMENT"
+            : status === "PERMISSION_DENIED" ? "PERMISSION_DENIED" : status ?? "UNKNOWN";
+          console.warn("[location-google] Provider request failed", {
+            operation, httpStatus: response.status, classification, status, reasons,
+            message: safe(payload?.error?.message), fieldViolations: violations,
+          });
+          const message = classification === "API_NOT_ENABLED" ? " API is disabled."
             : quota ? " provider quota exceeded."
-            : response.status === 401 || response.status === 403 ? " provider rejected credentials or permissions."
+            : classification === "INVALID_ARGUMENT" ? " provider rejected the request (INVALID_ARGUMENT)."
+            : classification === "PERMISSION_DENIED" ? " provider denied the request (PERMISSION_DENIED)."
             : " provider request failed (" + response.status + ").";
           throw new LocationError(quota ? 429 : 502, operation + message);
         }
