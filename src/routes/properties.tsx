@@ -456,6 +456,7 @@ function PropertiesPage() {
                   <CompareToggle property={comparisonProperty} />
                   <ExploreNearbyAction listing={{
                     id: listingId,
+                    provider: source === "repliers" ? "repliers" : "rylestate",
                     title: displayAddress,
                     address: item.permissions?.displayAddressOnInternet === "N" ? undefined : location,
                     latitude: item.permissions?.displayAddressOnInternet === "N" ? undefined : item.latitude,

@@ -693,6 +693,7 @@ function MlsCard({ listing, comparables }: { listing: MlsListing; comparables: P
         <CompareToggle property={comparisonProperty} />
         <ExploreNearbyAction listing={{
           id: hrefId,
+          provider: "repliers",
           title: label,
           address: listing.permissions?.displayAddressOnInternet === "N" ? undefined : label,
           latitude: listing.permissions?.displayAddressOnInternet === "N" ? undefined : listing.latitude,

@@ -646,6 +646,7 @@ function PropertySearchPage() {
                   </a>
                   <ExploreNearbyAction listing={{
                     id: listing.id,
+                    provider: listing.detailHref?.startsWith("/properties/") ? "repliers" : "rylestate",
                     title: listing.title,
                     address: listing.address ? [listing.address, listing.city, listing.state, listing.zipCode].filter(Boolean).join(", ") : undefined,
                     latitude: listing.latitude,

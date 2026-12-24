@@ -89,6 +89,7 @@ import { Route as ApiPropertiesIdRouteImport } from './routes/api.properties.$id
 import { Route as ApiPropertiesFiltersRouteImport } from './routes/api.properties.filters'
 import { Route as ApiPropertyIntelligenceDetailsRouteImport } from './routes/api.property-intelligence.details'
 import { Route as ApiRentalsIdRouteImport } from './routes/api.rentals.$id'
+import { Route as PropertyIdExploreNearbyRouteImport } from './routes/property.$id_.explore-nearby'
 import { Route as RealEstateStateCityRouteImport } from './routes/real-estate.$state.$city'
 import { Route as ApiAdminAgentsSyncRouteImport } from './routes/api.admin.agents.sync'
 import { Route as ApiAdminBacklinksIdRouteImport } from './routes/api.admin.backlinks.$id'
@@ -506,6 +507,11 @@ const ApiRentalsIdRoute = ApiRentalsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiRentalsRoute,
 } as any)
+const PropertyIdExploreNearbyRoute = PropertyIdExploreNearbyRouteImport.update({
+  id: '/property/$id_/explore-nearby',
+  path: '/property/$id/explore-nearby',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RealEstateStateCityRoute = RealEstateStateCityRouteImport.update({
   id: '/real-estate/$state/$city',
   path: '/real-estate/$state/$city',
@@ -619,6 +625,7 @@ export interface FileRoutesByFullPath {
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
+  '/property/$id/explore-nearby': typeof PropertyIdExploreNearbyRoute
   '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
@@ -706,6 +713,7 @@ export interface FileRoutesByTo {
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
+  '/property/$id/explore-nearby': typeof PropertyIdExploreNearbyRoute
   '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
@@ -795,6 +803,7 @@ export interface FileRoutesById {
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
+  '/property/$id_/explore-nearby': typeof PropertyIdExploreNearbyRoute
   '/real-estate/$state/$city': typeof RealEstateStateCityRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
@@ -884,6 +893,7 @@ export interface FileRouteTypes {
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
     | '/api/rentals/$id'
+    | '/property/$id/explore-nearby'
     | '/real-estate/$state/$city'
     | '/admin/'
     | '/api/admin/agents/sync'
@@ -971,6 +981,7 @@ export interface FileRouteTypes {
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
     | '/api/rentals/$id'
+    | '/property/$id/explore-nearby'
     | '/real-estate/$state/$city'
     | '/admin'
     | '/api/admin/agents/sync'
@@ -1059,6 +1070,7 @@ export interface FileRouteTypes {
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
     | '/api/rentals/$id'
+    | '/property/$id_/explore-nearby'
     | '/real-estate/$state/$city'
     | '/_authenticated/admin/'
     | '/api/admin/agents/sync'
@@ -1123,6 +1135,7 @@ export interface RootRouteChildren {
   ApiCronPropertySyncRoute: typeof ApiCronPropertySyncRoute
   ApiCronSavedSearchesRoute: typeof ApiCronSavedSearchesRoute
   ApiLocationIntelligenceSplatRoute: typeof ApiLocationIntelligenceSplatRoute
+  PropertyIdExploreNearbyRoute: typeof PropertyIdExploreNearbyRoute
   RealEstateStateCityRoute: typeof RealEstateStateCityRoute
   ApiAdminAgentsSyncRoute: typeof ApiAdminAgentsSyncRoute
   ApiAdminLocationIntelligenceUsageRoute: typeof ApiAdminLocationIntelligenceUsageRoute
@@ -1690,6 +1703,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRentalsIdRouteImport
       parentRoute: typeof ApiRentalsRoute
     }
+    '/property/$id_/explore-nearby': {
+      id: '/property/$id_/explore-nearby'
+      path: '/property/$id/explore-nearby'
+      fullPath: '/property/$id/explore-nearby'
+      preLoaderRoute: typeof PropertyIdExploreNearbyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/real-estate/$state/$city': {
       id: '/real-estate/$state/$city'
       path: '/real-estate/$state/$city'
@@ -1958,6 +1978,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCronPropertySyncRoute: ApiCronPropertySyncRoute,
   ApiCronSavedSearchesRoute: ApiCronSavedSearchesRoute,
   ApiLocationIntelligenceSplatRoute: ApiLocationIntelligenceSplatRoute,
+  PropertyIdExploreNearbyRoute: PropertyIdExploreNearbyRoute,
   RealEstateStateCityRoute: RealEstateStateCityRoute,
   ApiAdminAgentsSyncRoute: ApiAdminAgentsSyncRoute,
   ApiAdminLocationIntelligenceUsageRoute:

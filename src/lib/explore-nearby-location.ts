@@ -1,5 +1,16 @@
 export type NearbyPoint = { latitude: number; longitude: number };
 
+export type NearbyListingProvider = "rylestate" | "repliers";
+
+/** Stable route identity for listing sources that can reuse the same MLS number. */
+export function exploreNearbyRouteIdentity(id: string, provider?: NearbyListingProvider) {
+  const resolvedProvider = provider ?? (id.includes("~") || id.startsWith("repliers~") ? "repliers" : "rylestate");
+  return {
+    provider: resolvedProvider,
+    id: resolvedProvider === "repliers" && !id.startsWith("repliers~") ? `repliers~${id}` : id,
+  } as const;
+}
+
 export function nearbyPoint(
   latitude: number | null | undefined,
   longitude: number | null | undefined,
