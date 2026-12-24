@@ -49,6 +49,35 @@ export async function api<T>(path: string, init: RequestInit = {}) {
   return body;
 }
 
+const pendingApiBlobs = new Map<string, Promise<Blob>>();
+/** Fetches protected binary API content with the same session credentials as api(). */
+export function apiBlob(path: string) {
+  const pending = pendingApiBlobs.get(path);
+  if (pending) return pending;
+  const request = fetchApiBlob(path);
+  pendingApiBlobs.set(path, request);
+  void request.finally(() => {
+    if (pendingApiBlobs.get(path) === request) pendingApiBlobs.delete(path);
+  }).catch(() => {});
+  return request;
+}
+async function fetchApiBlob(path: string) {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      credentials: "include",
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+  } catch {
+    throw new ApiError(0, "Unable to reach the Rylestate API.");
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(response.status, body.error ?? "Image unavailable.");
+  }
+  return response.blob();
+}
+
 export async function uploadApi<T>(path: string, file: File) {
   const response = await fetch(`${apiBase}${path}`, {
     method: "POST",

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { MapPin, Navigation, Printer, Sparkles } from "lucide-react";
-import { api } from "@/lib/api";
+import { Building2, MapPin, Navigation, Printer, Sparkles, Star } from "lucide-react";
+import { api, apiBlob } from "@/lib/api";
 
 type Point = { latitude: number; longitude: number };
 const categories = ["healthcare", "education", "transport", "shopping", "recreation", "food", "essentials"] as const;
 type Category = typeof categories[number];
-type Place = { id: string; name?: string; address?: string; location?: Point; category?: string; rating?: number | null; hours?: string[] | null; mapsUrl?: string; straightLineMeters?: number | null; attributions?: Array<{ provider?: string; providerUri?: string }> };
+type PlacePhoto = { name: string; authorAttributions?: Array<{ displayName?: string; uri?: string }> };
+type Place = { id: string; name?: string; address?: string; location?: Point; category?: string; rating?: number | null; userRatingCount?: number | null; photos?: PlacePhoto[]; hours?: string[] | null; mapsUrl?: string; straightLineMeters?: number | null; attributions?: Array<{ provider?: string; providerUri?: string }> };
 type Score = { overall: number | null; coveragePercent: number; methodology: string; categories: Array<{ category: string; weight: number; score: number | null; explanation: string }> };
 type Evidence = { category: string; distanceKm: number; source: string };
 type Report = { _id: string; score: Score; summary: string; generatedBy: string };
@@ -44,6 +45,53 @@ function GooglePlaceMap({ center, places }: { center: Point; places: Place[] }) 
   }, [center.latitude, center.longitude, places]);
   if (!browserKey) return <p className="text-sm text-muted-foreground">Google Maps JavaScript is not configured. Places remain available in the list.</p>;
   return <>{error && <p role="alert">{error}</p>}<div ref={element} className="h-80 rounded-xl bg-muted" /></>;
+}
+
+function PlaceCover({ photo, name }: { photo: PlacePhoto | undefined; name: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    const node = host.current;
+    if (!node || !photo?.name) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "240px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [photo?.name]);
+  useEffect(() => {
+    if (!visible || !photo?.name) return;
+    let cancelled = false;
+    let objectUrl = "";
+    const query = new URLSearchParams({ name: photo.name });
+    void apiBlob("/api/location-intelligence/photo?" + query.toString()).then(blob => {
+      if (!cancelled) {
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      }
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [photo?.name, visible]);
+  const authorAttributions = photo?.authorAttributions ?? [];
+  return <div ref={host} className="relative aspect-[16/9] overflow-hidden bg-gradient-to-br from-primary/20 via-muted to-amber-100 dark:to-amber-950">
+    {src ? <img src={src} alt={name} loading="lazy" className="h-full w-full object-cover" onError={() => { URL.revokeObjectURL(src); setSrc(""); }} /> : (
+      <div className="flex h-full items-center justify-center bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-primary/20 via-muted to-amber-100/70 dark:to-amber-950/40">
+        <Building2 aria-hidden="true" className="h-12 w-12 text-primary/50" />
+      </div>
+    )}
+    {src && authorAttributions.length > 0 && <div className="absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1 text-right text-[10px] text-white">
+      {authorAttributions.map((author, index) => <span key={index}>{index ? " · " : ""}{author.uri
+        ? <a href={author.uri} target="_blank" rel="noreferrer" className="underline">{author.displayName || "Photo contributor"}</a>
+        : author.displayName || "Photo contributor"}</span>)}
+    </div>}
+  </div>;
 }
 
 export function LocationExplorer({ center, propertyId, parcelSummary, full = false }: { center: Point; propertyId?: string; parcelSummary?: string; full?: boolean }) {
@@ -121,12 +169,22 @@ export function LocationExplorer({ center, propertyId, parcelSummary, full = fal
         </div>
         {map && <GooglePlaceMap center={center} places={places} />}
         {!sorted.length && <p className="text-sm text-muted-foreground">No places returned for these filters.</p>}
-        <div className="grid gap-3 md:grid-cols-2">{sorted.map(p => <article key={p.id} className="rounded-xl border border-border p-4">
-          <h3 className="font-semibold">{p.name ?? "Place"}</h3><p className="text-sm text-muted-foreground">{p.category?.replaceAll("_"," ")} · {p.straightLineMeters != null ? (p.straightLineMeters/1000).toFixed(1) + " km straight-line" : "Distance unavailable"} · {p.rating != null ? p.rating + "/5" : "No rating"}</p>
-          <p className="text-sm">{p.address}</p>{p.hours && <details className="mt-2 text-sm"><summary>Opening hours</summary>{p.hours.map(h => <p key={h}>{h}</p>)}</details>}
-          {p.mapsUrl && <a href={p.mapsUrl} target="_blank" rel="noreferrer" className="mr-3 text-sm text-primary-light underline">Place details</a>}
-          {p.location && <button className="mt-2 text-sm text-primary-light" onClick={() => { setDestination(p.id); setTravel(null); setTab("Travel & Connectivity"); }}>Compare travel</button>}
-          {p.attributions?.map((a,i) => <p className="text-xs text-muted-foreground" key={i}>{a.providerUri ? <a href={a.providerUri} target="_blank" rel="noreferrer">{a.provider}</a> : a.provider}</p>)}
+        <div className="grid gap-4 md:grid-cols-2">{sorted.map((p, index) => <article key={p.id} className="overflow-hidden rounded-xl border border-border bg-card">
+          <PlaceCover photo={index < 12 ? p.photos?.[0] : undefined} name={p.name ?? "Place"} />
+          <div className="space-y-2 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0"><h3 className="font-semibold">{p.name ?? "Place"}</h3><p className="text-xs capitalize text-muted-foreground">{p.category?.replaceAll("_", " ") ?? "Nearby place"}</p></div>
+              {p.rating != null && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-1 text-xs font-medium"><Star className="h-3 w-3 fill-amber-400 text-amber-500" />{p.rating.toFixed(1)}{p.userRatingCount != null ? <span className="text-muted-foreground">({p.userRatingCount.toLocaleString()})</span> : null}</span>}
+            </div>
+            <p className="text-sm text-muted-foreground">{p.address ?? "Address unavailable"}</p>
+            <p className="text-sm text-muted-foreground">{p.straightLineMeters != null ? (p.straightLineMeters / 1000).toFixed(1) + " km straight-line" : "Distance unavailable"}</p>
+            {p.hours && <details className="text-sm"><summary className="cursor-pointer">Opening hours</summary><div className="mt-1 space-y-0.5">{p.hours.map(h => <p key={h}>{h}</p>)}</div></details>}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+              {p.mapsUrl && <a href={p.mapsUrl} target="_blank" rel="noreferrer" className="text-sm text-primary-light underline">Place details</a>}
+              {p.location && <button className="text-sm text-primary-light underline" onClick={() => { setDestination(p.id); setTravel(null); setTab("Travel & Connectivity"); }}>Compare travel</button>}
+            </div>
+            {p.attributions?.map((a,i) => <p className="text-xs text-muted-foreground" key={i}>{a.providerUri ? <a href={a.providerUri} target="_blank" rel="noreferrer">{a.provider}</a> : a.provider}</p>)}
+          </div>
         </article>)}</div>
       </>}
     </div>}

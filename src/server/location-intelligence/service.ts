@@ -156,14 +156,47 @@ export async function nearby(input: unknown, ctx: Context) {
   const data = await google("PLACES", "https://places.googleapis.com/v1/places:searchNearby", {
     includedTypes: types, maxResultCount: c.maxResults, rankPreference: "DISTANCE",
     locationRestriction: { circle: { center: p.center, radius: p.radius } },
-  }, "places.id,places.displayName,places.formattedAddress,places.location,places.primaryType,places.rating,places.regularOpeningHours,places.googleMapsUri,places.attributions", ctx);
+  }, "places.id,places.displayName,places.formattedAddress,places.location,places.primaryType,places.rating,places.userRatingCount,places.regularOpeningHours,places.googleMapsUri,places.attributions,places.photos", ctx);
   return { places: (data["places"] ?? []).map((v: any) => ({
     id: v.id, name: v.displayName?.text, address: v.formattedAddress, location: v.location,
-    category: v.primaryType, rating: v.rating ?? null, hours: v.regularOpeningHours?.weekdayDescriptions ?? null,
+    category: v.primaryType, rating: v.rating ?? null, userRatingCount: v.userRatingCount ?? null,
+    photos: Array.isArray(v.photos) ? v.photos.slice(0, 1).map((photo: any) => ({ name: photo.name, authorAttributions: photo.authorAttributions ?? [] })) : [], hours: v.regularOpeningHours?.weekdayDescriptions ?? null,
     mapsUrl: v.googleMapsUri, attributions: v.attributions ?? [],
     straightLineMeters: v.location ? distanceMeters(p.center, v.location) : null,
   })) };
 }
+/** Fetch a fresh Places photo through Google's official photo media endpoint. */
+export async function placePhoto(name: string, ctx: Context) {
+  if (!/^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/.test(name))
+    throw new LocationError(400, "Invalid Google Places photo reference.");
+  if (!locationConfig().enabled) throw new LocationError(503, "Location Intelligence is disabled.");
+  const key = keyFor("PLACES");
+  if (!key) throw new LocationError(503, "PLACES API is not configured.");
+  await reserve("PLACES", ctx);
+  const url = new URL("https://places.googleapis.com/v1/" + name + "/media");
+  url.searchParams.set("maxWidthPx", "800");
+  url.searchParams.set("skipHttpRedirect", "true");
+  const response = await fetch(url, {
+    method: "GET", headers: { "X-Goog-Api-Key": key }, signal: AbortSignal.timeout(12000),
+    cache: "no-store",
+  }).catch(() => { throw new LocationError(502, "Places photo is temporarily unavailable."); });
+  if (!response.ok) throw new LocationError(502, "Places photo is unavailable or expired.");
+  const media = await response.json().catch(() => null) as { photoUri?: string } | null;
+  let mediaUrl: URL;
+  try { mediaUrl = new URL(media?.photoUri ?? ""); } catch { throw new LocationError(502, "Places photo is unavailable."); }
+  if (mediaUrl.protocol !== "https:" || !mediaUrl.hostname.endsWith(".googleusercontent.com"))
+    throw new LocationError(502, "Places photo returned an unsupported media URL.");
+  const image = await fetch(mediaUrl, { signal: AbortSignal.timeout(12000), cache: "no-store" })
+    .catch(() => { throw new LocationError(502, "Places photo is temporarily unavailable."); });
+  if (!image.ok) throw new LocationError(502, "Places photo is unavailable or expired.");
+  const contentType = image.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!["image/jpeg", "image/png", "image/webp"].includes(contentType))
+    throw new LocationError(502, "Places photo returned an unsupported image type.");
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  if (!bytes.length || bytes.length > 5_000_000) throw new LocationError(502, "Places photo is unavailable.");
+  return { contentType, bytes };
+}
+
 export async function routes(input: unknown, ctx: Context) {
   const p = z.object({ origin: point, destinations: z.array(point).min(1).max(locationConfig().maxRoutes), mode }).parse(input);
   const results = [];
