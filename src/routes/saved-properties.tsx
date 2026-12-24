@@ -4,6 +4,7 @@ import { BookmarkX } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { DiscountedPrice } from "@/components/property/DiscountedPrice";
 import { CompareToggle } from "@/components/property/PropertyComparison";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import {
   loadSavedProperties,
   removeSavedProperty,
@@ -150,6 +151,13 @@ function SavedPropertyCard({
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <CompareToggle property={toRentCastComparison(listing)} />
+        <ExploreNearbyAction listing={{
+          id: property.id,
+          title: property.address || "Property",
+          address: property.address,
+          latitude: property.latitude,
+          longitude: property.longitude,
+        }} />
         <button
           type="button"
           onClick={onRemove}

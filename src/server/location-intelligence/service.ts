@@ -160,7 +160,7 @@ export async function nearby(input: unknown, ctx: Context) {
   return { places: (data["places"] ?? []).map((v: any) => ({
     id: v.id, name: v.displayName?.text, address: v.formattedAddress, location: v.location,
     category: v.primaryType, rating: v.rating ?? null, userRatingCount: v.userRatingCount ?? null,
-    photos: Array.isArray(v.photos) ? v.photos.slice(0, 1).map((photo: any) => ({ name: photo.name, authorAttributions: photo.authorAttributions ?? [] })) : [], hours: v.regularOpeningHours?.weekdayDescriptions ?? null,
+    photos: Array.isArray(v.photos) ? v.photos.filter((photo: any) => typeof photo?.name === "string" && photo.name.startsWith(`places/${v.id}/photos/`)).slice(0, 1).map((photo: any) => ({ name: photo.name, authorAttributions: photo.authorAttributions ?? [] })) : [], hours: v.regularOpeningHours?.weekdayDescriptions ?? null,
     mapsUrl: v.googleMapsUri, attributions: v.attributions ?? [],
     straightLineMeters: v.location ? distanceMeters(p.center, v.location) : null,
   })) };

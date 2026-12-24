@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Bath, BedDouble, MapPin, Search, Square } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { CompareToggle, usePropertyComparison } from "@/components/property/PropertyComparison";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import { DiscountedPrice } from "@/components/property/DiscountedPrice";
 import { fromMlsListing } from "@/lib/property-comparison";
 import { SaveSearchButton } from "@/components/search/SaveSearchButton";
@@ -47,6 +48,8 @@ type Listing = {
   id?: string;
   permissions?: { displayAddressOnInternet?: string };
   boardId?: string | number;
+  latitude?: number;
+  longitude?: number;
   listPrice?: number | string;
   price?: number | string;
   details?: { numBedrooms?: number; numBathrooms?: number; sqft?: number; propertyType?: string };
@@ -449,8 +452,15 @@ function PropertiesPage() {
                   {source === "repliers" ? "Listing brokerage:" : "Source:"}{" "}
                   {item.office?.brokerageName ?? item.listOfficeName ?? "See listing details"}{source === "repliers" ? " · Data provided through Repliers" : ""}
                 </p>
-                <div className="relative z-10 px-5 pb-4">
+                <div className="relative z-10 flex flex-wrap items-center gap-2 px-5 pb-4">
                   <CompareToggle property={comparisonProperty} />
+                  <ExploreNearbyAction listing={{
+                    id: listingId,
+                    title: displayAddress,
+                    address: item.permissions?.displayAddressOnInternet === "N" ? undefined : location,
+                    latitude: item.permissions?.displayAddressOnInternet === "N" ? undefined : item.latitude,
+                    longitude: item.permissions?.displayAddressOnInternet === "N" ? undefined : item.longitude,
+                  }} />
                 </div>
               </article>
             );

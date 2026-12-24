@@ -20,6 +20,7 @@ import { fromMlsListing, fromProperty } from "@/lib/property-comparison";
 import { getUsStateCode, stateCodes } from "@/lib/us-states";
 import type { Property } from "@/types/property";
 import { SaveSearchButton } from "@/components/search/SaveSearchButton";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 
 const title = "US Properties & Investment Opportunities | Rylestate";
 const description =
@@ -29,6 +30,9 @@ type MlsListing = {
   id?: string;
   mlsNumber?: string;
   boardId?: string | number;
+  latitude?: number | null;
+  longitude?: number | null;
+  permissions?: { displayAddressOnInternet?: string };
   address?: {
     streetNumber?: string;
     streetName?: string;
@@ -685,8 +689,15 @@ function MlsCard({ listing, comparables }: { listing: MlsListing; comparables: P
       <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
         MLS listing · {listing.office?.brokerageName ?? listing.listOfficeName ?? "Repliers"}
       </p>
-      <div className="px-5 pb-4">
+      <div className="flex flex-wrap items-center gap-2 px-5 pb-4">
         <CompareToggle property={comparisonProperty} />
+        <ExploreNearbyAction listing={{
+          id: hrefId,
+          title: label,
+          address: listing.permissions?.displayAddressOnInternet === "N" ? undefined : label,
+          latitude: listing.permissions?.displayAddressOnInternet === "N" ? undefined : listing.latitude,
+          longitude: listing.permissions?.displayAddressOnInternet === "N" ? undefined : listing.longitude,
+        }} />
       </div>
     </article>
   );
@@ -842,8 +853,15 @@ function InvestmentCard({
         >
           View Property
         </Link>
-        <div className="mt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <CompareToggle property={comparisonProperty} />
+          <ExploreNearbyAction listing={{
+            id: property.id,
+            title: property.title || fullLocation,
+            address: property.address,
+            latitude: property.latitude,
+            longitude: property.longitude,
+          }} />
         </div>
         <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
           Source figures may be estimates. Confirm price, availability, and terms independently.

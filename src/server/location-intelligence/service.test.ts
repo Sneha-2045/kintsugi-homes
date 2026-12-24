@@ -74,7 +74,7 @@ test("Google requests work with keys and no pricing or budget configuration", as
     globalThis.fetch = async (url, init) => {
       calls++;
       request = { url: String(url), init };
-      return Response.json({ places: [{ id: "place-1", displayName: { text: "Test Hospital" }, rating: 4.5, userRatingCount: 23, photos: [{ name: "places/place-1/photos/photo_1", authorAttributions: [{ displayName: "A Google contributor", uri: "https://example.com/contributor" }] }] }] });
+      return Response.json({ places: [{ id: "place-1", displayName: { text: "Test Hospital" }, rating: 4.5, userRatingCount: 23, photos: [{ name: "places/unrelated/photos/photo_0" }, { name: "places/place-1/photos/photo_1", authorAttributions: [{ displayName: "A Google contributor", uri: "https://example.com/contributor" }] }] }] });
     };
     assert.deepEqual(locationHealth().missingCredentialVariables, []);
     const result = await nearby({ center: { latitude: 1, longitude: 2 }, radius: 1000, categories: ["healthcare"] }, { userId: "test" });
@@ -94,6 +94,11 @@ test("Google requests work with keys and no pricing or budget configuration", as
       rankPreference: "DISTANCE", locationRestriction: { circle: { center: { latitude: 1, longitude: 2 }, radius: 1000 } },
     });
     assert.ok(!Object.values(amenityTypes).flat().some(t => ["day_care", "place_of_worship"].includes(t)));
+    assert.ok(amenityTypes.healthcare.includes("hospital"));
+    assert.ok(amenityTypes.education.includes("school"));
+    assert.ok(amenityTypes.food.includes("restaurant"));
+    assert.ok(amenityTypes.shopping.includes("supermarket"));
+    assert.ok(amenityTypes.transport.includes("bus_station"));
     const warnings: unknown[] = [];
     const originalWarn = console.warn;
     console.warn = (...args) => { warnings.push(args); };

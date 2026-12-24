@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 export type ConciergeCard = {
   id: string; title: string; price: number | null; currency: string | null; location: string;
   city?: string | null; state?: string | null; country?: string | null; areaSqft?: number | null;
+  address?: string | null; latitude?: number | null; longitude?: number | null;
   features?: string[]; deposit?: string | number | null; lease?: string | null; status?: string | null;
   bedrooms: number | null; bathrooms: number | null; propertyType: string | null;
   images: string[]; matchScore: number; matchReasons: string[];

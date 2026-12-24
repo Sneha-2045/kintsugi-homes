@@ -16,6 +16,7 @@ import {
 import { PageShell } from "@/components/layout/PageShell";
 import { PropertyMap } from "@/components/map/PropertyMap";
 import { CompareToggle, usePropertyComparison } from "@/components/property/PropertyComparison";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import { DiscountedPrice } from "@/components/property/DiscountedPrice";
 import { SubscribeForMore } from "@/components/property/SubscribeForMore";
 import { properties } from "@/data/properties";
@@ -601,9 +602,16 @@ function MapPage() {
                           >
                             View property
                           </Link>
-                          <span onClick={(e) => e.stopPropagation()}>
+                          <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                             <CompareToggle property={fromProperty(p)} />
-                          </span>
+                            <ExploreNearbyAction listing={{
+                              id: p.id,
+                              title: p.title || p.location || "Property",
+                              address: p.address,
+                              latitude: coords?.latitude ?? p.latitude,
+                              longitude: coords?.longitude ?? p.longitude,
+                            }} />
+                          </div>
                         </div>
                         {!coords && (
                           <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">

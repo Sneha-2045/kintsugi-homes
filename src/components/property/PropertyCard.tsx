@@ -19,6 +19,7 @@ import { ReportListingIssue } from "@/components/property/ReportListingIssue";
 import { cn } from "@/lib/utils";
 import { CompareToggle, usePropertyComparison } from "@/components/property/PropertyComparison";
 import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import { fromProperty } from "@/lib/property-comparison";
 import { estimateBasisLabel, estimateMissingPrice } from "@/lib/property-price-estimate";
 import { usListings } from "@/data/us-listings";
@@ -299,8 +300,15 @@ export function PropertyCard({ property }: { property: Property }) {
             Show on Map
           </Link>
         </Button>
-        <div className="relative z-10 mt-3 self-start">
+        <div className="relative z-10 mt-3 flex flex-wrap items-center gap-2 self-start">
           <CompareToggle property={comparisonProperty} />
+          <ExploreNearbyAction listing={{
+            id: property.id,
+            title: property.title || property.location || "Property",
+            address: property.address,
+            latitude: property.latitude,
+            longitude: property.longitude,
+          }} />
         </div>
         {!japanRegions.has(property.regionSlug) ? (
           <NegotiationButton

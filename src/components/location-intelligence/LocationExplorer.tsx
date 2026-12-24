@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Building2, MapPin, Navigation, Printer, Sparkles, Star } from "lucide-react";
+import { BusFront, GraduationCap, Hospital, Landmark, MapPin, Navigation, Printer, ShoppingBasket, Sparkles, Star, Trees, Utensils } from "lucide-react";
 import { api, apiBlob } from "@/lib/api";
 
 type Point = { latitude: number; longitude: number };
@@ -47,10 +47,24 @@ function GooglePlaceMap({ center, places }: { center: Point; places: Place[] }) 
   return <>{error && <p role="alert">{error}</p>}<div ref={element} className="h-80 rounded-xl bg-muted" /></>;
 }
 
-function PlaceCover({ photo, name }: { photo: PlacePhoto | undefined; name: string }) {
+function PlaceCategoryMark({ category }: { category?: string | undefined }) {
+  const value = category?.toLowerCase() ?? "";
+  const Icon = /hospital|clinic|pharmacy|doctor/.test(value) ? Hospital
+    : /school|university|preschool/.test(value) ? GraduationCap
+    : /bus|train|transit|airport/.test(value) ? BusFront
+    : /supermarket|grocery|store|mall|shopping|convenience/.test(value) ? ShoppingBasket
+    : /restaurant|cafe|food/.test(value) ? Utensils
+    : /park|gym|movie/.test(value) ? Trees
+    : Landmark;
+  return <Icon aria-hidden="true" className="h-10 w-10 text-primary/55" />;
+}
+
+function PlaceCover({ photo, name, category }: { photo: PlacePhoto | undefined; name: string; category?: string | undefined }) {
   const host = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [src, setSrc] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
   useEffect(() => {
     const node = host.current;
     if (!node || !photo?.name) return;
@@ -64,29 +78,33 @@ function PlaceCover({ photo, name }: { photo: PlacePhoto | undefined; name: stri
     return () => observer.disconnect();
   }, [photo?.name]);
   useEffect(() => {
+    setSrc("");
+    setImageLoaded(false);
     if (!visible || !photo?.name) return;
     let cancelled = false;
     let objectUrl = "";
+    setLoading(true);
     const query = new URLSearchParams({ name: photo.name });
     void apiBlob("/api/location-intelligence/photo?" + query.toString()).then(blob => {
       if (!cancelled) {
         objectUrl = URL.createObjectURL(blob);
         setSrc(objectUrl);
       }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { if (!cancelled) setLoading(false); });
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [photo?.name, visible]);
   const authorAttributions = photo?.authorAttributions ?? [];
-  return <div ref={host} className="relative aspect-[16/9] overflow-hidden bg-gradient-to-br from-primary/20 via-muted to-amber-100 dark:to-amber-950">
-    {src ? <img src={src} alt={name} loading="lazy" className="h-full w-full object-cover" onError={() => { URL.revokeObjectURL(src); setSrc(""); }} /> : (
-      <div className="flex h-full items-center justify-center bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-primary/20 via-muted to-amber-100/70 dark:to-amber-950/40">
-        <Building2 aria-hidden="true" className="h-12 w-12 text-primary/50" />
+  return <div ref={host} className="relative aspect-[16/9] overflow-hidden bg-gradient-to-br from-primary/15 via-muted to-amber-100/70 dark:to-amber-950/40">
+    {src ? <img src={src} alt={name} loading="lazy" className={`absolute inset-0 h-full w-full object-cover transition-opacity ${imageLoaded ? "opacity-100" : "opacity-0"}`} onLoad={() => setImageLoaded(true)} onError={() => { URL.revokeObjectURL(src); setSrc(""); setImageLoaded(false); }} /> : null}
+    {(!src || !imageLoaded) && (
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-primary/15 via-muted to-amber-100/50 dark:to-amber-950/30">
+        {loading || (src && !imageLoaded) ? <><PlaceCategoryMark category={category} /><span className="text-[11px] text-muted-foreground">Loading photo…</span></> : <><PlaceCategoryMark category={category} /><span className="text-[11px] capitalize text-muted-foreground">{category?.replaceAll("_", " ") || "Nearby place"}</span></>}
       </div>
     )}
-    {src && authorAttributions.length > 0 && <div className="absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1 text-right text-[10px] text-white">
+    {src && imageLoaded && authorAttributions.length > 0 && <div className="absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1 text-right text-[10px] text-white">
       {authorAttributions.map((author, index) => <span key={index}>{index ? " · " : ""}{author.uri
         ? <a href={author.uri} target="_blank" rel="noreferrer" className="underline">{author.displayName || "Photo contributor"}</a>
         : author.displayName || "Photo contributor"}</span>)}
@@ -94,9 +112,9 @@ function PlaceCover({ photo, name }: { photo: PlacePhoto | undefined; name: stri
   </div>;
 }
 
-export function LocationExplorer({ center, propertyId, parcelSummary, full = false }: { center: Point; propertyId?: string; parcelSummary?: string; full?: boolean }) {
-  const [tab, setTab] = useState("Overview");
-  const [selected, setSelected] = useState<Category[]>(["healthcare", "education", "shopping", "transport"]);
+export function LocationExplorer({ center, propertyId, parcelSummary, full = false, initialTab = "Overview", autoSearch = false, embedded = false }: { center: Point; propertyId?: string; parcelSummary?: string; full?: boolean; initialTab?: string; autoSearch?: boolean; embedded?: boolean }) {
+  const [tab, setTab] = useState(initialTab);
+  const [selected, setSelected] = useState<Category[]>(() => embedded ? [...categories] : ["healthcare", "education", "shopping", "transport"]);
   const [radius, setRadius] = useState(3000);
   const [places, setPlaces] = useState<Place[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -118,20 +136,31 @@ export function LocationExplorer({ center, propertyId, parcelSummary, full = fal
   const [independent, setIndependent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const tabs = ["Overview", "Nearby Places", "Travel & Connectivity", "Location Score", "AI Location Report"];
+  const tabs = embedded ? ["Nearby Places", "Travel & Connectivity"] : ["Overview", "Nearby Places", "Travel & Connectivity", "Location Score", "AI Location Report"];
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError("");
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Request failed."); }
     finally { setBusy(false); }
   };
+  const searchNearby = useCallback(async () => {
+    const result = await post<{ places: Place[] }>("nearby", { center, radius, categories: selected });
+    setPlaces(result.places); setLoaded(true); setDestination(""); setTravel(null);
+  }, [center, radius, selected]);
+  const autoRequested = useRef(false);
+  useEffect(() => {
+    if (!autoSearch || autoRequested.current) return;
+    autoRequested.current = true;
+    setBusy(true);
+    void searchNearby().catch(e => setError(e instanceof Error ? e.message : "Nearby search failed.")).finally(() => setBusy(false));
+  }, [autoSearch, searchNearby]);
   const input = () => ({ center, ...(propertyId ? { propertyId } : {}), evidence, parcelNotes: notes, independentSources: true });
   const sorted = [...places].sort((a,b) => sort === "rating" ? (b.rating ?? -1) - (a.rating ?? -1) : (a.straightLineMeters ?? Infinity) - (b.straightLineMeters ?? Infinity));
   return <section className="space-y-5 rounded-2xl border border-border bg-card p-5 md:p-7" aria-label="Location Intelligence">
     <header className="flex flex-wrap items-start justify-between gap-3">
-      <div><p className="text-xs font-semibold uppercase tracking-widest text-primary-light">Rylestate intelligence</p>
+      {!embedded && <div><p className="text-xs font-semibold uppercase tracking-widest text-primary-light">Rylestate intelligence</p>
         <h2 className="mt-1 text-2xl font-bold">{full ? "Location Intelligence" : "Explore This Location"}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Explore amenities, travel options and independently sourced accessibility evidence.</p></div>
-      {!full && <Link to="/land-intelligence" search={{ lat: center.latitude, lng: center.longitude, ...(propertyId ? { propertyId } : {}) }} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">View Full Location Intelligence</Link>}
+        <p className="mt-1 text-sm text-muted-foreground">Explore amenities, travel options and independently sourced accessibility evidence.</p></div>}
+      {!full && !embedded && <Link to="/land-intelligence" search={{ lat: center.latitude, lng: center.longitude, ...(propertyId ? { propertyId } : {}) }} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">View Full Location Intelligence</Link>}
     </header>
     <div className="flex gap-2 overflow-x-auto border-b border-border pb-3" role="tablist" aria-label="Location sections">
       {tabs.map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setMap(false); setError(""); }} className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${tab === t ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>{t}</button>)}
@@ -158,19 +187,18 @@ export function LocationExplorer({ center, propertyId, parcelSummary, full = fal
       <label className="text-sm">Radius <select className="ml-2 rounded border bg-background p-2" value={radius} onChange={e => setRadius(Number(e.target.value))}>
         {[1000,3000,5000,10000].map(n => <option key={n} value={n}>{n/1000} km</option>)}</select></label>
       <button disabled={busy || !selected.length} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" onClick={() => void run(async () => {
-        const result = await post<{ places: Place[] }>("nearby", { center, radius, categories: selected });
-        setPlaces(result.places); setLoaded(true); setDestination(""); setTravel(null);
-      })}>{busy ? "Searching…" : "Search nearby places"}</button>
+        await searchNearby();
+      })}>{busy ? "Searching…" : loaded ? "Refresh nearby places" : "Search nearby places"}</button>
       {loaded && <>
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs font-semibold text-muted-foreground">Google Maps</span>
           <select aria-label="Sort places" value={sort} onChange={e => setSort(e.target.value)} className="rounded border bg-background p-2 text-sm"><option value="distance">Nearest first</option><option value="rating">Highest rated</option></select>
-          <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => setMap(!map)}>{map ? "Hide map" : "Show Google map"}</button>
+          <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => setMap(!map)}>{embedded ? (map ? "Show list" : "Show map") : (map ? "Hide map" : "Show Google map")}</button>
         </div>
         {map && <GooglePlaceMap center={center} places={places} />}
-        {!sorted.length && <p className="text-sm text-muted-foreground">No places returned for these filters.</p>}
-        <div className="grid gap-4 md:grid-cols-2">{sorted.map((p, index) => <article key={p.id} className="overflow-hidden rounded-xl border border-border bg-card">
-          <PlaceCover photo={index < 12 ? p.photos?.[0] : undefined} name={p.name ?? "Place"} />
+        {(!embedded || !map) && !sorted.length && <p className="text-sm text-muted-foreground">No places returned for these filters.</p>}
+        {(!embedded || !map) && <div className="grid gap-4 md:grid-cols-2">{sorted.map((p, index) => <article key={p.id} className="overflow-hidden rounded-xl border border-border bg-card">
+          <PlaceCover photo={index < 12 ? p.photos?.[0] : undefined} name={p.name ?? "Place"} category={p.category} />
           <div className="space-y-2 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0"><h3 className="font-semibold">{p.name ?? "Place"}</h3><p className="text-xs capitalize text-muted-foreground">{p.category?.replaceAll("_", " ") ?? "Nearby place"}</p></div>
@@ -181,11 +209,12 @@ export function LocationExplorer({ center, propertyId, parcelSummary, full = fal
             {p.hours && <details className="text-sm"><summary className="cursor-pointer">Opening hours</summary><div className="mt-1 space-y-0.5">{p.hours.map(h => <p key={h}>{h}</p>)}</div></details>}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
               {p.mapsUrl && <a href={p.mapsUrl} target="_blank" rel="noreferrer" className="text-sm text-primary-light underline">Place details</a>}
+              {p.location && <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.location.latitude + "," + p.location.longitude)}${p.id ? "&destination_place_id=" + encodeURIComponent(p.id) : ""}`} target="_blank" rel="noreferrer" className="text-sm text-primary-light underline">Directions</a>}
               {p.location && <button className="text-sm text-primary-light underline" onClick={() => { setDestination(p.id); setTravel(null); setTab("Travel & Connectivity"); }}>Compare travel</button>}
             </div>
             {p.attributions?.map((a,i) => <p className="text-xs text-muted-foreground" key={i}>{a.providerUri ? <a href={a.providerUri} target="_blank" rel="noreferrer">{a.provider}</a> : a.provider}</p>)}
           </div>
-        </article>)}</div>
+        </article>)}</div>}
       </>}
     </div>}
     {tab === "Travel & Connectivity" && <div className="space-y-3">

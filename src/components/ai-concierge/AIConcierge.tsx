@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { useAIConcierge, type ConciergeCard } from "@/hooks/useAIConcierge";
 import { locationSlug, stateSlug } from "@/lib/real-estate-locations";
 import { stateCodes, stateNames } from "@/lib/us-states";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 
 const prompts = ["Find 2-bedroom apartments in Miami under USD 2500", "Show furnished properties", "Find pet-friendly rentals", "Compare properties", "Calculate my rental affordability", "Explore neighbourhoods"];
 function price(p: ConciergeCard) {
@@ -98,6 +99,7 @@ export function AIConcierge() {
               <p className="text-xs">{p.matchReasons.join(" · ")}</p>
               <div className="flex flex-wrap gap-2 pt-2 text-xs text-primary-light">
                 <a href={"/property/" + p.id} onClick={() => track("click", p.id, chat.sessionId)}>View property</a>
+                <ExploreNearbyAction listing={{ id: p.id, title: p.title, address: p.address, latitude: p.latitude, longitude: p.longitude }} />
                 {locationLink(p) ? <a href={locationLink(p)!}>Explore area</a> : null}
                 <button type="button" onClick={() => void save(p.id)}><Bookmark size={14} className="inline"/> Save</button>
                 <button type="button" onClick={() => setSelected(old => old.includes(p.id) ? old.filter(id => id !== p.id) : old.length < 4 ? [...old, p.id] : old)}>{selected.includes(p.id) ? "Selected" : "Compare"}</button>

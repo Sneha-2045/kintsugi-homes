@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { OPEN_AI_COPILOT_EVENT } from "@/lib/ai-copilot-events";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import {
   ArrowUpRight,
   Bookmark,
@@ -20,6 +21,7 @@ type PropertyCardData = {
   price: number | null;
   currency: string;
   location: string;
+  address?: string | null;
   city: string | null;
   propertyType: string | null;
   bedrooms: number | null;
@@ -433,6 +435,13 @@ export function AIAssistant() {
                                 Map
                               </a>
                             ) : null}
+                            <ExploreNearbyAction listing={{
+                              id: property.id,
+                              title: property.title,
+                              address: property.address,
+                              latitude: property.latitude,
+                              longitude: property.longitude,
+                            }} />
                             <button
                               type="button"
                               onClick={() => {

@@ -14,6 +14,8 @@ export type SavedProperty = {
   bedrooms?: number;
   bathrooms?: number;
   squareFootage?: number;
+  latitude?: number;
+  longitude?: number;
   listedDate?: string;
   detailHref: string;
   sourceUrl?: string;
@@ -49,6 +51,8 @@ function toSavedProperty(listing: RentCastSearchListing): SavedProperty {
     ...(typeof listing.bedrooms === "number" ? { bedrooms: listing.bedrooms } : {}),
     ...(typeof listing.bathrooms === "number" ? { bathrooms: listing.bathrooms } : {}),
     ...(typeof listing.squareFootage === "number" ? { squareFootage: listing.squareFootage } : {}),
+    ...(typeof listing.latitude === "number" ? { latitude: listing.latitude } : {}),
+    ...(typeof listing.longitude === "number" ? { longitude: listing.longitude } : {}),
     ...(listing.listedDate ? { listedDate: listing.listedDate } : {}),
     detailHref: rentCastDetailHref(listing),
     ...(sourceUrl ? { sourceUrl } : {}),

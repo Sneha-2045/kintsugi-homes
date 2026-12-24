@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bookmark, BookmarkCheck } from "lucide-react";
 import { CompareToggle } from "@/components/property/PropertyComparison";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import { loadSavedProperties, toggleSavedProperty } from "@/lib/saved-properties";
 import { toRentCastComparison, type RentCastSearchListing } from "@/lib/rentcast-property";
 
@@ -40,6 +41,13 @@ export function RentCastActions({ listing }: { listing: RentCastSearchListing })
           {saved ? "Saved" : "Save property"}
         </button>
         <CompareToggle property={toRentCastComparison(listing)} />
+        <ExploreNearbyAction listing={{
+          id: listing.id,
+          title: listing.formattedAddress || listing.addressLine1 || "Property",
+          address: listing.formattedAddress || listing.addressLine1,
+          latitude: listing.latitude,
+          longitude: listing.longitude,
+        }} />
       </div>
       {error ? <p role="status" className="mt-2 text-xs text-amber-200">{error}</p> : null}
     </div>

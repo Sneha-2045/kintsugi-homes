@@ -15,6 +15,7 @@ import { Badge } from "@/components/common/Badge";
 import { SectionHeader } from "@/components/common/SectionHeader";
 import { Button } from "@/components/common/Button";
 import { NegotiationButton } from "@/components/negotiation/NegotiationButton";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 import type { ApifyRentalListing } from "@/lib/apify-rentals.server";
 
 type RentalResponse = {
@@ -1095,6 +1096,13 @@ export function RentalListings() {
                       listingPrice={rental.monthlyRent ?? rental.minRent ?? rental.price ?? null}
                       type="rent"
                     />
+                    <ExploreNearbyAction listing={{
+                      id: rental.zpid,
+                      title: cardTitle(rental),
+                      address: rental.addressLine1 || rental.address,
+                      latitude: rental.latitude,
+                      longitude: rental.longitude,
+                    }} />
                   </div>
                 </article>
               </li>

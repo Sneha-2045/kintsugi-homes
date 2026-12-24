@@ -4,6 +4,7 @@ import { BedDouble, Bath, MapPin, Square, ArrowUpRight } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { canonicalLink } from "@/lib/seo";
 import { stateCodes } from "@/lib/us-states";
+import { ExploreNearbyAction } from "@/components/location-intelligence/ExploreNearbyAction";
 
 type Category = "buy" | "rent" | "foreclosure" | "auction" | "investment";
 type Search = {
@@ -39,6 +40,8 @@ type Listing = {
   availableDate?: string | undefined;
   amenities?: string[] | undefined;
   detailHref: string;
+  latitude?: number | undefined;
+  longitude?: number | undefined;
 };
 type IntelRecord = {
   id?: string;
@@ -67,6 +70,8 @@ type IntelRecord = {
 };
 type RentalRow = {
   zpid: string;
+  latitude?: number;
+  longitude?: number;
   sourceId?: string;
   buildingName?: string;
   addressLine1?: string;
@@ -106,6 +111,8 @@ type BuyResponse = {
 };
 type RepliersRow = {
   id?: string;
+  latitude?: number;
+  longitude?: number;
   currency?: string;
   mlsNumber?: string;
   boardId?: string | number;
@@ -269,6 +276,8 @@ function PropertySearchPage() {
                 sourceId: item.sourceId || item.zpid,
                 availableDate: item.availableDate,
                 amenities: item.amenities,
+                latitude: item.latitude,
+                longitude: item.longitude,
                 detailHref: `/rentals/${encodeURIComponent(item.sourceId || item.zpid)}`,
               })),
             );
@@ -353,6 +362,8 @@ function PropertySearchPage() {
                 sqft: item.details?.sqft,
                 status: item.status || "For Sale",
                 source: item.office?.brokerageName || item.listOfficeName || "Repliers MLS",
+                latitude: item.latitude,
+                longitude: item.longitude,
                 detailHref: `/properties/${encodeURIComponent(id)}`,
               };
             }),
@@ -626,12 +637,21 @@ function PropertySearchPage() {
                     </p>
                   </div>
                 </a>
-                <a
-                  href={listing.detailHref}
-                  className="mx-5 mb-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white"
-                >
-                  View Property Details <ArrowUpRight className="h-4 w-4" />
-                </a>
+                <div className="mx-5 mb-5 flex flex-wrap items-center gap-2">
+                  <a
+                    href={listing.detailHref}
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white"
+                  >
+                    View Property Details <ArrowUpRight className="h-4 w-4" />
+                  </a>
+                  <ExploreNearbyAction listing={{
+                    id: listing.id,
+                    title: listing.title,
+                    address: listing.address ? [listing.address, listing.city, listing.state, listing.zipCode].filter(Boolean).join(", ") : undefined,
+                    latitude: listing.latitude,
+                    longitude: listing.longitude,
+                  }} />
+                </div>
               </article>
             ))}
           </div>
