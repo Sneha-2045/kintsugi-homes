@@ -29,13 +29,16 @@ export const locationConfig = () => ({
   maxResults: Math.min(20, Math.floor(positive("LOCATION_MAX_NEARBY_RESULTS", 20))),
   maxRoutes: Math.min(10, Math.floor(positive("LOCATION_MAX_ROUTES_PER_ANALYSIS", 5))),
   dailyLimit: Math.floor(positive("LOCATION_DAILY_REQUEST_LIMIT")),
-  monthlyBudget: positive("LOCATION_MONTHLY_BUDGET_LIMIT"),
 });
 const keyFor = (operation: string) => env("GOOGLE_" + operation + "_API_KEY") || env("GOOGLE_MAPS_API_KEY");
 export function locationHealth() {
   const c = locationConfig();
-  return { enabled: c.enabled, configured: { places: !!keyFor("PLACES"), routes: !!keyFor("ROUTES"), geocoding: !!keyFor("GEOCODING") },
-    budgetConfigured: !!(c.dailyLimit && c.monthlyBudget && ["PLACES","ROUTES","GEOCODING"].every(k => positive("LOCATION_COST_" + k + "_USD"))),
+  const missingCredentialVariables = (["MAPS", "PLACES", "ROUTES", "GEOCODING"] as const)
+    .filter(op => !keyFor(op))
+    .map(op => `GOOGLE_${op}_API_KEY`);
+  return { enabled: c.enabled, missingCredentialVariables, configured: {
+    maps: !!keyFor("MAPS"), places: !!keyFor("PLACES"), routes: !!keyFor("ROUTES"), geocoding: !!keyFor("GEOCODING"),
+  },
     limits: c, cache: "in-flight requests only" };
 }
 export class LocationError extends Error {
@@ -52,24 +55,22 @@ async function usageCollection() {
 /** Reserve each attempted request atomically in a UTC monthly document. */
 async function reserve(operation: Operation, context: Context) {
   const c = locationConfig();
-  const cost = positive("LOCATION_COST_" + operation + "_USD");
-  if (!c.enabled || !c.dailyLimit || !c.monthlyBudget || !cost)
-    throw new LocationError(503, "Location API budget or configuration is incomplete.");
+  if (!c.enabled) throw new LocationError(503, "Location Intelligence is disabled.");
   const col = await usageCollection();
   const now = new Date().toISOString();
   const month = now.slice(0, 7), day = now.slice(0, 10);
   try {
-    await col.updateOne({ _id: month as never }, { $setOnInsert: { requests: 0, estimatedUsd: 0, days: {}, operations: {}, failures: 0 } }, { upsert: true });
+    await col.updateOne({ _id: month as never }, { $setOnInsert: { requests: 0, days: {}, operations: {}, failures: 0 } }, { upsert: true });
   } catch (e) { if (!(e && typeof e === "object" && "code" in e && e.code === 11000)) throw e; }
-  const update: Record<string, number> = { requests: 1, estimatedUsd: cost, ["days." + day]: 1, ["operations." + operation]: 1 };
+  const update: Record<string, number> = { requests: 1, ["days." + day]: 1, ["operations." + operation]: 1 };
   const result = await col.updateOne({
-    _id: month as never, $or: [{ ["days." + day]: { $exists: false } }, { ["days." + day]: { $lt: c.dailyLimit } }], estimatedUsd: { $lte: c.monthlyBudget - cost },
+    _id: month as never, ...(c.dailyLimit ? { $or: [{ ["days." + day]: { $exists: false } }, { ["days." + day]: { $lt: c.dailyLimit } }] } : {}),
   }, { $inc: update, $set: { updatedAt: new Date(), lastOperation: operation } });
   // A missing day has no numeric value yet, so initialize it before checking.
-  if (!result.matchedCount) throw new LocationError(429, "Location API daily or monthly budget reached.");
+  if (!result.matchedCount) throw new LocationError(429, "Location API daily request limit reached.");
   await mongoose.connection.db!.collection("locationUsageEvents").insertOne({
     operation, userId: context.userId, ...(context.propertyId ? { propertyId: context.propertyId } : {}),
-    estimatedUsd: cost, createdAt: new Date(),
+    createdAt: new Date(),
   });
 }
 async function google(operation: Operation, url: string, body: unknown, mask: string | undefined, context: Context) {
@@ -90,7 +91,16 @@ async function google(operation: Operation, url: string, body: unknown, mask: st
         });
         if (!response.ok) {
           retry = [502, 503, 504].includes(response.status);
-          throw new LocationError(response.status === 429 ? 429 : 502, operation + " provider request failed (" + response.status + ").");
+          const payload = await response.json().catch(() => null) as {
+            error?: { status?: string; details?: Array<{ reason?: string }> }
+          } | null;
+          const reason = payload?.error?.details?.find(d => d.reason === "SERVICE_DISABLED")?.reason;
+          const quota = response.status === 429 || payload?.error?.status === "RESOURCE_EXHAUSTED";
+          const message = reason === "SERVICE_DISABLED" ? " API is disabled."
+            : quota ? " provider quota exceeded."
+            : response.status === 401 || response.status === 403 ? " provider rejected credentials or permissions."
+            : " provider request failed (" + response.status + ").";
+          throw new LocationError(quota ? 429 : 502, operation + message);
         }
         return await response.json() as Record<string, any>;
       } catch (error) {
@@ -150,8 +160,12 @@ export async function geocode(input: unknown, ctx: Context) {
   // The Geocoding API supports an API key query parameter.
   url.searchParams.set("key", key);
   const data = await google("GEOCODING", url.toString(), undefined, undefined, ctx);
+  if (data["status"] === "OVER_QUERY_LIMIT" || data["status"] === "OVER_DAILY_LIMIT")
+    throw new LocationError(429, "Geocoding provider quota or billing limit reached.");
+  if (data["status"] === "REQUEST_DENIED")
+    throw new LocationError(502, "Geocoding provider denied the request; check API activation and credentials.");
   if (data["status"] !== "OK" && data["status"] !== "ZERO_RESULTS")
-    throw new LocationError(502, "Geocoding provider returned " + String(data["status"]) + ".");
+    throw new LocationError(502, "Geocoding provider returned an unexpected status.");
   return { results: (data["results"] ?? []).map((r: any) => ({ address: r.formatted_address, location: r.geometry?.location ? { latitude: r.geometry.location.lat, longitude: r.geometry.location.lng } : null })) };
 }
 
@@ -307,4 +321,6 @@ export async function usageReport() {
   return { config: locationHealth(), month, usage, reportCount: await mongoose.connection.db!.collection("locationReports").countDocuments() };
 }
 
-export async function reserveMap(ctx: Context) { await reserve("MAPS", ctx); return { allowed: true }; }
+export async function reserveMap(ctx: Context) {
+  if (!keyFor("MAPS")) throw new LocationError(503, "MAPS API is not configured.");
+  await reserve("MAPS", ctx); return { allowed: true }; }
