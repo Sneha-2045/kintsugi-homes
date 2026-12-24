@@ -13,7 +13,8 @@ const observedMongooseInstances = (mongoGlobal.__rylestatMongoObservedInstances 
 const DATABASE_NAME = "rylestate";
 const CONNECTION_OPTIONS = {
   bufferCommands: false,
-  autoIndex: process.env["NODE_ENV"] !== "production",
+  autoIndex: false,
+  autoCreate: false,
   maxPoolSize: 10,
   minPoolSize: 0,
   maxIdleTimeMS: 30000,
@@ -94,7 +95,7 @@ export function safeMongoError(error: unknown) {
 }
 
 const MONGO_CONNECTIVITY_NAMES =
-  /^(?:MongooseServerSelectionError|MongoServerSelectionError|MongoNetworkError|MongoNetworkTimeoutError|MongoTopologyClosedError|MongoPoolClearedError)$/;
+  /^(?:MongooseServerSelectionError|MongoServerSelectionError|MongoNetworkError|MongoNetworkTimeoutError|MongoTopologyClosedError|MongoPoolClearedError|MongoWaitQueueTimeoutError)$/;
 const MONGO_CONNECTIVITY_CODES = new Set([
   "ECONNREFUSED",
   "ECONNRESET",

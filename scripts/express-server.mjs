@@ -22,6 +22,8 @@ import { rewardRouter } from "../src/server/reward-router.ts";
 import { negotiationRouter } from "../src/server/negotiation-router.ts";
 import {
   initializeMongo,
+  ensureMongoIndexes,
+  applicationReady,
   isMongoConnectivityError,
   mongoConnectionDiagnostics,
   safeMongoError,
@@ -45,7 +47,6 @@ const host = process.env["HOST"] ?? "0.0.0.0";
 
 try {
   await initializeMongo();
-  await seedKnowledgeBase();
 } catch (error) {
   console.error("[startup] MongoDB initialization failed; the API server was not started.", {
     ...mongoConnectionDiagnostics(),
@@ -97,9 +98,12 @@ app.use("/api", (request, response, next) => {
     return response.status(403).json({ error: "Origin not allowed." });
   return next();
 });
-app.get("/__health", (_request, response) => {
-  const ok = mongoose.connection.readyState === 1;
-  return response.status(ok ? 200 : 503).json({ ok });
+app.get(["/health", "/__health"], (_request, response) => {
+  return response.json({ ok: true });
+});
+app.get("/ready", async (_request, response) => {
+  const ready = await applicationReady();
+  return response.status(ready ? 200 : 503).json({ ready });
 });
 app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), stripeWebhook);
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
@@ -137,6 +141,50 @@ app.use("/api/bookings", express.json({ limit: "32kb" }), mongoRateLimit, bookin
 app.use("/api/users", express.json({ limit: "32kb" }), mongoRateLimit, userRouter);
 app.use("/api/blogs", express.json({ limit: "256kb" }), mongoRateLimit, blogRouter);
 
+app.use((error, request, response, next) => {
+  if (!request.path.startsWith("/api/")) return next(error);
+  if (!request.path.startsWith("/api/auth")) return apiErrorHandler(error, request, response, next);
+  if (isMongoConnectivityError(error)) {
+    console.error("[API] database connection unavailable", {
+      route: request.path,
+      ...safeMongoError(error),
+    });
+    return response.status(503).json({
+      error: "The database is temporarily unavailable. Please retry shortly.",
+      code: "DATABASE_UNAVAILABLE",
+    });
+  }
+  const status =
+    Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+      ? error.status
+      : error?.name === "ZodError"
+        ? 400
+        : 500;
+  const exposeMessage = error && typeof error === "object" && error.expose === true;
+  response.status(status).json({
+    error: status < 500 || exposeMessage ? error.message : "Request failed. Please try again.",
+  });
+});
+
+// Nitro's Node middleware adapter serves the TanStack Start SSR app and its
+// server routes. Keep request bodies untouched so streaming server functions
+// and multipart endpoints continue to work.
+app.use(middleware);
+
+let stopBackground = () => {};
+let shuttingDown = false;
+const backgroundTimers = [];
+function scheduleStartupTask(name, delay, task) {
+  const timer = setTimeout(() => {
+    if (shuttingDown) return;
+    void Promise.resolve().then(task).catch((error) => {
+      console.error("[background] Startup task failed", { operation: name, error: safeMongoError(error) });
+    });
+  }, delay);
+  timer.unref();
+  backgroundTimers.push(timer);
+}
+async function startBackgroundWork() {
 const blogAutomationJobs = await startBlogAutomation();
 const refreshConciergeCache = () => {
   if (process.env["AI_PROPERTY_CONCIERGE_ENABLED"] === "false") return;
@@ -216,37 +264,22 @@ if (
   refresh();
   setInterval(refresh, mortgageRateRefreshHours * 60 * 60 * 1000).unref();
 }
-app.use((error, request, response, next) => {
-  if (!request.path.startsWith("/api/")) return next(error);
-  if (!request.path.startsWith("/api/auth")) return apiErrorHandler(error, request, response, next);
-  if (isMongoConnectivityError(error)) {
-    console.error("[API] database connection unavailable", {
-      route: request.path,
-      ...safeMongoError(error),
-    });
-    return response.status(503).json({
-      error: "The database is temporarily unavailable. Please retry shortly.",
-      code: "DATABASE_UNAVAILABLE",
-    });
-  }
-  const status =
-    Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
-      ? error.status
-      : error?.name === "ZodError"
-        ? 400
-        : 500;
-  const exposeMessage = error && typeof error === "object" && error.expose === true;
-  response.status(status).json({
-    error: status < 500 || exposeMessage ? error.message : "Request failed. Please try again.",
-  });
-});
-
-// Nitro's Node middleware adapter serves the TanStack Start SSR app and its
-// server routes. Keep request bodies untouched so streaming server functions
-// and multipart endpoints continue to work.
-app.use(middleware);
+  return () => {
+    for (const job of blogAutomationJobs) job.stop();
+    clearTimeout(conciergeWarmup);
+    clearInterval(conciergeRefresh);
+    clearInterval(intelligenceInterval);
+  };
+}
 
 const server = app.listen(port, host, () => {
+  scheduleStartupTask("index-maintenance", 5000, ensureMongoIndexes);
+  scheduleStartupTask("knowledge-base-seed (knowledgebases)", 10000, seedKnowledgeBase);
+  scheduleStartupTask("background-workers", 15000, async () => {
+    const stop = await startBackgroundWork();
+    if (shuttingDown) stop();
+    else stopBackground = stop;
+  });
   console.info("Rylestate Express server listening", {
     host,
     port,
@@ -262,10 +295,15 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
       signal,
       ...mongoConnectionDiagnostics(),
     });
+    const deadline = setTimeout(() => {
+      console.error("[shutdown] Graceful shutdown deadline exceeded.");
+      process.exit(1);
+    }, 10000);
+    deadline.unref();
     shutdownPromise = new Promise((resolve) => {
-      for (const job of blogAutomationJobs) job.stop();
-      clearTimeout(conciergeWarmup);
-      clearInterval(conciergeRefresh);
+      shuttingDown = true;
+      for (const timer of backgroundTimers) clearTimeout(timer);
+      stopBackground();
       server.close((serverError) => {
         void mongoose
           .disconnect()
@@ -275,7 +313,9 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
               process.exitCode = 1;
             }
             console.info("[shutdown] MongoDB connection closed", mongoConnectionDiagnostics());
+            clearTimeout(deadline);
             resolve();
+            process.exit(process.exitCode ?? 0);
           })
           .catch((error) => {
             console.error("[shutdown] MongoDB disconnect failed", {
@@ -283,9 +323,12 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
               error: safeMongoError(error),
             });
             process.exitCode = 1;
+            clearTimeout(deadline);
             resolve();
+            process.exit(1);
           });
       });
+      server.closeIdleConnections?.();
     });
   });
 }

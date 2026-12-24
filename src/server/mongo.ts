@@ -1,45 +1,59 @@
 import mongoose from "mongoose";
 import { mongoModels } from "./models.ts";
-import { connectMongo, mongoConnectionDiagnostics, safeMongoError } from "./mongo-connection.ts";
+import { connectMongo, isMongoConnectivityError, mongoConnectionDiagnostics, safeMongoError } from "./mongo-connection.ts";
+import { retryStartup } from "./mongo-startup.ts";
 
-export {
-  connectMongo,
-  isMongoConnectivityError,
-  mongoConnectionDiagnostics,
-  safeMongoError,
-} from "./mongo-connection.ts";
+export { connectMongo, isMongoConnectivityError, mongoConnectionDiagnostics, safeMongoError } from "./mongo-connection.ts";
 
-const INDEX_CREATION_CONCURRENCY = 3;
+let initialized = false;
+let probe: Promise<boolean> | undefined;
+let lastProbe: { at: number; ok: boolean } | undefined;
 
-/** Creates declared indexes without dropping indexes on an existing database. */
+/** Coalesce readiness probes so health checks cannot fill the pool. */
+export function mongoReady(force = false): Promise<boolean> {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) return Promise.resolve(false);
+  if (!force && lastProbe && Date.now() - lastProbe.at < 2000) return Promise.resolve(lastProbe.ok);
+  if (probe) return probe;
+  probe = mongoose.connection.db.command({ ping: 1 }, { maxTimeMS: 3000 })
+    .then(() => true, () => false)
+    .then((ok) => { lastProbe = { at: Date.now(), ok }; return ok; })
+    .finally(() => { probe = undefined; });
+  return probe;
+}
+
+export async function applicationReady() {
+  return initialized && await mongoReady();
+}
+
+/** Only the shared connection and a successful ping are required to serve requests. */
 export async function initializeMongo() {
-  await connectMongo();
-  console.info("[mongodb] Ensuring model indexes", {
-    ...mongoConnectionDiagnostics(),
-    modelCount: mongoModels.length,
-    concurrency: INDEX_CREATION_CONCURRENCY,
+  await retryStartup(async () => {
+    await connectMongo();
+    try {
+      await mongoose.connection.db!.command({ ping: 1 }, { maxTimeMS: 3000 });
+    } catch (error) {
+      console.error("[startup] MongoDB ping failed", { operation: "ping", ...mongoConnectionDiagnostics(), error: safeMongoError(error) });
+      throw error;
+    }
+  }, isMongoConnectivityError, {
+    onRetry: (error, attempt, delayMs) => console.warn("[startup] Retrying MongoDB connection/ping", {
+      attempt, delayMs, ...mongoConnectionDiagnostics(), error: safeMongoError(error),
+    }),
   });
-  for (let offset = 0; offset < mongoModels.length; offset += INDEX_CREATION_CONCURRENCY) {
-    const batch = mongoModels.slice(offset, offset + INDEX_CREATION_CONCURRENCY);
-    await Promise.all(
-      batch.map(async (model) => {
-        try {
-          await model.createIndexes();
-        } catch (error) {
-          console.error("[mongodb] Model index initialization failed", {
-            ...mongoConnectionDiagnostics(),
-            model: model.modelName,
-            collection: model.collection.collectionName,
-            error: safeMongoError(error),
-          });
-          throw error;
-        }
-      }),
-    );
-  }
-  console.info("[mongodb] Model indexes ready", {
-    ...mongoConnectionDiagnostics(),
-    modelCount: mongoModels.length,
-  });
+  initialized = true;
   return mongoose;
+}
+
+/** Nonessential index maintenance, serialized to avoid competing startup requests. */
+export async function ensureMongoIndexes() {
+  for (const model of mongoModels) {
+    try {
+      await model.createIndexes();
+    } catch (error) {
+      console.error("[mongodb] Index creation failed", {
+        operation: "createIndexes", model: model.modelName,
+        collection: model.collection.collectionName, error: safeMongoError(error),
+      });
+    }
+  }
 }

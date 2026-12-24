@@ -46,13 +46,11 @@ const guides = [
 ];
 
 export async function seedKnowledgeBase() {
-  await Promise.all(
-    guides.map((guide) =>
-      KnowledgeBase.updateOne(
-        { slug: guide.slug },
-        { $setOnInsert: { ...guide, active: true, reviewedAt: new Date() } },
-        { upsert: true },
-      ),
-    ),
-  );
+  await KnowledgeBase.bulkWrite(guides.map((guide) => ({
+    updateOne: {
+      filter: { slug: guide.slug },
+      update: { $setOnInsert: { ...guide, active: true, reviewedAt: new Date() } },
+      upsert: true,
+    },
+  })), { ordered: true });
 }

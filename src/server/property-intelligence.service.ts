@@ -173,7 +173,17 @@ export async function analyzePropertyReport(reportId: string) {
   return report;
 }
 
-export async function runPropertyIntelligenceWorker() {
+let workerRun: Promise<boolean> | undefined;
+let lastInventoryScan = 0;
+
+/** Share an in-flight run and avoid rescanning the entire inventory every poll. */
+export function runPropertyIntelligenceWorker(): Promise<boolean> {
+  if (workerRun) return workerRun;
+  workerRun = runPropertyIntelligencePass().finally(() => { workerRun = undefined; });
+  return workerRun;
+}
+
+async function runPropertyIntelligencePass(): Promise<boolean> {
   await connectMongo();
   await PropertyIntelligenceReport.updateMany(
     { status: "processing", updatedAt: { $lt: new Date(Date.now() - 5 * 60_000) } },
@@ -184,11 +194,18 @@ export async function runPropertyIntelligenceWorker() {
     await analyzePropertyReport(String(queued._id));
     return true;
   }
+  if (Date.now() - lastInventoryScan < 5 * 60_000) return false;
+  lastInventoryScan = Date.now();
+  try {
   const recent = await PropertyModel.find({ status: { $ne: "draft" } }).sort({ updatedAt: -1 }).limit(500).select("_id").lean();
   for (const property of recent) {
     const latest = await PropertyIntelligenceReport.findOne({ propertyId: property._id }).sort({ createdAt: -1 }).select("fingerprint status").lean();
     const full = await PropertyModel.findById(property._id).lean() as Property | null;
     if (full && (!latest || latest.fingerprint !== fingerprint(full))) await enqueuePropertyAnalysis(String(property._id));
+  }
+  } catch (error) {
+    lastInventoryScan = 0;
+    throw error;
   }
   return false;
 }
