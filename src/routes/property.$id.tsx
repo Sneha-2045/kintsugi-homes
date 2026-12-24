@@ -1,3 +1,4 @@
+import { LocationExplorer } from "@/components/location-intelligence/LocationExplorer";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 
 import { Badge } from "@/components/common/Badge";
@@ -157,6 +158,7 @@ function PropertyDetails() {
       />
 
       <PageShell title={property.location} description={property.title}>
+        {typeof property.latitude === "number" && typeof property.longitude === "number" && Math.abs(property.latitude) <= 90 && Math.abs(property.longitude) <= 180 && <div className="mb-8"><LocationExplorer center={{ latitude: property.latitude, longitude: property.longitude }} propertyId={property.id} /></div>}
         <ul className="grid gap-4 md:grid-cols-2">
           {images.map((src: string, i: number) => (
             <li key={src} className={i === 0 ? "md:col-span-2" : undefined}>

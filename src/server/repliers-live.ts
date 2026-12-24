@@ -48,6 +48,8 @@ function publicRow(item: RepliersListing) {
   const office = item["office"];
   return {
     id, mlsNumber: id, source: "repliers",
+    latitude: hidden ? undefined : (item["map"] as Record<string, unknown> | undefined)?.["latitude"],
+    longitude: hidden ? undefined : (item["map"] as Record<string, unknown> | undefined)?.["longitude"],
     address: pick(address, hidden ? ["city", "state"] : ["streetNumber", "streetName", "streetSuffix", "city", "state", "zip", "display"]),
     details: pick(details, ["propertyType", "numBedrooms", "numBathrooms", "sqft"]),
     permissions: { displayAddressOnInternet: hidden ? "N" : item.permissions?.displayAddressOnInternet },

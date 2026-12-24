@@ -654,6 +654,7 @@ export async function getPropertyListingDetail(id: string) {
   const streetMatch = /^(\d+)\s+(.+)$/.exec(street);
   return {
     mlsNumber: property.sourceId,
+    latitude: property.latitude ?? undefined, longitude: property.longitude ?? undefined,
     address: { display: address, streetNumber: streetMatch?.[1], streetName: streetMatch?.[2] ?? (street || undefined), city: property.city ?? undefined, state: property.state ?? undefined, zip: property.zipCode ?? undefined },
     images: property.images,
     details: { propertyType: property.propertyType ?? undefined, numBedrooms: property.bedrooms ?? undefined, numBathrooms: property.bathrooms ?? undefined, sqft: property.areaSqft ?? undefined },

@@ -71,6 +71,7 @@ import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminIdRouteImport } from './routes/_authenticated/admin/$id'
 import { Route as AuthenticatedAdminBacklinksRouteImport } from './routes/_authenticated/admin/backlinks'
 import { Route as AuthenticatedAdminBlogsRouteImport } from './routes/_authenticated/admin/blogs'
+import { Route as AuthenticatedAdminLocationIntelligenceRouteImport } from './routes/_authenticated/admin/location-intelligence'
 import { Route as AuthenticatedAdminNewRouteImport } from './routes/_authenticated/admin/new'
 import { Route as AuthenticatedAdminPropertyDataRouteImport } from './routes/_authenticated/admin/property-data'
 import { Route as AuthenticatedAdminTenantMatchingRouteImport } from './routes/_authenticated/admin/tenant-matching'
@@ -83,6 +84,7 @@ import { Route as ApiCareersApplicationsRouteImport } from './routes/api.careers
 import { Route as ApiCronPropertySyncRouteImport } from './routes/api.cron.property-sync'
 import { Route as ApiCronSavedSearchesRouteImport } from './routes/api.cron.saved-searches'
 import { Route as ApiLiveIntelligenceIdRouteImport } from './routes/api.live-intelligence.$id'
+import { Route as ApiLocationIntelligenceSplatRouteImport } from './routes/api.location-intelligence.$'
 import { Route as ApiPropertiesIdRouteImport } from './routes/api.properties.$id'
 import { Route as ApiPropertiesFiltersRouteImport } from './routes/api.properties.filters'
 import { Route as ApiPropertyIntelligenceDetailsRouteImport } from './routes/api.property-intelligence.details'
@@ -91,6 +93,8 @@ import { Route as RealEstateStateCityRouteImport } from './routes/real-estate.$s
 import { Route as ApiAdminAgentsSyncRouteImport } from './routes/api.admin.agents.sync'
 import { Route as ApiAdminBacklinksIdRouteImport } from './routes/api.admin.backlinks.$id'
 import { Route as ApiAdminBacklinksAnalyticsRouteImport } from './routes/api.admin.backlinks.analytics'
+import { Route as ApiAdminLocationIntelligenceUsageRouteImport } from './routes/api.admin.location-intelligence.usage'
+import { Route as ApiPropertiesIdLocationIntelligenceRouteImport } from './routes/api.properties.$id.location-intelligence'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -407,6 +411,12 @@ const AuthenticatedAdminBlogsRoute = AuthenticatedAdminBlogsRouteImport.update({
   path: '/admin/blogs',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAdminLocationIntelligenceRoute =
+  AuthenticatedAdminLocationIntelligenceRouteImport.update({
+    id: '/admin/location-intelligence',
+    path: '/admin/location-intelligence',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAdminNewRoute = AuthenticatedAdminNewRouteImport.update({
   id: '/admin/new',
   path: '/admin/new',
@@ -469,6 +479,12 @@ const ApiLiveIntelligenceIdRoute = ApiLiveIntelligenceIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiLiveIntelligenceRoute,
 } as any)
+const ApiLocationIntelligenceSplatRoute =
+  ApiLocationIntelligenceSplatRouteImport.update({
+    id: '/api/location-intelligence/$',
+    path: '/api/location-intelligence/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPropertiesIdRoute = ApiPropertiesIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -510,6 +526,18 @@ const ApiAdminBacklinksAnalyticsRoute =
     id: '/analytics',
     path: '/analytics',
     getParentRoute: () => ApiAdminBacklinksRoute,
+  } as any)
+const ApiAdminLocationIntelligenceUsageRoute =
+  ApiAdminLocationIntelligenceUsageRouteImport.update({
+    id: '/api/admin/location-intelligence/usage',
+    path: '/api/admin/location-intelligence/usage',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPropertiesIdLocationIntelligenceRoute =
+  ApiPropertiesIdLocationIntelligenceRouteImport.update({
+    id: '/location-intelligence',
+    path: '/location-intelligence',
+    getParentRoute: () => ApiPropertiesIdRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -573,6 +601,7 @@ export interface FileRoutesByFullPath {
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/blogs': typeof AuthenticatedAdminBlogsRoute
+  '/admin/location-intelligence': typeof AuthenticatedAdminLocationIntelligenceRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
   '/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
@@ -585,7 +614,8 @@ export interface FileRoutesByFullPath {
   '/api/cron/property-sync': typeof ApiCronPropertySyncRoute
   '/api/cron/saved-searches': typeof ApiCronSavedSearchesRoute
   '/api/live-intelligence/$id': typeof ApiLiveIntelligenceIdRoute
-  '/api/properties/$id': typeof ApiPropertiesIdRoute
+  '/api/location-intelligence/$': typeof ApiLocationIntelligenceSplatRoute
+  '/api/properties/$id': typeof ApiPropertiesIdRouteWithChildren
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
@@ -594,6 +624,8 @@ export interface FileRoutesByFullPath {
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
   '/api/admin/backlinks/$id': typeof ApiAdminBacklinksIdRoute
   '/api/admin/backlinks/analytics': typeof ApiAdminBacklinksAnalyticsRoute
+  '/api/admin/location-intelligence/usage': typeof ApiAdminLocationIntelligenceUsageRoute
+  '/api/properties/$id/location-intelligence': typeof ApiPropertiesIdLocationIntelligenceRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -656,6 +688,7 @@ export interface FileRoutesByTo {
   '/admin/$id': typeof AuthenticatedAdminIdRoute
   '/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/admin/blogs': typeof AuthenticatedAdminBlogsRoute
+  '/admin/location-intelligence': typeof AuthenticatedAdminLocationIntelligenceRoute
   '/admin/new': typeof AuthenticatedAdminNewRoute
   '/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
@@ -668,7 +701,8 @@ export interface FileRoutesByTo {
   '/api/cron/property-sync': typeof ApiCronPropertySyncRoute
   '/api/cron/saved-searches': typeof ApiCronSavedSearchesRoute
   '/api/live-intelligence/$id': typeof ApiLiveIntelligenceIdRoute
-  '/api/properties/$id': typeof ApiPropertiesIdRoute
+  '/api/location-intelligence/$': typeof ApiLocationIntelligenceSplatRoute
+  '/api/properties/$id': typeof ApiPropertiesIdRouteWithChildren
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
@@ -677,6 +711,8 @@ export interface FileRoutesByTo {
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
   '/api/admin/backlinks/$id': typeof ApiAdminBacklinksIdRoute
   '/api/admin/backlinks/analytics': typeof ApiAdminBacklinksAnalyticsRoute
+  '/api/admin/location-intelligence/usage': typeof ApiAdminLocationIntelligenceUsageRoute
+  '/api/properties/$id/location-intelligence': typeof ApiPropertiesIdLocationIntelligenceRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -741,6 +777,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/$id': typeof AuthenticatedAdminIdRoute
   '/_authenticated/admin/backlinks': typeof AuthenticatedAdminBacklinksRoute
   '/_authenticated/admin/blogs': typeof AuthenticatedAdminBlogsRoute
+  '/_authenticated/admin/location-intelligence': typeof AuthenticatedAdminLocationIntelligenceRoute
   '/_authenticated/admin/new': typeof AuthenticatedAdminNewRoute
   '/_authenticated/admin/property-data': typeof AuthenticatedAdminPropertyDataRoute
   '/_authenticated/admin/tenant-matching': typeof AuthenticatedAdminTenantMatchingRoute
@@ -753,7 +790,8 @@ export interface FileRoutesById {
   '/api/cron/property-sync': typeof ApiCronPropertySyncRoute
   '/api/cron/saved-searches': typeof ApiCronSavedSearchesRoute
   '/api/live-intelligence/$id': typeof ApiLiveIntelligenceIdRoute
-  '/api/properties/$id': typeof ApiPropertiesIdRoute
+  '/api/location-intelligence/$': typeof ApiLocationIntelligenceSplatRoute
+  '/api/properties/$id': typeof ApiPropertiesIdRouteWithChildren
   '/api/properties/filters': typeof ApiPropertiesFiltersRoute
   '/api/property-intelligence/details': typeof ApiPropertyIntelligenceDetailsRoute
   '/api/rentals/$id': typeof ApiRentalsIdRoute
@@ -762,6 +800,8 @@ export interface FileRoutesById {
   '/api/admin/agents/sync': typeof ApiAdminAgentsSyncRoute
   '/api/admin/backlinks/$id': typeof ApiAdminBacklinksIdRoute
   '/api/admin/backlinks/analytics': typeof ApiAdminBacklinksAnalyticsRoute
+  '/api/admin/location-intelligence/usage': typeof ApiAdminLocationIntelligenceUsageRoute
+  '/api/properties/$id/location-intelligence': typeof ApiPropertiesIdLocationIntelligenceRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -826,6 +866,7 @@ export interface FileRouteTypes {
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/blogs'
+    | '/admin/location-intelligence'
     | '/admin/new'
     | '/admin/property-data'
     | '/admin/tenant-matching'
@@ -838,6 +879,7 @@ export interface FileRouteTypes {
     | '/api/cron/property-sync'
     | '/api/cron/saved-searches'
     | '/api/live-intelligence/$id'
+    | '/api/location-intelligence/$'
     | '/api/properties/$id'
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
@@ -847,6 +889,8 @@ export interface FileRouteTypes {
     | '/api/admin/agents/sync'
     | '/api/admin/backlinks/$id'
     | '/api/admin/backlinks/analytics'
+    | '/api/admin/location-intelligence/usage'
+    | '/api/properties/$id/location-intelligence'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -909,6 +953,7 @@ export interface FileRouteTypes {
     | '/admin/$id'
     | '/admin/backlinks'
     | '/admin/blogs'
+    | '/admin/location-intelligence'
     | '/admin/new'
     | '/admin/property-data'
     | '/admin/tenant-matching'
@@ -921,6 +966,7 @@ export interface FileRouteTypes {
     | '/api/cron/property-sync'
     | '/api/cron/saved-searches'
     | '/api/live-intelligence/$id'
+    | '/api/location-intelligence/$'
     | '/api/properties/$id'
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
@@ -930,6 +976,8 @@ export interface FileRouteTypes {
     | '/api/admin/agents/sync'
     | '/api/admin/backlinks/$id'
     | '/api/admin/backlinks/analytics'
+    | '/api/admin/location-intelligence/usage'
+    | '/api/properties/$id/location-intelligence'
   id:
     | '__root__'
     | '/'
@@ -993,6 +1041,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/$id'
     | '/_authenticated/admin/backlinks'
     | '/_authenticated/admin/blogs'
+    | '/_authenticated/admin/location-intelligence'
     | '/_authenticated/admin/new'
     | '/_authenticated/admin/property-data'
     | '/_authenticated/admin/tenant-matching'
@@ -1005,6 +1054,7 @@ export interface FileRouteTypes {
     | '/api/cron/property-sync'
     | '/api/cron/saved-searches'
     | '/api/live-intelligence/$id'
+    | '/api/location-intelligence/$'
     | '/api/properties/$id'
     | '/api/properties/filters'
     | '/api/property-intelligence/details'
@@ -1014,6 +1064,8 @@ export interface FileRouteTypes {
     | '/api/admin/agents/sync'
     | '/api/admin/backlinks/$id'
     | '/api/admin/backlinks/analytics'
+    | '/api/admin/location-intelligence/usage'
+    | '/api/properties/$id/location-intelligence'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1070,8 +1122,10 @@ export interface RootRouteChildren {
   ApiCareersApplicationsRoute: typeof ApiCareersApplicationsRoute
   ApiCronPropertySyncRoute: typeof ApiCronPropertySyncRoute
   ApiCronSavedSearchesRoute: typeof ApiCronSavedSearchesRoute
+  ApiLocationIntelligenceSplatRoute: typeof ApiLocationIntelligenceSplatRoute
   RealEstateStateCityRoute: typeof RealEstateStateCityRoute
   ApiAdminAgentsSyncRoute: typeof ApiAdminAgentsSyncRoute
+  ApiAdminLocationIntelligenceUsageRoute: typeof ApiAdminLocationIntelligenceUsageRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1510,6 +1564,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminBlogsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/location-intelligence': {
+      id: '/_authenticated/admin/location-intelligence'
+      path: '/admin/location-intelligence'
+      fullPath: '/admin/location-intelligence'
+      preLoaderRoute: typeof AuthenticatedAdminLocationIntelligenceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/new': {
       id: '/_authenticated/admin/new'
       path: '/admin/new'
@@ -1594,6 +1655,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiLiveIntelligenceIdRouteImport
       parentRoute: typeof ApiLiveIntelligenceRoute
     }
+    '/api/location-intelligence/$': {
+      id: '/api/location-intelligence/$'
+      path: '/api/location-intelligence/$'
+      fullPath: '/api/location-intelligence/$'
+      preLoaderRoute: typeof ApiLocationIntelligenceSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/properties/$id': {
       id: '/api/properties/$id'
       path: '/$id'
@@ -1650,6 +1718,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminBacklinksAnalyticsRouteImport
       parentRoute: typeof ApiAdminBacklinksRoute
     }
+    '/api/admin/location-intelligence/usage': {
+      id: '/api/admin/location-intelligence/usage'
+      path: '/api/admin/location-intelligence/usage'
+      fullPath: '/api/admin/location-intelligence/usage'
+      preLoaderRoute: typeof ApiAdminLocationIntelligenceUsageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/properties/$id/location-intelligence': {
+      id: '/api/properties/$id/location-intelligence'
+      path: '/location-intelligence'
+      fullPath: '/api/properties/$id/location-intelligence'
+      preLoaderRoute: typeof ApiPropertiesIdLocationIntelligenceRouteImport
+      parentRoute: typeof ApiPropertiesIdRoute
+    }
   }
 }
 
@@ -1659,6 +1741,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminIdRoute: typeof AuthenticatedAdminIdRoute
   AuthenticatedAdminBacklinksRoute: typeof AuthenticatedAdminBacklinksRoute
   AuthenticatedAdminBlogsRoute: typeof AuthenticatedAdminBlogsRoute
+  AuthenticatedAdminLocationIntelligenceRoute: typeof AuthenticatedAdminLocationIntelligenceRoute
   AuthenticatedAdminNewRoute: typeof AuthenticatedAdminNewRoute
   AuthenticatedAdminPropertyDataRoute: typeof AuthenticatedAdminPropertyDataRoute
   AuthenticatedAdminTenantMatchingRoute: typeof AuthenticatedAdminTenantMatchingRoute
@@ -1671,6 +1754,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminIdRoute: AuthenticatedAdminIdRoute,
   AuthenticatedAdminBacklinksRoute: AuthenticatedAdminBacklinksRoute,
   AuthenticatedAdminBlogsRoute: AuthenticatedAdminBlogsRoute,
+  AuthenticatedAdminLocationIntelligenceRoute:
+    AuthenticatedAdminLocationIntelligenceRoute,
   AuthenticatedAdminNewRoute: AuthenticatedAdminNewRoute,
   AuthenticatedAdminPropertyDataRoute: AuthenticatedAdminPropertyDataRoute,
   AuthenticatedAdminTenantMatchingRoute: AuthenticatedAdminTenantMatchingRoute,
@@ -1752,13 +1837,26 @@ const ApiLiveIntelligenceRouteChildren: ApiLiveIntelligenceRouteChildren = {
 const ApiLiveIntelligenceRouteWithChildren =
   ApiLiveIntelligenceRoute._addFileChildren(ApiLiveIntelligenceRouteChildren)
 
+interface ApiPropertiesIdRouteChildren {
+  ApiPropertiesIdLocationIntelligenceRoute: typeof ApiPropertiesIdLocationIntelligenceRoute
+}
+
+const ApiPropertiesIdRouteChildren: ApiPropertiesIdRouteChildren = {
+  ApiPropertiesIdLocationIntelligenceRoute:
+    ApiPropertiesIdLocationIntelligenceRoute,
+}
+
+const ApiPropertiesIdRouteWithChildren = ApiPropertiesIdRoute._addFileChildren(
+  ApiPropertiesIdRouteChildren,
+)
+
 interface ApiPropertiesRouteChildren {
-  ApiPropertiesIdRoute: typeof ApiPropertiesIdRoute
+  ApiPropertiesIdRoute: typeof ApiPropertiesIdRouteWithChildren
   ApiPropertiesFiltersRoute: typeof ApiPropertiesFiltersRoute
 }
 
 const ApiPropertiesRouteChildren: ApiPropertiesRouteChildren = {
-  ApiPropertiesIdRoute: ApiPropertiesIdRoute,
+  ApiPropertiesIdRoute: ApiPropertiesIdRouteWithChildren,
   ApiPropertiesFiltersRoute: ApiPropertiesFiltersRoute,
 }
 
@@ -1859,8 +1957,11 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCareersApplicationsRoute: ApiCareersApplicationsRoute,
   ApiCronPropertySyncRoute: ApiCronPropertySyncRoute,
   ApiCronSavedSearchesRoute: ApiCronSavedSearchesRoute,
+  ApiLocationIntelligenceSplatRoute: ApiLocationIntelligenceSplatRoute,
   RealEstateStateCityRoute: RealEstateStateCityRoute,
   ApiAdminAgentsSyncRoute: ApiAdminAgentsSyncRoute,
+  ApiAdminLocationIntelligenceUsageRoute:
+    ApiAdminLocationIntelligenceUsageRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

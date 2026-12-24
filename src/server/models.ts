@@ -1135,7 +1135,62 @@ export const MortgageRateRefreshState = model(
   mortgageRateRefreshStateSchema,
 );
 
+const landParcelSchema = new Schema(
+  {
+    parcelId: { type: String, required: true, unique: true, trim: true },
+    apn: { type: String, trim: true },
+    state: { type: String, uppercase: true, trim: true },
+    county: { type: String, lowercase: true, trim: true },
+    address: { type: String, required: true, trim: true },
+    coordinates: { latitude: Number, longitude: Number },
+    boundary: { type: Mixed },
+    acreage: { type: Number, min: 0 },
+    owner: { type: String, trim: true },
+    landUse: { type: String, trim: true },
+    source: { type: String, required: true, default: "Regrid" },
+    sourceRetrievedAt: { type: Date, required: true },
+    sourceData: { type: Mixed },
+  },
+  { timestamps: true, collection: "landParcels", strict: true },
+);
+export const LandParcelModel = model("LandParcel", landParcelSchema);
+
+const landParcelSearchSchema = new Schema(
+  {
+    userId: { type: ObjectId, required: true, index: true },
+    parcelId: { type: String, required: true, trim: true },
+    query: { type: String, trim: true, maxlength: 300 },
+    searchedAt: { type: Date, required: true, default: Date.now },
+  },
+  { timestamps: true, collection: "landParcelSearchHistory", strict: true },
+);
+landParcelSearchSchema.index({ userId: 1, parcelId: 1 }, { unique: true });
+export const LandParcelSearch = model("LandParcelSearch", landParcelSearchSchema);
+
+const landIntelligenceReportSchema = new Schema(
+  {
+    userId: { type: ObjectId, required: true, index: true },
+    parcelId: { type: String, required: true, index: true, trim: true },
+    apn: { type: String, trim: true },
+    address: { type: String, required: true, trim: true },
+    coordinates: {
+      latitude: { type: Number, min: -90, max: 90 },
+      longitude: { type: Number, min: -180, max: 180 },
+    },
+    boundary: { type: Mixed },
+    parcel: { type: Mixed, required: true },
+    analyses: { type: Mixed, required: true },
+    feasibility: { type: Mixed, required: true },
+    dataSources: { type: [Mixed], default: [] },
+    retrievedAt: { type: Date, required: true, default: Date.now },
+  },
+  { timestamps: true, collection: "landIntelligenceReports", strict: true },
+);
+landIntelligenceReportSchema.index({ userId: 1, createdAt: -1 });
+export const LandIntelligenceReport = model("LandIntelligenceReport", landIntelligenceReportSchema);
+
 export const mongoModels: mongoose.Model<unknown>[] = [
+  LandParcelModel, LandParcelSearch, LandIntelligenceReport,
   ConciergeEmbedding,
   ConciergeEvent,
   User,

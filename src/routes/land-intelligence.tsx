@@ -1,3 +1,4 @@
+import { LocationExplorer } from "@/components/location-intelligence/LocationExplorer";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -99,6 +100,11 @@ function isRenderableParcel(feature: AvailableParcel) {
 }
 
 export const Route = createFileRoute("/land-intelligence")({
+  validateSearch: (search: Record<string, unknown>): { lat?: number; lng?: number; propertyId?: string } => {
+    const lat = Number(search["lat"]), lng = Number(search["lng"]);
+    const valid = search["lat"] != null && search["lng"] != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    return { ...(valid ? { lat, lng } : {}), ...(typeof search["propertyId"] === "string" && /^[a-z\d_~-]{1,120}$/i.test(search["propertyId"]) ? { propertyId: search["propertyId"] } : {}) };
+  },
   head: () => ({
     meta: [
       { title: "Land Intelligence | Rylestate" },
@@ -113,11 +119,13 @@ export const Route = createFileRoute("/land-intelligence")({
 });
 
 function LandIntelligencePage() {
+  const locationContext = Route.useSearch();
+  const hasLinkedLocation = locationContext.lat != null && locationContext.lng != null;
   const { user } = useAuth();
-  const [address, setAddress] = useState("Dallas, Texas");
+  const [address, setAddress] = useState(hasLinkedLocation ? "" : "Dallas, Texas");
   const [apn, setApn] = useState("");
-  const [latitude, setLatitude] = useState("32.7767");
-  const [longitude, setLongitude] = useState("-96.7970");
+  const [latitude, setLatitude] = useState(String(locationContext.lat ?? 32.7767));
+  const [longitude, setLongitude] = useState(String(locationContext.lng ?? -96.7970));
   const [report, setReport] = useState<Report | null>(null);
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [locationOptions, setLocationOptions] = useState<LocationOption[]>([]);
@@ -131,8 +139,8 @@ function LandIntelligencePage() {
   const [zipCodes, setZipCodes] = useState<
     Array<{ code: string; latitude: number; longitude: number }>
   >([]);
-  const [selectedState, setSelectedState] = useState("TX");
-  const [selectedCounty, setSelectedCounty] = useState("Dallas");
+  const [selectedState, setSelectedState] = useState(hasLinkedLocation ? "" : "TX");
+  const [selectedCounty, setSelectedCounty] = useState(hasLinkedLocation ? "" : "Dallas");
   const [geographyZoom, setGeographyZoom] = useState(15);
   const parcelRequestId = useRef(0);
   const loadedParcelAreas = useRef(new Set<string>());
@@ -140,6 +148,7 @@ function LandIntelligencePage() {
   const [parcels, setParcels] = useState<AvailableParcel[]>([]);
   const [selectedParcelId, setSelectedParcelId] = useState<string | null>(null);
   const [parcelsLoading, setParcelsLoading] = useState(false);
+  const [parcelLayersEnabled, setParcelLayersEnabled] = useState(false);
   const [parcelLoadMessage, setParcelLoadMessage] = useState(
     "Zoom in to load Regrid parcel boundaries.",
   );
@@ -334,7 +343,7 @@ function LandIntelligencePage() {
     [],
   );
   useEffect(() => {
-    if (!mapBounds) return;
+    if (!mapBounds || !parcelLayersEnabled) return;
     if (mapBounds.zoom < 11) {
       invalidateParcelRequests();
       setParcelLoadMessage("Zoom in to a neighborhood to load parcel boundaries.");
@@ -344,7 +353,7 @@ function LandIntelligencePage() {
       void loadParcels(mapBounds);
     }, 550);
     return () => window.clearTimeout(timer);
-  }, [mapBounds, loadParcels, invalidateParcelRequests]);
+  }, [mapBounds, loadParcels, invalidateParcelRequests, parcelLayersEnabled]);
 
   useEffect(() => {
     const query = address.trim();
@@ -982,7 +991,14 @@ function LandIntelligencePage() {
                 {parcelsLoading ? "Loading parcel boundaries…" : parcelLoadMessage}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => {
+                setParcelLayersEnabled(!parcelLayersEnabled);
+                if (parcelLayersEnabled) invalidateParcelRequests();
+                setParcelLoadMessage(parcelLayersEnabled ? "Parcel loading paused." : "Parcel requests may incur Regrid usage.");
+              }} className="rounded-lg border border-border px-3 py-2 text-sm">
+                {parcelLayersEnabled ? "Pause parcel loading" : "Load Regrid boundaries"}
+              </button>
               <button
                 type="button"
                 onClick={() => setSatellite(!satellite)}
@@ -1074,6 +1090,8 @@ function LandIntelligencePage() {
             </p>
           )}
         </section>
+
+        {hasValidMapCoordinates && <LocationExplorer key={`${parsedLatitude},${parsedLongitude}`} center={mapCoordinates} {...(report ? { parcelSummary: `Regrid parcel: ${report.address}. Land use: ${String(report.parcel["landUse"] ?? "unavailable")}. Data retrieved: ${report.retrievedAt}.` } : {})} {...(locationContext.propertyId && parsedLatitude === locationContext.lat && parsedLongitude === locationContext.lng ? { propertyId: locationContext.propertyId } : {})} full />}
 
         {savedReports.length ? (
           <section aria-labelledby="saved-land-reports">

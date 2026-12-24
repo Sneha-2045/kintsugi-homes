@@ -1,3 +1,4 @@
+import { locationDispatch, locationFailure } from "./location-intelligence/dispatch.ts";
 import { RepliersError } from "../lib/repliers.server.ts";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
@@ -483,6 +484,18 @@ router.post(
     });
   }),
 );
+
+router.get("/:id/location-intelligence", authenticate, async (request, response) => {
+  try {
+    const user = (request as AuthenticatedRequest).authUser!;
+    return response.set("Cache-Control", "no-store").json(
+      await locationDispatch("GET", "property/" + pathParam(request, "id"), undefined, user),
+    );
+  } catch (error) {
+    const failure = locationFailure(error);
+    return response.status(failure.status).json(failure.body);
+  }
+});
 
 router.get(
   "/:id",

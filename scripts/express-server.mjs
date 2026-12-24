@@ -1,3 +1,5 @@
+import { landIntelligenceRouter } from "../src/server/land-intelligence-router.ts";
+import { locationRouter } from "../src/server/location-intelligence/router.ts";
 import express from "express";
 import { middleware } from "../.output/server/index.mjs";
 import { authRouter } from "../src/server/auth-router.ts";
@@ -106,6 +108,12 @@ app.get("/ready", async (_request, response) => {
   return response.status(ready ? 200 : 503).json({ ready });
 });
 app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), stripeWebhook);
+app.use("/api/land-intelligence", express.json({ limit: "32kb" }), mongoRateLimit, landIntelligenceRouter);
+app.use("/api/location-intelligence", express.json({ limit: "32kb" }), mongoRateLimit, locationRouter);
+app.use("/api/admin/location-intelligence", express.json({ limit: "32kb" }), mongoRateLimit, (req, res, next) => {
+  if (req.path === "/usage") return res.redirect(307, "/api/location-intelligence/usage");
+  return next();
+});
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/ai-concierge", express.json({ limit: "16kb" }), mongoRateLimit, conciergeRouter);

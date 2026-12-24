@@ -1,3 +1,4 @@
+import { LocationExplorer } from "@/components/location-intelligence/LocationExplorer";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PageShell } from "@/components/layout/PageShell";
@@ -6,6 +7,7 @@ import { canonicalLink } from "@/lib/seo";
 import { getRepliersListingForPage } from "@/lib/repliers-seo.functions";
 
 type Listing = {
+  latitude?: number; longitude?: number;
   mlsNumber?: string;
   source?: string;
   currency?: string;
@@ -149,6 +151,7 @@ function PropertyDetailPage() {
       {!listing ? (
         <p className="rounded-xl border border-border bg-card p-8">{error || "Loading listing…"}</p>
       ) : (
+        <div className="space-y-8">
         <div className="grid gap-8 lg:grid-cols-[1.5fr_1fr]">
           <section>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -207,6 +210,8 @@ function PropertyDetailPage() {
               Back to search
             </Link>
           </aside>
+        </div>
+        {typeof listing.latitude === "number" && typeof listing.longitude === "number" && Math.abs(listing.latitude) <= 90 && Math.abs(listing.longitude) <= 180 && <LocationExplorer center={{ latitude: listing.latitude, longitude: listing.longitude }} {...(!id.startsWith("repliers~") ? { propertyId: id } : {})} />}
         </div>
       )}
     </PageShell>
