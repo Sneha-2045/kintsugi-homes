@@ -64,6 +64,10 @@ services:
         sync: false
       - key: APIFY_TOKEN
         sync: false
+      - key: APIFY_RENTAL_DATASET_ID
+        sync: false
+      - key: APIFY_RENTAL_ACTOR_ID
+        sync: false
       - key: PROPERTY_SYNC_APIFY_ENABLED
         value: "true"
       - key: PROPERTY_SYNC_INTERVAL_HOURS

@@ -330,7 +330,7 @@ async function rentCastGet(url: URL, ttlMs = 60_000) {
   return { value, headers };
 }
 
-export async function searchRentCast(params: URLSearchParams) {
+export async function searchRentCast(params: URLSearchParams, options: { inventory?: boolean } = {}) {
   const filters = parseRentCastFilters(params);
   const url = buildListingUrl(filters);
   const result = await rentCastGet(url);
@@ -341,14 +341,17 @@ export async function searchRentCast(params: URLSearchParams) {
       "RentCast returned an unexpected listings response.",
     );
   }
-  const listings = (result.value as unknown[]).filter((item): item is RentCastListing =>
+  const publicListings = (result.value as unknown[]).filter((item): item is RentCastListing =>
     Boolean(
       item &&
       typeof item === "object" &&
       typeof (item as Record<string, unknown>)["id"] === "string",
     ),
   );
-  const totalCount = Number(result.headers.get("X-Total-Count")) || undefined;
+  // Inventory normalization must account for records without an ID as well.
+  const listings = options.inventory ? result.value as RentCastListing[] : publicListings;
+  const rawTotal = result.headers.get("X-Total-Count");
+  const totalCount = rawTotal ? Number(rawTotal) : undefined;
   return {
     listings,
     offset: filters.offset,

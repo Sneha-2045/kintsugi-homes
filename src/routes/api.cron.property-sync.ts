@@ -15,7 +15,7 @@ async function run(request: Request) {
   const sources = await getEnabledPropertySyncSources();
   const results = [];
   for (const source of sources) {
-    try { results.push(await runPropertySync(source)); }
+    try { results.push(await runPropertySync(source, { resumeLatestIncomplete: true })); }
     catch (error) { results.push({ source, status: "failed", error: error instanceof Error ? error.message : "Sync failed." }); }
   }
   return Response.json({ results }, { status: results.some((result) => result.status !== "complete") ? 502 : 200 });

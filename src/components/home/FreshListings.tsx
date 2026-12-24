@@ -78,8 +78,8 @@ export function FreshListings() {
           }
           action={
             <Link
-              to={isJapan ? "/search" : "/us-properties"}
-              search={isJapan ? { q: "Japan" } : {}}
+              to={isJapan ? "/search" : "/properties"}
+              search={isJapan ? { q: "Japan" } : { source: "repliers", kind: "sale" }}
               className="inline-flex items-center gap-2 text-sm font-semibold text-primary-light hover:text-primary"
             >
               Browse all listings

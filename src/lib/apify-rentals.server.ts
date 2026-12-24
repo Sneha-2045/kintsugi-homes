@@ -253,14 +253,14 @@ function parseListings(value: unknown): ApifyRentalListing[] {
   return mixed;
 }
 
-async function fetchDatasetPage(offset: number) {
+async function fetchDatasetPage(offset: number, datasetId = APIFY_RENTAL_DATASET_ID) {
   const token = process.env["APIFY_TOKEN"]?.trim();
   if (!token) throw new ApifyRentalError(503, "Apify rentals are not configured on this server.");
 
   let response: Response;
   try {
     response = await fetch(
-      `${APIFY_API}/datasets/${APIFY_RENTAL_DATASET_ID}/items?clean=true&format=json&limit=${DATASET_PAGE_SIZE}&offset=${offset}`,
+      `${APIFY_API}/datasets/${datasetId}/items?clean=false&format=json&limit=${DATASET_PAGE_SIZE}&offset=${offset}`,
       {
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
         signal: AbortSignal.timeout(APIFY_TIMEOUT_MS),
@@ -270,7 +270,7 @@ async function fetchDatasetPage(offset: number) {
     throw new ApifyRentalError(503, "Apify rentals are temporarily unavailable.");
   }
   if (!response.ok) {
-    throw new ApifyRentalError(503, "Apify rentals are temporarily unavailable.");
+    throw new ApifyRentalError(response.status === 429 ? 429 : response.status >= 500 ? 503 : response.status, "Apify dataset request failed.");
   }
   let value: unknown;
   try {
@@ -280,8 +280,9 @@ async function fetchDatasetPage(offset: number) {
   }
   if (!Array.isArray(value))
     throw new ApifyRentalError(502, "Apify returned an unexpected rentals dataset.");
-  const rawTotal = Number(response.headers.get("X-Apify-Pagination-Total"));
-  return { items: value, total: Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : null };
+  const totalHeader = response.headers.get("X-Apify-Pagination-Total");
+  const rawTotal = totalHeader === null ? NaN : Number(totalHeader);
+  return { items: value, total: Number.isSafeInteger(rawTotal) && rawTotal >= 0 ? rawTotal : null };
 }
 
 async function fetchListings() {
@@ -446,16 +447,41 @@ export async function getApifyRentalInventory(filters: RentalFilters = {}) {
   return filtered.slice(0, 50_000);
 }
 
+/** Resolve a completed actor run without starting a billable actor. */
+export async function resolveApifyInventoryDataset() {
+  const actor = process.env["APIFY_RENTAL_ACTOR_ID"]?.trim();
+  if (!actor) return APIFY_RENTAL_DATASET_ID;
+  const token = process.env["APIFY_TOKEN"]?.trim();
+  const actorId = actor.replace("/", "~");
+  if (!token || !/^[a-zA-Z0-9_~-]+$/.test(actorId))
+    throw new ApifyRentalError(400, "Apify actor configuration is invalid.");
+  let response: Response;
+  try {
+    response = await fetch(`${APIFY_API}/actors/${actorId}/runs?status=SUCCEEDED&desc=1&limit=1`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(APIFY_TIMEOUT_MS),
+    });
+  } catch { throw new ApifyRentalError(503, "Apify actor status is temporarily unavailable."); }
+  if (!response.ok) throw new ApifyRentalError(response.status, "Apify actor status request failed.");
+  const body = await response.json() as { data?: { items?: Array<{ defaultDatasetId?: string }> } };
+  const id = body.data?.items?.[0]?.defaultDatasetId;
+  if (!id || !/^[a-zA-Z0-9]+$/.test(id)) throw new ApifyRentalError(404, "No successful Apify actor dataset is available.");
+  return id;
+}
+
 /** Fetch one raw dataset page for resumable inventory imports. */
-export async function getApifyRentalInventoryPage(offset = 0) {
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset % DATASET_PAGE_SIZE !== 0) {
+export async function getApifyRentalInventoryPage(offset = 0, datasetId = APIFY_RENTAL_DATASET_ID) {
+  if (!/^[a-zA-Z0-9]+$/.test(datasetId)) throw new ApifyRentalError(400, "Invalid dataset ID.");
+  if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new ApifyRentalError(400, "Invalid dataset cursor.");
   }
-  const page = await fetchDatasetPage(offset);
+  const page = await fetchDatasetPage(offset, datasetId);
   return {
-    listings: parseListings(page.items),
+    // Inventory validation happens after retrieval. Public search filters must not
+    // discard records before the ingestion pipeline can account for them.
+    listings: page.items,
     nextOffset: offset + page.items.length,
-    hasMore: page.items.length === DATASET_PAGE_SIZE && (page.total === null || offset + page.items.length < page.total),
+    hasMore: page.items.length > 0 && (page.total === null ? page.items.length === DATASET_PAGE_SIZE : offset + page.items.length < page.total),
   };
 }
 

@@ -1,7 +1,9 @@
+import { RepliersError } from "../lib/repliers.server.ts";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { authenticate, requireRole, type AuthenticatedRequest } from "./auth-router.ts";
 import { connectMongo } from "./mongo.ts";
+import { publicInventory } from "./property-inventory-api.ts";
 import { Favorite, ListingIssueReport, PropertyModel } from "./models.ts";
 import { enqueuePropertyAnalysis } from "./property-intelligence.service.ts";
 import { scheduleConciergePropertyRefresh } from "./concierge-embedding.ts";
@@ -11,7 +13,7 @@ import {
   calculateTotalInvestment,
   compareProperties,
   findSimilarProperties,
-  getProperty,
+  getPropertyListingDetail,
   propertyDto,
   PropertySearchArgs,
   searchProperties,
@@ -156,6 +158,11 @@ function propertyDocument(input: z.infer<typeof propertyInput>, createdBy?: stri
     metadata: { coverImageUrl: input.cover_image_url ?? undefined },
   };
 }
+
+router.get("/", route(async (request, response) => {
+  const params = new URL(request.originalUrl, "http://localhost").searchParams;
+  return response.set("Cache-Control", "private, max-age=15, stale-while-revalidate=30").json(await publicInventory(params));
+}));
 
 router.get(
   "/manage",
@@ -302,6 +309,10 @@ function route(handler: (request: Request, response: Response) => Promise<unknow
     try {
       return await handler(request, response);
     } catch (error) {
+      if (error instanceof RepliersError) {
+        if (error.retryAfter && /^\d+$/.test(error.retryAfter)) response.set("Retry-After", error.retryAfter);
+        return response.status(error.status).set("Cache-Control", "no-store").json({ error: { code: error.code, message: error.message, retryable: error.retryable } });
+      }
       return next(error);
     }
   };
@@ -476,7 +487,7 @@ router.post(
 router.get(
   "/:id",
   route(async (request, response) => {
-    const property = await getProperty(pathParam(request, "id"));
+    const property = await getPropertyListingDetail(pathParam(request, "id"));
     return property
       ? response.json(property)
       : response.status(404).json({ error: "Property not found in the current inventory." });

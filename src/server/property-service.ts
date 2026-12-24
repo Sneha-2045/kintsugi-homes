@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { connectMongo } from "./mongo.ts";
+import { getLiveRepliersDetail } from "./repliers-live.ts";
 import {
   Favorite,
   PropertyModel,
@@ -36,7 +37,7 @@ export const PropertySearchArgs = z.object({
   q: z.string().trim().min(1).max(120).optional(),
   auctionOnly: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).optional(),
-  offset: z.number().int().min(0).max(50_000).optional(),
+  offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   sortBy: z.enum(["price", "auctionDate", "bedrooms", "area", "updatedAt"]).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
 }).strict().refine((args) => (args.latitude === undefined && args.longitude === undefined && args.radiusKm === undefined) || (args.latitude !== undefined && args.longitude !== undefined && args.radiusKm !== undefined), { message: "Latitude, longitude, and radius must be provided together." });
@@ -64,6 +65,7 @@ type PropertyRecord = {
   description?: string;
   images?: Array<string | { url?: string }>;
   source?: string;
+  listingType?: string;
   sourceUrl?: string;
   latitude?: number;
   longitude?: number;
@@ -108,6 +110,7 @@ export function propertyDto(property: PropertyRecord) {
       .filter((image): image is string => typeof image === "string" && image.length > 0)
       .slice(0, 5),
     source: property.source,
+    listingType: property.listingType ?? null,
     sourceUrl: property.sourceUrl ?? null,
     latitude: finiteCoordinate(coordinates[1]),
     longitude: finiteCoordinate(coordinates[0]),
@@ -388,8 +391,8 @@ export async function getIntelligencePropertyDetail(id: string) {
       }),
     ),
     source: property.source,
-    sourceUrl: property.sourceUrl ?? null,
     listingType: property.listingType ?? null,
+    sourceUrl: property.sourceUrl ?? null,
     foreclosureStatus: property.foreclosureStatus ?? null,
     auctionDate: property.auctionDate ?? null,
     createdAt: metadata["listedAt"] ?? null,
@@ -643,6 +646,7 @@ export async function getProperty(id: string) {
 }
 
 export async function getPropertyListingDetail(id: string) {
+  if (id.startsWith("repliers~")) return getLiveRepliersDetail(id.slice("repliers~".length));
   const property = await getProperty(id);
   if (!property) return null;
   const address = property.address ?? "";

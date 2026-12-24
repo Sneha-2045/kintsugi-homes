@@ -2,6 +2,7 @@ import express from "express";
 import { middleware } from "../.output/server/index.mjs";
 import { authRouter } from "../src/server/auth-router.ts";
 import { chatRouter, mongoRateLimit } from "../src/server/chat-router.ts";
+import { propertySyncRouter } from "../src/server/property-sync-router.ts";
 import { propertyRouter } from "../src/server/property-router.ts";
 import { propertyAnalysisRouter } from "../src/server/property-analysis-router.ts";
 import { tenantMatchingRouter } from "../src/server/tenant-matching-router.ts";
@@ -104,6 +105,7 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), strip
 app.use("/api/auth", express.json({ limit: "32kb" }), mongoRateLimit, authRouter);
 app.use("/api/chat", express.json({ limit: "32kb" }), mongoRateLimit, chatRouter);
 app.use("/api/ai-concierge", express.json({ limit: "16kb" }), mongoRateLimit, conciergeRouter);
+app.use("/api/admin/property-sync", express.json({ limit: "32kb" }), mongoRateLimit, propertySyncRouter);
 app.use("/api/properties", express.json({ limit: "32kb" }), mongoRateLimit, propertyRouter);
 app.use(
   "/api/admin/property-intelligence",
@@ -180,7 +182,7 @@ if (Number.isFinite(propertySyncHours) && propertySyncHours >= 1) {
       const enabledSources = await getEnabledPropertySyncSources();
       for (const source of enabledSources) {
         try {
-          await runPropertySync(source);
+          await runPropertySync(source, { resumeLatestIncomplete: true });
         } catch (error) {
           console.error(
             `[property-sync] ${source} sync failed`,

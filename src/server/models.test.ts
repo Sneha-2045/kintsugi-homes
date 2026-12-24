@@ -25,6 +25,7 @@ import {
   PropertyModel,
   PropertyIntelligenceReport,
   PropertySyncLog,
+  PropertySyncFailure,
   PropertyProviderControl,
   RealEstateAgent,
   RewardAccount,
@@ -47,6 +48,11 @@ test("all application collections are registered as Mongoose models", () => {
       "authSessions",
       "apiRateLimits",
       "backlinkOpportunities",
+      "blogAutomationRuns",
+      "blogAutomationSettings",
+      "blogs",
+      "conciergeEmbeddings",
+      "conciergeEvents",
       "bookings",
       "careerApplications",
       "real_estate_agent_sync_logs",
@@ -81,6 +87,7 @@ test("all application collections are registered as Mongoose models", () => {
       "propertyComparisons",
       "propertyProviderControls",
       "propertySyncLogs",
+      "propertySyncFailures",
       "savedSearches",
       "savedSearchEvents",
       "savedSearchMatches",
@@ -91,6 +98,12 @@ test("all application collections are registered as Mongoose models", () => {
       "users",
     ].sort(),
   );
+});
+
+test("property sync failures retain a resumable record reference", () => {
+  assert.equal(PropertySyncFailure.schema.options.collection, "propertySyncFailures");
+  for (const path of ["runId", "page", "recordIndex", "kind", "reason", "resolvedAt"])
+    assert.ok(PropertySyncFailure.schema.path(path));
 });
 
 test("saved calculator scenarios are private to their account and retain inputs and currency", () => {

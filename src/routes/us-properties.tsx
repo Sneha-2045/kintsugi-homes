@@ -127,7 +127,7 @@ function USPropertiesPage() {
   }, [city, state, minPrice, maxPrice, bedrooms]);
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ pageNum: String(mlsPage), resultsPerPage: "48" });
+    const query = new URLSearchParams({ source: "repliers", type: "sale", pageNum: String(mlsPage), resultsPerPage: "48" });
     if (city.trim()) query.set("city", city.trim());
     if (/^[a-z]{2}$/i.test(state.trim())) query.set("state", state.trim().toUpperCase());
     else if (state.trim()) query.set("area", state.trim());

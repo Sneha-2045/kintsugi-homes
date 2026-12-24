@@ -9,6 +9,7 @@ export type RepliersListing = {
   permissions?: {
     displayInternetEntireListing?: string;
     displayPublic?: string;
+    displayAddressOnInternet?: string;
   };
   [key: string]: unknown;
 };
@@ -17,6 +18,7 @@ export type RepliersSearchResponse = {
   listings: RepliersListing[];
   page?: number;
   pageSize?: number;
+  receivedCount?: number;
   numPages?: number;
   count?: number;
   aggregates?: Record<string, unknown>;
@@ -208,6 +210,7 @@ async function request(url: URL, method: "GET" | "POST" = "GET") {
 }
 
 function publicListing(item: RepliersListing) {
+  if (!item || typeof item !== "object") return false;
   const permissions = item.permissions;
   if (!permissions) return true;
   if (permissions.displayInternetEntireListing === "N" || permissions.displayPublic === "N")
@@ -234,7 +237,7 @@ export function filterPublicListings(data: unknown): RepliersSearchResponse {
       "The MLS provider returned an unexpected listings response.",
     );
   }
-  return { ...response, listings: response.listings.filter(publicListing) };
+  return { ...response, receivedCount: response.listings.length, listings: response.listings.filter(publicListing) };
 }
 
 function validateFilters(params: URLSearchParams) {
@@ -316,7 +319,7 @@ function validateFilters(params: URLSearchParams) {
   }
   const pageNum = Number(params.get("pageNum") ?? 1);
   const resultsPerPage = Number(params.get("resultsPerPage") ?? 24);
-  if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > 10000)
+  if (!Number.isSafeInteger(pageNum) || pageNum < 1)
     throw new RepliersError(400, "INVALID_SEARCH", "Invalid page number.");
   if (!Number.isInteger(resultsPerPage) || resultsPerPage < 1 || resultsPerPage > 48)
     throw new RepliersError(400, "INVALID_SEARCH", "Invalid page size.");

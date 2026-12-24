@@ -701,6 +701,11 @@ const syncLogSchema = new Schema(
     recordsUpdated: { type: Number, min: 0, default: 0 },
     recordsSkipped: { type: Number, min: 0, default: 0 },
     recordsRejected: { type: Number, min: 0, default: 0 },
+    recordsValid: { type: Number, min: 0, default: 0 },
+    databaseFailures: { type: Number, min: 0, default: 0 },
+    retryCount: { type: Number, min: 0, default: 0 },
+    scanComplete: { type: Boolean, default: false },
+    nextCursor: { type: String },
     providerRequestsMade: { type: Number, min: 0, default: 0 },
     providerRecordsReturned: { type: Number, min: 0, default: 0 },
     estimatedCostUsd: { type: Number, min: 0, default: 0 },
@@ -712,6 +717,23 @@ const syncLogSchema = new Schema(
   { timestamps: true, collection: "propertySyncLogs" },
 );
 syncLogSchema.index({ source: 1, startedAt: -1 });
+
+// Failure IDs are deterministic per run/page/record, so replaying a page is safe.
+const syncFailureSchema = new Schema(
+  {
+    _id: { type: String, required: true },
+    runId: { type: ObjectId, required: true, index: true },
+    source: { type: String, required: true },
+    page: { type: String, required: true },
+    recordIndex: { type: Number, min: 0 },
+    sourceListingId: { type: String },
+    kind: { type: String, enum: ["invalid", "database"], required: true },
+    reason: { type: String, maxlength: 500, required: true },
+    document: { type: Mixed },
+    resolvedAt: { type: Date },
+  },
+  { timestamps: true, collection: "propertySyncFailures", autoCreate: false, autoIndex: false },
+);
 
 const providerSyncControlSchema = new Schema(
   {
@@ -972,6 +994,7 @@ export const Booking = model("Booking", bookingSchema);
 export const Membership = model("Membership", membershipSchema);
 export const StripeWebhookEvent = model("StripeWebhookEvent", stripeWebhookEventSchema);
 export const PropertySyncLog = model("PropertySyncLog", syncLogSchema);
+export const PropertySyncFailure = model("PropertySyncFailure", syncFailureSchema);
 export const PropertyProviderControl = model("PropertyProviderControl", providerSyncControlSchema);
 export const StorageObject = model("StorageObject", storageObjectSchema);
 export const JobLease = model("JobLease", monitorLeaseSchema);
@@ -1151,6 +1174,7 @@ export const mongoModels: mongoose.Model<unknown>[] = [
   Membership,
   StripeWebhookEvent,
   PropertySyncLog,
+  PropertySyncFailure,
   PropertyProviderControl,
   StorageObject,
   JobLease,

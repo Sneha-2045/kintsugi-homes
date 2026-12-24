@@ -10,21 +10,23 @@ import { formatUsd } from "@/data/properties";
 import { estimateBasisLabel, estimateMissingPrice } from "@/lib/property-price-estimate";
 
 type SearchState = {
-  city?: string;
-  region?: string;
-  kind?: string;
-  minPrice?: string;
-  maxPrice?: string;
-  minBedrooms?: string;
+  city?: string | undefined;
+  region?: string | undefined;
+  kind?: string | undefined;
+  minPrice?: string | undefined;
+  maxPrice?: string | undefined;
+  minBedrooms?: string | undefined;
+  source?: string | undefined;
 };
 export const Route = createFileRoute("/properties")({
   validateSearch: (search: Record<string, unknown>): SearchState => ({
-    city: typeof search.city === "string" ? search.city : undefined,
-    region: typeof search.region === "string" ? search.region : undefined,
-    kind: typeof search.kind === "string" ? search.kind : undefined,
-    minPrice: typeof search.minPrice === "string" ? search.minPrice : undefined,
-    maxPrice: typeof search.maxPrice === "string" ? search.maxPrice : undefined,
-    minBedrooms: typeof search.minBedrooms === "string" ? search.minBedrooms : undefined,
+    source: typeof search["source"] === "string" ? search["source"] : undefined,
+    city: typeof search["city"] === "string" ? search["city"] : undefined,
+    region: typeof search["region"] === "string" ? search["region"] : undefined,
+    kind: typeof search["kind"] === "string" ? search["kind"] : undefined,
+    minPrice: typeof search["minPrice"] === "string" ? search["minPrice"] : undefined,
+    maxPrice: typeof search["maxPrice"] === "string" ? search["maxPrice"] : undefined,
+    minBedrooms: typeof search["minBedrooms"] === "string" ? search["minBedrooms"] : undefined,
   }),
   head: () => ({ meta: [{ name: "robots", content: "noindex,follow" }] }),
   component: PropertiesPage,
@@ -96,7 +98,8 @@ function PropertiesPage() {
   const comparison = usePropertyComparison();
   const [city, setCity] = useState(initialSearch.city ?? "");
   const [stateOrMarket, setStateOrMarket] = useState(initialSearch.region ?? "");
-  const [kind, setKind] = useState(initialSearch.kind ?? "all");
+  const [source, setSource] = useState(initialSearch.source === "inventory" ? "inventory" : "repliers");
+  const [kind, setKind] = useState(initialSearch.kind === "all" && initialSearch.source !== "inventory" ? "sale" : initialSearch.kind ?? "sale");
   const [minPrice, setMinPrice] = useState(initialSearch.minPrice ?? "");
   const [maxPrice, setMaxPrice] = useState(initialSearch.maxPrice ?? "");
   const [minBedrooms, setMinBedrooms] = useState(initialSearch.minBedrooms ?? "");
@@ -108,7 +111,8 @@ function PropertiesPage() {
   useEffect(() => {
     setCity(initialSearch.city ?? "");
     setStateOrMarket(initialSearch.region ?? "");
-    setKind(initialSearch.kind ?? "all");
+    setSource(initialSearch.source === "inventory" ? "inventory" : "repliers");
+    setKind(initialSearch.kind === "all" && initialSearch.source !== "inventory" ? "sale" : initialSearch.kind ?? "sale");
     setMinPrice(initialSearch.minPrice ?? "");
     setMaxPrice(initialSearch.maxPrice ?? "");
     setMinBedrooms(initialSearch.minBedrooms ?? "");
@@ -116,6 +120,7 @@ function PropertiesPage() {
     initialSearch.city,
     initialSearch.region,
     initialSearch.kind,
+    initialSearch.source,
     initialSearch.minPrice,
     initialSearch.maxPrice,
     initialSearch.minBedrooms,
@@ -127,6 +132,7 @@ function PropertiesPage() {
       setBusy(true);
       setError(null);
       const query = new URLSearchParams({ pageNum: String(page), resultsPerPage: "24" });
+      if (source === "repliers") query.set("source", "repliers");
       const location = city.trim();
       if (/^\d{5}(?:-\d{4})?$/.test(location)) query.set("zip", location);
       else if (location) query.set("city", location);
@@ -134,6 +140,7 @@ function PropertiesPage() {
       if (/^[a-z]{2}$/i.test(region)) query.set("state", region.toUpperCase());
       else if (region) query.set("area", region);
       if (kind !== "all") query.set("type", kind);
+      else if (source === "repliers") query.set("type", "sale");
       if (minPrice) query.set("minPrice", minPrice);
       if (maxPrice) query.set("maxPrice", maxPrice);
       if (minBedrooms) query.set("minBedrooms", minBedrooms);
@@ -174,7 +181,7 @@ function PropertiesPage() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [pathname, city, stateOrMarket, kind, page, minPrice, maxPrice, minBedrooms, retryCount]);
+  }, [pathname, city, stateOrMarket, kind, source, page, minPrice, maxPrice, minBedrooms, retryCount]);
   const listings = data.listings ?? [];
   const errorMessage =
     typeof error?.message === "string" ? error.message : "Could not load listings.";
@@ -182,7 +189,7 @@ function PropertiesPage() {
   return (
     <PageShell
       title="Find a home"
-      description="Search current public MLS listings. Listing availability and details may change."
+      description="Search live public Repliers MLS listings or the saved Rylestate inventory."
     >
       <form
         className="mb-4 flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:flex-wrap"
@@ -217,6 +224,15 @@ function PropertiesPage() {
           placeholder="State (e.g. TX) or market"
           className="min-h-12 flex-1 rounded-lg border border-border bg-background px-4 text-foreground"
         />
+        <label className="sr-only" htmlFor="listing-source">Listing source</label>
+        <select id="listing-source" value={source} onChange={(event) => {
+          setSource(event.target.value);
+          if (event.target.value === "repliers" && kind === "all") setKind("sale");
+          setPage(1);
+        }} className="min-h-12 rounded-lg border border-border bg-background px-4 text-foreground">
+          <option value="repliers">Live Repliers MLS</option>
+          <option value="inventory">Saved inventory</option>
+        </select>
         <label className="sr-only" htmlFor="listing-type">
           Listing type
         </label>
@@ -229,7 +245,7 @@ function PropertiesPage() {
           }}
           className="min-h-12 rounded-lg border border-border bg-background px-4 text-foreground"
         >
-          <option value="all">All listings</option>
+          {source === "inventory" ? <option value="all">All listings</option> : null}
           <option value="sale">Buy</option>
           <option value="lease">Rent</option>
         </select>
@@ -430,9 +446,8 @@ function PropertiesPage() {
                   </div>
                 </Link>
                 <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-                  Listing brokerage:{" "}
-                  {item.office?.brokerageName ?? item.listOfficeName ?? "See listing details"} ·
-                  Data provided through Repliers
+                  {source === "repliers" ? "Listing brokerage:" : "Source:"}{" "}
+                  {item.office?.brokerageName ?? item.listOfficeName ?? "See listing details"}{source === "repliers" ? " · Data provided through Repliers" : ""}
                 </p>
                 <div className="relative z-10 px-5 pb-4">
                   <CompareToggle property={comparisonProperty} />
