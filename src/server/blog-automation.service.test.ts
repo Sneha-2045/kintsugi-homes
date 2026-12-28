@@ -86,43 +86,32 @@ test("next scheduled run reports the next Asia/Kolkata wall-clock slot", () => {
   assert.equal(getNextScheduledBlogAt(now)?.toISOString(), "2026-12-18T08:30:00.000Z");
 });
 
-test("Ollama connectivity check verifies the protected chat endpoint without running article generation", async () => {
-  let calls = 0;
+test("readiness checks the model listing without inference", async () => {
   const result = await checkOllamaConnection({
-    env: {
-      OLLAMA_BASE_URL: "https://ollama-proxy.example/",
-      OLLAMA_MODEL: "llama3.1:8b",
-      OLLAMA_PROXY_TOKEN: "probe-token",
-    } as NodeJS.ProcessEnv,
+    env: { OLLAMA_BASE_URL: "https://ollama.example/", OLLAMA_MODEL: "llama3.1:8b", OLLAMA_PROXY_TOKEN: "test-token" },
     fetcher: (async (input, init) => {
-      calls += 1;
-      assert.equal(String(input), "https://ollama-proxy.example/api/chat");
-      assert.equal(init?.method, "POST");
-      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer probe-token");
-      const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      assert.equal(payload["model"], "llama3.1:8b");
-      assert.equal(payload["stream"], false);
-      assert.equal(payload["keep_alive"], "0");
-      return Response.json({ message: { content: "OK" } });
+      assert.equal(String(input), "https://ollama.example/api/tags");
+      assert.equal(init?.method, "GET");
+      return Response.json({ models: [{ name: "llama3.1:8b" }] });
     }) as typeof fetch,
-    now: () => new Date("2026-12-18T00:00:00Z"),
   });
-  assert.equal(calls, 1);
+  assert.equal(result.status, "ready");
   assert.equal(result.ok, true);
 });
 
-test("Ollama connectivity check reports unreachable/auth failures without leaking the token", async () => {
-  const result = await checkOllamaConnection({
-    env: {
-      OLLAMA_BASE_URL: "https://ollama-proxy.example",
-      OLLAMA_MODEL: "llama3.1:8b",
-      OLLAMA_PROXY_TOKEN: "never-log-this-token",
-    } as NodeJS.ProcessEnv,
-    fetcher: (async () => new Response("Unauthorized", { status: 401 })) as typeof fetch,
-  });
-  assert.equal(result.ok, false);
-  assert.match(result.error ?? "", /authentication failed \(HTTP 401\)/);
-  assert.equal((result.error ?? "").includes("never-log-this-token"), false);
+test("readiness distinguishes missing models, invalid responses and network failures", async () => {
+  const env = { OLLAMA_BASE_URL: "https://ollama.example", OLLAMA_MODEL: "llama3.1:8b", OLLAMA_PROXY_TOKEN: "test-token" };
+  const missing = await checkOllamaConnection({ env, fetcher: (async () => Response.json({ models: [] })) as typeof fetch });
+  assert.equal(missing.status, "model-missing");
+  const invalid = await checkOllamaConnection({ env, fetcher: (async () => Response.json({ unexpected: true })) as typeof fetch });
+  assert.equal(invalid.status, "invalid-response");
+  const unreachable = await checkOllamaConnection({ env, fetcher: (async () => {
+    throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+  }) as typeof fetch });
+  assert.equal(unreachable.status, "unreachable");
+  assert.match(unreachable.error ?? "", /ECONNREFUSED/);
+  const unconfigured = await checkOllamaConnection({ env: {} });
+  assert.equal(unconfigured.status, "unconfigured");
 });
 
 test("persistent scheduler execution schema records schedule state and retries", async () => {

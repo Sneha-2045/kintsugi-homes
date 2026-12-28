@@ -1,0 +1,20 @@
+{
+  "appId": "com.rylestate.app",
+  "appName": "Rylestate",
+  "webDir": "mobile-dist",
+  "backgroundColor": "#ffffff",
+  "server": {
+    "errorPath": "offline.html"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1000,
+      "backgroundColor": "#ffffff",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#ffffff"
+    }
+  }
+}

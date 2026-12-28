@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import cron from "node-cron";
+import cron, { type ScheduledTask } from "node-cron";
+import { describeOllamaConnectionFailure, OllamaTransientError } from "./blog-ollama.ts";
+import { BLOG_RETRY_POLICY_VERSION, blogRetryDeadline, nextBlogRetryAt, isBlogRetryDue, createBlogScheduleJobs } from "./blog-retry-policy.ts";
+export { checkOllamaConnection } from "./blog-ollama.ts";
 import { Blog, BlogAutomationRun, BlogAutomationSettings, JobLease } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
 import {
@@ -226,7 +229,7 @@ class OllamaAuthenticationError extends Error {}
 export class BlogGenerationInProgressError extends Error {}
 export class BlogDailyLimitReachedError extends Error {}
 
-let activeSchedulerJobs: cron.ScheduledTask[] | null = null;
+let activeSchedulerJobs: ScheduledTask[] | null = null;
 let schedulerStartedAt: Date | null = null;
 
 type GenerationStageLogger = (stage: string) => Promise<void>;
@@ -341,6 +344,8 @@ export async function ollamaGenerate(
         throw new OllamaAuthenticationError(
           `Ollama proxy authentication failed (HTTP ${response.status}). Check OLLAMA_PROXY_TOKEN and proxy authorization configuration.`,
         );
+      if ([429, 500, 502, 503, 504].includes(response.status))
+        throw new OllamaTransientError(`Ollama returned HTTP ${response.status}.`);
       if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`);
       const envelope = (await response.json()) as { message?: { content?: unknown } };
       if (typeof envelope.message?.content !== "string" || !envelope.message.content.trim())
@@ -349,73 +354,16 @@ export async function ollamaGenerate(
       await logStage?.(`Ollama request succeeded and response validated (attempt ${attempt})`);
       return article;
     } catch (error) {
-      const safeMessage = safeErrorMessage(error);
+      const failure = error instanceof TypeError || (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
+        ? new OllamaTransientError(describeOllamaConnectionFailure(error)) : error;
+      const safeMessage = safeErrorMessage(failure);
       await logStage?.(`Ollama request failed (attempt ${attempt}): ${safeMessage}`);
-      if (error instanceof OllamaAuthenticationError) throw error;
-      lastError = error;
+      if (failure instanceof OllamaAuthenticationError) throw failure;
+      lastError = failure;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
     }
   }
   throw lastError instanceof Error ? lastError : new Error("Ollama article generation failed.");
-}
-
-export async function checkOllamaConnection(
-  options: {
-    env?: NodeJS.ProcessEnv;
-    fetcher?: typeof fetch;
-    now?: () => Date;
-  } = {},
-) {
-  const env = options.env ?? process.env;
-  const baseUrl = env["OLLAMA_BASE_URL"]?.trim().replace(/\/$/, "");
-  const model = env["OLLAMA_MODEL"]?.trim();
-  const token = env["OLLAMA_PROXY_TOKEN"]?.trim();
-  const checkedAt = options.now?.() ?? new Date();
-  const started = Date.now();
-  const errorResult = (error: string) => ({
-    ok: false as const,
-    checkedAt,
-    latencyMs: Date.now() - started,
-    model: model || null,
-    error: error.slice(0, 500),
-  });
-  if (!baseUrl) return errorResult("OLLAMA_BASE_URL is missing on the backend.");
-  if (!model) return errorResult("OLLAMA_MODEL is missing on the backend.");
-  if (!token) return errorResult("OLLAMA_PROXY_TOKEN is missing on the backend.");
-  try {
-    const response = await (options.fetcher ?? fetch)(`${baseUrl}/api/chat`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        keep_alive: "0",
-        options: { num_predict: 1 },
-        messages: [{ role: "user", content: "Reply with OK." }],
-      }),
-      signal: AbortSignal.timeout(45_000),
-    });
-    if (response.status === 401 || response.status === 403)
-      return errorResult(`Ollama proxy authentication failed (HTTP ${response.status}).`);
-    if (!response.ok) return errorResult(`Ollama endpoint returned HTTP ${response.status}.`);
-    const payload = (await response.json()) as { message?: { content?: unknown } };
-    if (typeof payload.message?.content !== "string" || !payload.message.content.trim())
-      return errorResult("Ollama returned an empty response to the connectivity check.");
-    return {
-      ok: true as const,
-      checkedAt,
-      latencyMs: Date.now() - started,
-      model,
-      error: null,
-    };
-  } catch (error) {
-    let message = safeErrorMessage(error, 500);
-    message = message.replaceAll(token, "[redacted]");
-    return errorResult(`Ollama connection failed: ${message}`);
-  }
 }
 
 async function chooseTopic(now: Date) {
@@ -810,8 +758,13 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
   const prior = await BlogAutomationRun.findOne({ scheduledKey }).lean();
   if (prior?.status === "published")
     return { skipped: true, reason: "slot-already-published" as const };
-  if (prior?.status === "failed" && (prior.attempts ?? 0) >= 6)
-    return { skipped: true, reason: "retry-limit-reached" as const };
+  if (prior && prior.retryPolicyVersion !== BLOG_RETRY_POLICY_VERSION)
+    return { skipped: true, reason: "historical-run-preserved" as const };
+  if (!prior && await Blog.exists({ scheduledKey }))
+    return { skipped: true, reason: "historical-blog-preserved" as const };
+  // Never retry historical failed runs that predate the new policy.
+  if (prior && (prior.status === "failed" || prior.status === "running") && !isBlogRetryDue(prior))
+    return { skipped: true, reason: "retry-not-due" as const };
 
   const settingDoc = await BlogAutomationSettings.findById("global").lean();
   const enabled = settingDoc?.enabled ?? setting("BLOG_AUTOMATION_ENABLED", "false") === "true";
@@ -867,10 +820,15 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
         finishedAt: null,
         error: null,
         skipReason: null,
+        nextRetryAt: null,
+      },
+      $setOnInsert: {
+        retryPolicyVersion: BLOG_RETRY_POLICY_VERSION,
+        retryUntil: blogRetryDeadline(scheduledAt),
       },
       $inc: { attempts: 1 },
     },
-    { upsert: true, new: true },
+    { upsert: true, new: true, setDefaultsOnInsert: false },
   );
   try {
     if (!setting("OLLAMA_BASE_URL", ""))
@@ -901,9 +859,12 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
     return result;
   } catch (error) {
     const message = safeErrorMessage(error, 900);
+    const current = await BlogAutomationRun.findOne({ scheduledKey }).lean();
+    const nextRetryAt = (error instanceof OllamaTransientError || error instanceof BlogGenerationInProgressError) && current?.retryUntil
+      ? nextBlogRetryAt(current.attempts ?? 1, current.retryUntil) : null;
     await BlogAutomationRun.updateOne(
       { scheduledKey },
-      { $set: { status: "failed", finishedAt: new Date(), error: message, skipReason: null } },
+      { $set: { status: "failed", finishedAt: new Date(), error: message, skipReason: null, nextRetryAt } },
     );
     throw error;
   }
@@ -941,41 +902,31 @@ async function processDueSlots() {
   const times = setting("BLOG_SCHEDULE_TIMES", "09:00,14:00,19:00")
     .split(",")
     .map((value) => value.trim());
-  for (const time of times.filter((slot) => slot <= currentTime)) {
-    const scheduledKey = `${today}:${time}`;
+  const now = new Date();
+  const retries = await BlogAutomationRun.find({
+    retryPolicyVersion: BLOG_RETRY_POLICY_VERSION,
+    retryUntil: { $gt: now },
+    $or: [
+      { status: "failed", nextRetryAt: { $lte: now } },
+      { status: "running", startedAt: { $lte: new Date(now.getTime() - 20 * 60_000) } },
+    ],
+  }).select("scheduledKey").lean();
+  const keys = new Set([
+    ...times.filter((slot) => slot <= currentTime).map((time) => `${today}:${time}`),
+    ...retries.map((run) => run.scheduledKey),
+  ]);
+  for (const scheduledKey of keys) {
     const [state, execution] = await Promise.all([
       Blog.findOne({ scheduledKey }).select("status generationAttempts updatedAt").lean(),
       BlogAutomationRun.findOne({ scheduledKey }).lean(),
     ]);
-    if (state?.status === "published" || execution?.status === "published") {
-      if (!execution && state) {
-        const publishedBlog = await Blog.findOne({ scheduledKey }).lean();
-        if (publishedBlog)
-          await BlogAutomationRun.findOneAndUpdate(
-            { scheduledKey },
-            {
-              $set: {
-                scheduledAt: scheduledInstant(scheduledKey),
-                status: "published",
-                finishedAt: publishedBlog.publishedAt ?? new Date(),
-                blogId: publishedBlog._id,
-                blogSlug: publishedBlog.slug,
-                githubCommitStatus: publishedBlog.githubCommitStatus,
-                githubCommitSha: publishedBlog.githubCommitSha,
-                githubCommitUrl: publishedBlog.githubCommitUrl,
-              },
-            },
-            { upsert: true, new: true },
-          );
-      }
+    if (state?.status === "published" || execution?.status === "published") continue;
+    if (!execution && state) continue;
+    if (execution?.skipReason === "daily-limit-reached") continue;
+    if (execution && ["failed", "running"].includes(execution.status) && !isBlogRetryDue(execution, now))
       continue;
-    }
-    if (
-      execution?.skipReason === "daily-limit-reached" ||
-      (execution?.status === "failed" && (execution.attempts ?? 0) >= 6) ||
-      (state?.status === "failed" && (state.generationAttempts ?? 0) >= 6)
-    )
-      continue;
+    // A legacy failed draft without a run must remain untouched.
+    if (!execution && state?.status === "failed") continue;
     if (state?.status === "generating" && Date.now() - state.updatedAt.getTime() < 15 * 60_000)
       continue;
     if (
@@ -1053,44 +1004,15 @@ export async function startBlogAutomation() {
     !Intl.DateTimeFormat(undefined, { timeZone }).format(new Date())
   )
     throw new Error("BLOG_TIMEZONE must be a valid IANA timezone.");
-  const jobs = times.map((time) => {
-    const [hour = "0", minute = "0"] = time.split(":");
-    const task = cron.schedule(
-      `${minute} ${hour} * * *`,
-      () => {
-        void generateScheduledBlog().catch((error) =>
-          console.error("[blog-automation] Scheduled execution error", safeErrorMessage(error)),
-        );
-      },
-      { timezone: timeZone, noOverlap: true },
-    );
-    return task;
-  });
-  jobs.push(
-    cron.schedule(
-      "*/10 * * * *",
-      () => {
-        void processDueSlots().catch((error) =>
-          console.error(
-            "[blog-automation] Scheduled slot recovery failed",
-            safeErrorMessage(error),
-          ),
-        );
-      },
-      { timezone: timeZone, noOverlap: true },
-    ),
-    cron.schedule(
-      "*/10 * * * *",
-      () => {
-        void processPendingBlogGithubCommits().catch((error) =>
-          console.error(
-            "[blog-automation] GitHub commit retry worker failed",
-            error instanceof Error ? safeErrorMessage(error) : "Unknown error",
-          ),
-        );
-      },
-      { timezone: timeZone, noOverlap: true },
-    ),
+  const jobs = createBlogScheduleJobs(
+    times, timeZone,
+    (expression, callback, options) => cron.schedule(expression, callback, options),
+    () => { void generateScheduledBlog().catch((error) =>
+      console.error("[blog-automation] Scheduled execution error", safeErrorMessage(error))); },
+    () => { void processDueSlots().catch((error) =>
+      console.error("[blog-automation] Scheduled slot recovery failed", safeErrorMessage(error))); },
+    () => { void processPendingBlogGithubCommits().catch((error) =>
+      console.error("[blog-automation] GitHub commit retry worker failed", safeErrorMessage(error))); },
   );
   void processDueSlots().catch((error) =>
     console.error("[blog-automation] Startup recovery failed", safeErrorMessage(error)),

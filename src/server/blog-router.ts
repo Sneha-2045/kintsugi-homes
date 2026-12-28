@@ -182,24 +182,10 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
   }
 });
 
-router.post("/admin/test-ollama", ...admin, async (_request, response, next) => {
+router.get("/admin/test-ollama", ...admin, async (_request, response, next) => {
   try {
     const result = await checkOllamaConnection();
-    await BlogAutomationSettings.findByIdAndUpdate(
-      "global",
-      {
-        $set: {
-          lastOllamaCheckAt: result.checkedAt,
-          lastOllamaCheckStatus: result.ok ? "reachable" : "unreachable",
-          lastOllamaCheckError: result.error,
-          lastOllamaLatencyMs: result.latencyMs,
-        },
-        $setOnInsert: {
-          enabled: process.env["BLOG_AUTOMATION_ENABLED"] === "true",
-        },
-      },
-      { upsert: true, new: true },
-    );
+    response.setHeader("Cache-Control", "no-store");
     return response.json(result);
   } catch (error) {
     return next(error);

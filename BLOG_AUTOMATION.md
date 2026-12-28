@@ -1,6 +1,6 @@
 # Rylestate blog automation
 
-The root Express service schedules one article at 09:00, 14:00, and 19:00 Asia/Kolkata by default (`BLOG_TIMEZONE`). Each slot has a unique MongoDB key and a distributed lease, so concurrent Render instances cannot publish twice for one slot. A ten-minute recovery job retries failed or interrupted slots for the current local day. Each generation makes up to three Ollama attempts; a slot stops retrying after six persisted attempts. Articles are saved in the existing MongoDB database in the new `blogs` collection. Existing collections and documents are not changed.
+The root Express service schedules one article at 09:00, 14:00, and 19:00 Asia/Kolkata by default (`BLOG_TIMEZONE`). Each slot has a unique MongoDB key and a distributed lease. A ten-minute recovery job handles eligible transient failures and interrupted runs. New runs use a 24-hour retry window with increasing delays from ten to sixty minutes. Each generation makes up to three Ollama attempts. Historical runs without the new retry policy marker are preserved and are not automatically retried.
 
 The system uses a curated evergreen topic pool that rotates through the requested categories. It instructs Ollama not to generate current market statistics, prices, rates, news, legal rules, financial claims, or external URLs. Validation rejects unverified numbers, legal claims, unchecked links, short articles, malformed headings, missing conclusions, and articles without five to seven FAQs. This reduces factual-risk exposure but does not replace human editorial review; language models can still make unsupported qualitative claims.
 
@@ -46,6 +46,7 @@ Open `/admin/blogs` to view counts, today’s target, Ollama and GitHub readines
 - `GET /api/blogs` — published article listing.
 - `GET /api/blogs/:slug` — one published article.
 - `GET /api/blogs?admin=1` and `GET /api/blogs/admin/stats` — admin listing and status.
+- `GET /api/blogs/admin/test-ollama` — read-only model discovery using Ollama's `/api/tags` endpoint. It does not run inference or save a check result. A successful listing confirms model presence, not successful generation.
 - `POST /api/blogs/generate` and `POST /api/blogs/generate-bulk` — admin-only manual generation.
 - `PUT /api/blogs/admin/automation` — admin-only automation switch.
 - `PUT /api/blogs/:id`, `DELETE /api/blogs/:id`, `POST /api/blogs/:id/publish` — admin article controls.
@@ -54,6 +55,8 @@ Open `/admin/blogs` to view counts, today’s target, Ollama and GitHub readines
 Generated articles are available in the existing `/articles` pages with SEO metadata, Article and breadcrumb JSON-LD, visible FAQ content with FAQ schema, contextual internal links, and dynamic sitemap entries. The featured image description and alt text are saved for an editor; the app does not claim to create or host an image.
 
 ## Local checks
+
+For a GitHub integration test beyond mocks, use a separate disposable repository and branch with synthetic Markdown in an isolated environment. Verify create, identical-file recovery and different-file rejection there. Keep the test disconnected from the production repository and database.
 
 ```sh
 npm ci

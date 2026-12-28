@@ -1,0 +1,23 @@
+@media (max-width: 600px) {
+  button[aria-label="Open property concierge"],
+  button[aria-label="Close property concierge"],
+  button[aria-label="Open Rylestate AI Property Assistant"],
+  button[aria-label="Close Rylestate AI"] {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: 44px;
+    height: 44px;
+  }
+
+  button[aria-label="Open property concierge"],
+  button[aria-label="Close property concierge"] { right: 64px; }
+
+  button[aria-label="Open Rylestate AI Property Assistant"],
+  button[aria-label="Close Rylestate AI"] { right: 12px; }
+
+  button[aria-label="Back to top"] {
+    right: 12px;
+    bottom: 68px;
+    width: 44px;
+    height: 44px;
+  }
+}

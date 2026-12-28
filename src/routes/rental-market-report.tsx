@@ -17,6 +17,7 @@ function money(value: number | null) {
 
 function RentalMarketReport() {
   const report = Route.useLoaderData();
+  const sourceNote = report && "sourceNote" in report && typeof report.sourceNote === "string" ? report.sourceNote : null;
   return <main className="container-page py-10 md:py-16">
     <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary-light">Rylestate data report</p>
     <h1 className="mt-2 text-3xl font-bold md:text-5xl">US Rental Market Snapshot</h1>
@@ -26,6 +27,7 @@ function RentalMarketReport() {
         {[["Active feed listings", report.listingCount.toLocaleString()], ["Cities represented", report.cityCount.toLocaleString()], ["Median listed rent", money(report.nationalMedian)], ["Priced rent sample", report.rentSampleSize.toLocaleString()]].map(([label, value]) => <div key={label} className="rounded-xl border border-border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}
       </section>
       <p className="mt-4 text-xs text-muted-foreground">Snapshot generated {new Date(report.generatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC.</p>
+      {sourceNote && <p className="mt-2 text-sm text-muted-foreground">{sourceNote}</p>}
       <section className="mt-10"><h2 className="text-2xl font-semibold">Rental listings by city</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Median asking rent uses listings with a positive monthly rent value. A city’s sample size is shown so readers can judge coverage.</p>
         <div className="mt-4 overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[620px] text-left text-sm"><thead className="bg-elevated text-muted-foreground"><tr><th className="p-3">Market</th><th className="p-3">Listings</th><th className="p-3">Median asking rent</th><th className="p-3">Priced sample</th></tr></thead><tbody>{report.markets.map((market) => <tr key={`${market.state}/${market.citySlug}`} className="border-t border-border"><td className="p-3"><Link className="font-medium text-primary-light hover:underline" to="/real-estate/$state/$city" params={{ state: market.stateSlug, city: market.citySlug }}>{market.city}, {market.state}</Link></td><td className="p-3">{market.listingCount}</td><td className="p-3">{money(market.medianRent)}</td><td className="p-3">{market.rentSampleSize}</td></tr>)}</tbody></table></div>
       </section>

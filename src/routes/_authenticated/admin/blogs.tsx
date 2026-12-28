@@ -117,7 +117,7 @@ function BlogAutomation() {
     queryKey: ["admin-blogs"],
     queryFn: () => api<{ blogs: BlogItem[]; total: number }>("/api/blogs?admin=1&limit=100"),
   });
-  const { data: stats } = useQuery({
+  const { data: stats, error: statsError, isPending: statsPending, refetch: refetchStats } = useQuery({
     queryKey: ["admin-blog-stats"],
     queryFn: () => api<Stats>("/api/blogs/admin/stats"),
     refetchInterval: 30_000,
@@ -145,11 +145,10 @@ function BlogAutomation() {
   });
   const testOllama = useMutation({
     mutationFn: () =>
-      api<{ ok: boolean; checkedAt: string; latencyMs: number; error: string | null }>(
+      api<{ ok: boolean; status: string; checkedAt: string; latencyMs: number; error: string | null }>(
         "/api/blogs/admin/test-ollama",
-        { method: "POST", body: "{}" },
+        { method: "GET" },
       ),
-    onSettled: () => void refresh(),
   });
   const update = useMutation({
     mutationFn: ({ id, values }: { id: string; values: Partial<BlogItem> }) =>
@@ -177,6 +176,13 @@ function BlogAutomation() {
       title="Blog automation"
       description="Review generated articles, schedule settings, publishing status, and SEO details."
     >
+      {statsPending && <p role="status">Loading automation statistics…</p>}
+      {statsError && (
+        <div role="alert" className="mb-4 rounded-lg border border-destructive/40 p-3">
+          Automation statistics could not be loaded. Check the API connection. {statsError.message}
+          <Button variant="outline" onClick={() => void refetchStats()}>Retry</Button>
+        </div>
+      )}
       {stats ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -201,18 +207,18 @@ function BlogAutomation() {
               </p>
               <p className="mt-1 text-sm">
                 Ollama{" "}
-                {stats.ollama.lastCheckStatus === "reachable"
-                  ? `is reachable (${stats.ollama.lastCheckLatencyMs ?? "?"} ms)`
-                  : stats.ollama.lastCheckStatus === "unreachable"
-                    ? "is unreachable; see the last check error below"
-                    : stats.modelConfigured
-                      ? "is configured; connectivity has not been verified from this server"
-                      : "needs an Ollama URL, model, and proxy token before generation can work"}
+                {testOllama.data
+                  ? testOllama.data.ok
+                    ? `model listing verified (${testOllama.data.latencyMs} ms)`
+                    : `${testOllama.data.status}: ${testOllama.data.error}`
+                  : stats.modelConfigured
+                    ? "is configured; run the read-only check to verify model availability"
+                    : "is not fully configured"}
                 .
               </p>
               {stats.ollama.lastCheckAt ? (
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Last Ollama check: {new Date(stats.ollama.lastCheckAt).toLocaleString()}
+                  Historical Ollama check: {new Date(stats.ollama.lastCheckAt).toLocaleString()}
                 </p>
               ) : null}
               {stats.ollama.lastCheckError ? (
@@ -223,7 +229,7 @@ function BlogAutomation() {
               <p className="mt-1 text-sm">
                 GitHub publishing{" "}
                 {stats.githubConfigured
-                  ? "is configured"
+                  ? "is configured; write access has not been verified"
                   : "needs a backend token and repository settings"}
                 .
               </p>
