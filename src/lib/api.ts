@@ -1,8 +1,24 @@
 // VITE_API_BASE_URL is the current setting; keep VITE_API_URL as a fallback
 // for older deployments while ensuring a stale alias cannot override it.
-const apiBase = (import.meta.env["VITE_API_BASE_URL"] ?? import.meta.env["VITE_API_URL"] ?? "")
+const productionApiBase = "https://kintsugi-homes-bwll.onrender.com";
+const configuredApiBase = (
+  import.meta.env["VITE_API_BASE_URL"] ??
+  import.meta.env["VITE_API_URL"] ??
+  ""
+)
   .trim()
   .replace(/\/+$/, "");
+const rejectedApiHosts = new Set([
+  "rylestate.com",
+  "www.rylestate.com",
+  "kintsugi-homes.onrender.com",
+]);
+let apiBase = configuredApiBase || productionApiBase;
+try {
+  if (rejectedApiHosts.has(new URL(apiBase).hostname)) apiBase = productionApiBase;
+} catch {
+  apiBase = productionApiBase;
+}
 const accessTokenKey = "rylestate_access_token";
 
 let accessToken =
@@ -56,9 +72,11 @@ export function apiBlob(path: string) {
   if (pending) return pending;
   const request = fetchApiBlob(path);
   pendingApiBlobs.set(path, request);
-  void request.finally(() => {
-    if (pendingApiBlobs.get(path) === request) pendingApiBlobs.delete(path);
-  }).catch(() => {});
+  void request
+    .finally(() => {
+      if (pendingApiBlobs.get(path) === request) pendingApiBlobs.delete(path);
+    })
+    .catch(() => {});
   return request;
 }
 async function fetchApiBlob(path: string) {
@@ -66,7 +84,10 @@ async function fetchApiBlob(path: string) {
   try {
     response = await fetch(`${apiBase}${path}`, {
       credentials: "include",
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      headers: {
+        Accept: "application/octet-stream",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
     });
   } catch {
     throw new ApiError(0, "Unable to reach the Rylestate API.");

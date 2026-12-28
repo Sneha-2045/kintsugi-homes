@@ -8,7 +8,9 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { fileURLToPath } from "node:url";
 
 const mobileBuild = process.env["RYLESTATE_MOBILE_BUILD"] === "1";
-const mobileApiOrigin = "https://www.rylestate.com";
+const mobileApiOrigin =
+  process.env["VITE_API_BASE_URL"]?.trim().replace(/\/+$/, "") ||
+  "https://kintsugi-homes-bwll.onrender.com";
 const mobileApiPaths = {
   name: "rylestate-mobile-api-paths",
   enforce: "pre" as const,
@@ -21,7 +23,10 @@ const mobileApiPaths = {
       "@/lib/rental-report.functions": "rental-report",
     };
     const normalized = source.replace(/\\/g, "/").replace(/\.tsx?$/, "");
-    const match = /\/src\/lib\/(mongo-property|repliers-seo|rental-seo|rental-report)\.functions$/.exec(normalized);
+    const match =
+      /\/src\/lib\/(mongo-property|repliers-seo|rental-seo|rental-report)\.functions$/.exec(
+        normalized,
+      );
     const adapter = adapters[normalized] ?? match?.[1];
     if (adapter) return fileURLToPath(new URL(`./src/mobile/${adapter}.ts`, import.meta.url));
     return undefined;
@@ -30,20 +35,35 @@ const mobileApiPaths = {
     if (!mobileBuild || !id.includes("/src/") || !/\.[jt]sx?(?:\?|$)/.test(id)) return undefined;
     if (id.replace(/\\/g, "/").split("?")[0]?.endsWith("/src/lib/api.ts")) {
       const transport = fileURLToPath(new URL("./src/mobile/location-fetch.ts", import.meta.url));
-      return { code: `import { mobileLocationFetch } from "${transport}";\n` + code.replace(/\bfetch\(/g, "mobileLocationFetch("), map: null };
+      return {
+        code:
+          `import { mobileLocationFetch } from "${transport}";\n` +
+          code.replace(/\bfetch\(/g, "mobileLocationFetch("),
+        map: null,
+      };
     }
     // Some existing pages use fetch directly instead of the shared API client.
     let usesNativePublicFetch = false;
-    const updated = code.replace(/\bfetch\((['"`])\/api\/(rentals|properties|live-intelligence|agents)(?=[/?`'"$])/g, (_match, quote: string, resource: string) => {
-      usesNativePublicFetch = true;
-      return `mobilePublicFetch(${JSON.stringify(mobileApiOrigin)} + ${quote}/api/${resource}`;
-    }).replace(/\bfetch\((['"`])\/api\//g, (_match, quote: string) =>
-      `fetch(${JSON.stringify(mobileApiOrigin)} + ${quote}/api/`,
-    );
-    if (updated !== code) return {
-      code: (usesNativePublicFetch ? `import { mobilePublicFetch } from "${fileURLToPath(new URL("./src/mobile/public-fetch.ts", import.meta.url))}";\n` : "") + updated,
-      map: null,
-    };
+    const updated = code
+      .replace(
+        /\bfetch\((['"`])\/api\/(rentals|properties|live-intelligence|agents)(?=[/?`'"$])/g,
+        (_match, quote: string, resource: string) => {
+          usesNativePublicFetch = true;
+          return `mobilePublicFetch(${JSON.stringify(mobileApiOrigin)} + ${quote}/api/${resource}`;
+        },
+      )
+      .replace(
+        /\bfetch\((['"`])\/api\//g,
+        (_match, quote: string) => `fetch(${JSON.stringify(mobileApiOrigin)} + ${quote}/api/`,
+      );
+    if (updated !== code)
+      return {
+        code:
+          (usesNativePublicFetch
+            ? `import { mobilePublicFetch } from "${fileURLToPath(new URL("./src/mobile/public-fetch.ts", import.meta.url))}";\n`
+            : "") + updated,
+        map: null,
+      };
     return undefined;
   },
 };
