@@ -4,6 +4,7 @@ import {
   AuthSession,
   ApiRateLimit,
   AgentSyncLog,
+  Blog,
   ChatSession,
   ChatMessage,
   ChatToolAudit,
@@ -103,6 +104,27 @@ test("all application collections are registered as Mongoose models", () => {
   );
 });
 
+test("blog image metadata is persisted and new image URLs do not default to placeholders", () => {
+  assert.equal(
+    (Blog.schema.path("featuredImage") as unknown as { defaultValue: unknown }).defaultValue,
+    null,
+  );
+  assert.ok(Blog.schema.path("featuredImageProvider"));
+  assert.ok(Blog.schema.path("featuredImagePublicId"));
+  assert.ok(Blog.schema.path("featuredImageAssetId"));
+  assert.ok(Blog.schema.path("featuredImageWidth"));
+  assert.ok(Blog.schema.path("featuredImageHeight"));
+  assert.ok(Blog.schema.path("featuredImageBytes"));
+  assert.ok(Blog.schema.path("featuredImageFormat"));
+  assert.ok(Blog.schema.path("contentValidatedAt"));
+  assert.deepEqual(Blog.schema.path("imageStatus").options["enum"], [
+    "pending",
+    "generating",
+    "ready",
+    "failed",
+  ]);
+});
+
 test("property sync failures retain a resumable record reference", () => {
   assert.equal(PropertySyncFailure.schema.options.collection, "propertySyncFailures");
   for (const path of ["runId", "page", "recordIndex", "kind", "reason", "resolvedAt"])
@@ -123,7 +145,11 @@ test("property intelligence reports preserve analysis history, job state and rev
   assert.ok(PropertyIntelligenceReport.schema.path("pricing"));
   assert.ok(PropertyIntelligenceReport.schema.path("duplicates"));
   assert.ok(PropertyIntelligenceReport.schema.path("reviewedAt"));
-  assert.ok(PropertyIntelligenceReport.schema.indexes().some(([keys]) => keys["propertyId"] === 1 && keys["createdAt"] === -1));
+  assert.ok(
+    PropertyIntelligenceReport.schema
+      .indexes()
+      .some(([keys]) => keys["propertyId"] === 1 && keys["createdAt"] === -1),
+  );
 });
 
 test("properties have unique source IDs, searchable text and bounded coordinates", () => {
@@ -214,7 +240,10 @@ test("saved-search, favorite, report, storage and operational collections declar
   assert.ok(PropertySyncLog.schema.path("syncType"));
   assert.ok(PropertySyncLog.schema.path("providerRequestsMade"));
   assert.ok(PropertySyncLog.schema.path("estimatedCostUsd"));
-  assert.equal(PropertyProviderControl.schema.path("permissionStatus").options["default"], "pending_confirmation");
+  assert.equal(
+    PropertyProviderControl.schema.path("permissionStatus").options["default"],
+    "pending_confirmation",
+  );
   assert.ok(PropertyProviderControl.schema.path("paused"));
   assert.ok(PropertyModel.schema.path("sourceUpdatedAt"));
   assert.ok(PropertyModel.schema.path("syncedAt"));
@@ -264,7 +293,11 @@ test("negotiations retain offer history, status and a unique active pair key", (
 test("tenant matching data keeps profiles private and stores review and communication audit state", () => {
   assert.equal(TenantProfile.schema.options.collection, "tenantProfiles");
   assert.equal(TenantProfile.schema.path("tenantId").isRequired, true);
-  assert.ok(TenantProfile.schema.indexes().some(([keys, options]) => keys["tenantId"] === 1 && options.unique === true));
+  assert.ok(
+    TenantProfile.schema
+      .indexes()
+      .some(([keys, options]) => keys["tenantId"] === 1 && options.unique === true),
+  );
   assert.ok(TenantProfile.schema.path("contactConsent"));
   assert.ok(TenantProfile.schema.path("locations"));
   assert.ok(TenantProfile.schema.path("maxBudget"));

@@ -48,7 +48,7 @@ export function toBlogPost(blog: GeneratedBlog): BlogPost {
     category: blog.category,
     excerpt: blog.excerpt,
     image: blog.featuredImage || "/images/house-placeholder.svg",
-    imageAlt: "",
+    imageAlt: blog.imageAlt || blog.title,
     publishedAt: blog.publishedAt.slice(0, 10),
     readMinutes: Math.max(1, Math.ceil(blog.content.split(/\s+/).length / 220)),
     content: blog.content,

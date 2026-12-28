@@ -15,10 +15,14 @@ const sampleBlog = {
   slug: "a-practical-rental-guide",
   excerpt: "A useful guide to comparing rental choices.",
   metaDescription: "A practical guide to compare rental choices with clear information.",
+  metaTitle: "A Practical Rental Guide | Rylestate",
   keywords: ["rental guide", "housing"],
   category: "Renting Guides",
   publishedAt: new Date("2026-12-17T03:30:00Z"),
   content: "# Rental guide\n\nCompare the written details carefully.",
+  featuredImage: "https://res.cloudinary.com/test-cloud/image/upload/rylestate/blog/blog-1.webp",
+  featuredImageDescription: "A renter comparing home details in a bright living space.",
+  imageAlt: "A renter comparing home details in a bright living space.",
 };
 
 test("scheduled slots use the Asia/Kolkata wall clock at all three times", () => {
@@ -39,10 +43,27 @@ test("GitHub Markdown includes SEO and existing static blog frontmatter", () => 
     "canonicalUrl:",
     "order:",
     "image:",
+    "imageAlt:",
+    "featuredImageDescription:",
     "readMinutes:",
   ])
     assert.ok(content.includes(field));
   assert.ok(content.includes(sampleBlog.content));
+  assert.ok(content.includes(sampleBlog.featuredImage));
+  assert.ok(content.includes(sampleBlog.imageAlt));
+});
+
+test("GitHub Markdown refuses missing or non-HTTPS images", () => {
+  const withoutImage = { ...sampleBlog } as Record<string, unknown>;
+  delete withoutImage["featuredImage"];
+  assert.throws(
+    () => buildBlogMarkdownFile(withoutImage as Parameters<typeof buildBlogMarkdownFile>[0]),
+    /public HTTPS featured image/,
+  );
+  assert.throws(
+    () => buildBlogMarkdownFile({ ...sampleBlog, featuredImage: "/image.webp" }),
+    /public HTTPS featured image/,
+  );
 });
 
 test("GitHub sync creates a new file and one commit with a meaningful message", async () => {
@@ -57,7 +78,7 @@ test("GitHub sync creates a new file and one commit with a meaningful message", 
     calls.push({
       method,
       url: String(input),
-      body: typeof init?.body === "string" ? init.body : undefined,
+      ...(typeof init?.body === "string" ? { body: init.body } : {}),
       authorization: new Headers(init?.headers).get("Authorization"),
     });
     if (method === "GET") return new Response("Not found", { status: 404 });

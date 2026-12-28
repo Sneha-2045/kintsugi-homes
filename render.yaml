@@ -50,6 +50,24 @@ services:
         value: Asia/Kolkata
       - key: BLOG_SCHEDULE_TIMES
         value: 09:00,14:00,19:00
+      - key: BLOG_IMAGE_PROVIDER
+        value: replicate
+      - key: BLOG_IMAGE_MODEL
+        value: black-forest-labs/flux-schnell
+      - key: REPLICATE_API_TOKEN
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: VERCEL_API_TOKEN
+        sync: false
+      - key: VERCEL_PROJECT_ID
+        sync: false
+      - key: VERCEL_TEAM_ID
+        sync: false
       - key: GITHUB_TOKEN
         sync: false
       - key: GITHUB_OWNER

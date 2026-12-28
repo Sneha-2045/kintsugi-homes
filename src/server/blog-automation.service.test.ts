@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  assertRequiredBlogSchedule,
   assertDailyPublicationCapacity,
+  assertPublishableBlogImage,
   checkOllamaConnection,
   getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
@@ -81,6 +83,45 @@ test("manual and scheduled publishing honor the configured daily cap", () => {
   );
 });
 
+test("production schedule configuration remains three daily IST slots with a cap of three", () => {
+  assert.doesNotThrow(() =>
+    assertRequiredBlogSchedule("Asia/Kolkata", ["09:00", "14:00", "19:00"], 3),
+  );
+  assert.throws(
+    () => assertRequiredBlogSchedule("UTC", ["09:00", "14:00", "19:00"], 3),
+    /Asia\/Kolkata/,
+  );
+  assert.throws(
+    () => assertRequiredBlogSchedule("Asia/Kolkata", ["09:00", "14:00", "20:00"], 3),
+    /09:00,14:00,19:00/,
+  );
+  assert.throws(
+    () => assertRequiredBlogSchedule("Asia/Kolkata", ["09:00", "14:00", "19:00"], 2),
+    /must be 3/,
+  );
+});
+
+test("publication requires a public HTTPS image and descriptive alt text", () => {
+  assert.doesNotThrow(() =>
+    assertPublishableBlogImage({
+      url: "https://res.cloudinary.com/demo/image.webp",
+      altText: "A bright rental home with a covered porch.",
+    }),
+  );
+  assert.throws(
+    () => assertPublishableBlogImage({ url: "/images/house-placeholder.svg", altText: "A home" }),
+    /public HTTPS featured image/,
+  );
+  assert.throws(
+    () =>
+      assertPublishableBlogImage({
+        url: "https://res.cloudinary.com/demo/image.webp",
+        altText: "  ",
+      }),
+    /public HTTPS featured image/,
+  );
+});
+
 test("next scheduled run reports the next Asia/Kolkata wall-clock slot", () => {
   const now = new Date("2026-12-18T03:30:00.000Z"); // 09:00 IST
   assert.equal(getNextScheduledBlogAt(now)?.toISOString(), "2026-12-18T08:30:00.000Z");
@@ -88,7 +129,11 @@ test("next scheduled run reports the next Asia/Kolkata wall-clock slot", () => {
 
 test("readiness checks the model listing without inference", async () => {
   const result = await checkOllamaConnection({
-    env: { OLLAMA_BASE_URL: "https://ollama.example/", OLLAMA_MODEL: "llama3.1:8b", OLLAMA_PROXY_TOKEN: "test-token" },
+    env: {
+      OLLAMA_BASE_URL: "https://ollama.example/",
+      OLLAMA_MODEL: "llama3.1:8b",
+      OLLAMA_PROXY_TOKEN: "test-token",
+    },
     fetcher: (async (input, init) => {
       assert.equal(String(input), "https://ollama.example/api/tags");
       assert.equal(init?.method, "GET");
@@ -100,14 +145,27 @@ test("readiness checks the model listing without inference", async () => {
 });
 
 test("readiness distinguishes missing models, invalid responses and network failures", async () => {
-  const env = { OLLAMA_BASE_URL: "https://ollama.example", OLLAMA_MODEL: "llama3.1:8b", OLLAMA_PROXY_TOKEN: "test-token" };
-  const missing = await checkOllamaConnection({ env, fetcher: (async () => Response.json({ models: [] })) as typeof fetch });
+  const env = {
+    OLLAMA_BASE_URL: "https://ollama.example",
+    OLLAMA_MODEL: "llama3.1:8b",
+    OLLAMA_PROXY_TOKEN: "test-token",
+  };
+  const missing = await checkOllamaConnection({
+    env,
+    fetcher: (async () => Response.json({ models: [] })) as typeof fetch,
+  });
   assert.equal(missing.status, "model-missing");
-  const invalid = await checkOllamaConnection({ env, fetcher: (async () => Response.json({ unexpected: true })) as typeof fetch });
+  const invalid = await checkOllamaConnection({
+    env,
+    fetcher: (async () => Response.json({ unexpected: true })) as typeof fetch,
+  });
   assert.equal(invalid.status, "invalid-response");
-  const unreachable = await checkOllamaConnection({ env, fetcher: (async () => {
-    throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
-  }) as typeof fetch });
+  const unreachable = await checkOllamaConnection({
+    env,
+    fetcher: (async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    }) as typeof fetch,
+  });
   assert.equal(unreachable.status, "unreachable");
   assert.match(unreachable.error ?? "", /ECONNREFUSED/);
   const unconfigured = await checkOllamaConnection({ env: {} });

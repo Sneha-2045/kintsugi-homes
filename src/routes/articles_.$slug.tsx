@@ -30,7 +30,7 @@ export const Route = createFileRoute("/articles_/$slug")({
         { name: "description", content: generated?.metaDescription || post.excerpt },
         { property: "og:title", content: post.title },
         { property: "og:description", content: generated?.metaDescription || post.excerpt },
-        { property: "og:image", content: generated ? "/rylestate-logo-blue-black.png" : post.image },
+        { property: "og:image", content: generated?.featuredImage || post.image },
         { name: "twitter:card", content: "summary_large_image" },
         { name: "twitter:title", content: generated?.metaTitle || post.title },
         { name: "twitter:description", content: generated?.metaDescription || post.excerpt },
@@ -44,7 +44,9 @@ export const Route = createFileRoute("/articles_/$slug")({
             "@type": "Article",
             headline: post.title,
             description: post.excerpt,
-            image: generated ? canonicalUrl("/rylestate-logo-blue-black.png") : post.image,
+            image:
+              generated?.featuredImage ||
+              (post.image.startsWith("https://") ? post.image : canonicalUrl(post.image)),
             datePublished: post.publishedAt,
             dateModified: post.publishedAt,
             author: { "@type": "Organization", name: "Rylestate" },
@@ -133,14 +135,16 @@ function BlogArticlePage() {
           </div>
         </header>
 
-        {!generated ? <figure className="mt-8 overflow-hidden rounded-3xl border border-border bg-elevated">
-          <img
-            src={post.image}
-            alt={post.imageAlt}
-            className="aspect-[16/9] w-full object-cover"
-            fetchPriority="high"
-          />
-        </figure> : null}
+        {!generated ? (
+          <figure className="mt-8 overflow-hidden rounded-3xl border border-border bg-elevated">
+            <img
+              src={post.image}
+              alt={post.imageAlt}
+              className="aspect-[16/9] w-full object-cover"
+              fetchPriority="high"
+            />
+          </figure>
+        ) : null}
 
         <div className="article-reading mt-9">
           <MarkdownArticle content={post.content} />

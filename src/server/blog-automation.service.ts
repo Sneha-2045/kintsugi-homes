@@ -1,10 +1,21 @@
 import { randomUUID } from "node:crypto";
 import cron, { type ScheduledTask } from "node-cron";
 import { describeOllamaConnectionFailure, OllamaTransientError } from "./blog-ollama.ts";
-import { BLOG_RETRY_POLICY_VERSION, blogRetryDeadline, nextBlogRetryAt, isBlogRetryDue, createBlogScheduleJobs } from "./blog-retry-policy.ts";
+import {
+  BLOG_RETRY_POLICY_VERSION,
+  blogRetryDeadline,
+  nextBlogRetryAt,
+  isBlogRetryDue,
+  createBlogScheduleJobs,
+} from "./blog-retry-policy.ts";
 export { checkOllamaConnection } from "./blog-ollama.ts";
 import { Blog, BlogAutomationRun, BlogAutomationSettings, JobLease } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
+import {
+  assertBlogImageConfiguration,
+  BlogImageTransientError,
+  generateAndStoreBlogImage,
+} from "./blog-images.service.ts";
 import {
   isGitHubConfigured,
   processPendingBlogGithubCommits,
@@ -12,8 +23,14 @@ import {
 } from "./blog-github.service.ts";
 
 const categories = [
+  "Renting & Lifestyle",
+  "Property Guides",
   "Renting Guides",
   "Real Estate News",
+  "Real Estate",
+  "Home Improvement",
+  "Rental Tips",
+  "Housing Insights",
   "Property Investment",
   "Rental Market Trends",
   "Landlord Guides",
@@ -27,6 +44,30 @@ const categories = [
 ] as const;
 
 const topicIdeas: Record<string, string[]> = {
+  "Renting & Lifestyle": [
+    "How renters can balance home comfort with a practical monthly budget",
+    "A renter's guide to choosing a home that fits everyday routines",
+  ],
+  "Property Guides": [
+    "A practical guide to comparing property details before making a decision",
+    "How to organize property research from listing to walkthrough",
+  ],
+  "Real Estate": [
+    "How to evaluate real estate information before making a housing decision",
+    "A guide to comparing property options with clear assumptions",
+  ],
+  "Home Improvement": [
+    "A renter-friendly guide to planning small home improvements",
+    "How to prioritize maintenance questions during a property walkthrough",
+  ],
+  "Rental Tips": [
+    "Questions renters can ask before signing a lease",
+    "A step-by-step checklist for comparing rental homes",
+  ],
+  "Housing Insights": [
+    "How to research housing options without relying on broad market claims",
+    "A practical framework for comparing housing needs and trade-offs",
+  ],
   "Renting Guides": [
     "How to compare rental listings before you apply",
     "A renter's checklist for evaluating a new home",
@@ -99,7 +140,14 @@ function setting(name: string, fallback: string) {
 
 function safeErrorMessage(error: unknown, limit = 500) {
   const raw = error instanceof Error ? error.message : "Unknown error";
-  return ["OLLAMA_PROXY_TOKEN", "GITHUB_TOKEN"]
+  return [
+    "OLLAMA_PROXY_TOKEN",
+    "GITHUB_TOKEN",
+    "REPLICATE_API_TOKEN",
+    "CLOUDINARY_API_KEY",
+    "CLOUDINARY_API_SECRET",
+    "VERCEL_API_TOKEN",
+  ]
     .reduce((message, name) => {
       const token = process.env[name]?.trim();
       return token ? message.replaceAll(token, "[redacted]") : message;
@@ -144,6 +192,33 @@ export function hasSimilarPublishedTopic(
 ) {
   const normalized = topicKey(title);
   return published.some((item) => similarTopic(normalized, item.topicKey ?? topicKey(item.title)));
+}
+
+export function assertRequiredBlogSchedule(
+  timeZone: string,
+  times: string[],
+  dailyLimitValue: number,
+) {
+  if (timeZone !== "Asia/Kolkata")
+    throw new Error(
+      "BLOG_TIMEZONE must remain Asia/Kolkata for the required daily publishing schedule.",
+    );
+  if (times.length !== 3 || times[0] !== "09:00" || times[1] !== "14:00" || times[2] !== "19:00")
+    throw new Error("BLOG_SCHEDULE_TIMES must remain 09:00,14:00,19:00 in that order.");
+  if (dailyLimitValue !== 3)
+    throw new Error("BLOG_DAILY_LIMIT must be 3 for the required daily publishing schedule.");
+}
+
+export function assertPublishableBlogImage(image: { url?: unknown; altText?: unknown }) {
+  if (
+    typeof image.url !== "string" ||
+    !/^https:\/\//i.test(image.url) ||
+    typeof image.altText !== "string" ||
+    !image.altText.trim()
+  )
+    throw new Error(
+      "A public HTTPS featured image and descriptive alt text are required before publishing.",
+    );
 }
 
 export function validateGeneratedArticle(value: unknown): GeneratedArticle {
@@ -354,8 +429,11 @@ export async function ollamaGenerate(
       await logStage?.(`Ollama request succeeded and response validated (attempt ${attempt})`);
       return article;
     } catch (error) {
-      const failure = error instanceof TypeError || (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
-        ? new OllamaTransientError(describeOllamaConnectionFailure(error)) : error;
+      const failure =
+        error instanceof TypeError ||
+        (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
+          ? new OllamaTransientError(describeOllamaConnectionFailure(error))
+          : error;
       const safeMessage = safeErrorMessage(failure);
       await logStage?.(`Ollama request failed (attempt ${attempt}): ${safeMessage}`);
       if (failure instanceof OllamaAuthenticationError) throw failure;
@@ -367,9 +445,10 @@ export async function ollamaGenerate(
 }
 
 async function chooseTopic(now: Date) {
-  const history = await Blog.find({ status: { $in: ["published", "generating"] } })
+  const history = await Blog.find({
+    $or: [{ status: { $in: ["published", "generating"] } }, { contentValidatedAt: { $ne: null } }],
+  })
     .sort({ createdAt: -1 })
-    .limit(40)
     .select("title topicKey")
     .lean();
   const start = Math.floor(now.getTime() / (24 * 60 * 60 * 1000));
@@ -382,10 +461,15 @@ async function chooseTopic(now: Date) {
         history.some((item) => similarTopic(topicKey(topic), item.topicKey ?? topicKey(item.title)))
       )
         continue;
-      return { category, topic, recentTopics: history.map((item) => item.title) };
+      return { category, topic, recentTopics: history.slice(0, 40).map((item) => item.title) };
     }
   }
-  throw new Error("No sufficiently distinct blog topic is available from the current topic pool.");
+  const category = categories[start % categories.length]!;
+  return {
+    category,
+    topic: `Create a new, distinct evergreen article idea in ${category}; choose a practical angle not covered by the previous topics.`,
+    recentTopics: history.slice(0, 40).map((item) => item.title),
+  };
 }
 
 function dateKey(date: Date, timeZone: string) {
@@ -400,7 +484,7 @@ function dateKey(date: Date, timeZone: string) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function localDateTimeToInstant(date: string, time: string, timeZone: string) {
+export function localDateTimeToInstant(date: string, time: string, timeZone: string) {
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
   const target = Date.UTC(year!, month! - 1, day!, hour!, minute!);
@@ -505,8 +589,8 @@ async function acquireLease(key: string) {
 
 function dailyLimit() {
   const value = Number(setting("BLOG_DAILY_LIMIT", "3"));
-  if (!Number.isInteger(value) || value < 1 || value > 3)
-    throw new Error("BLOG_DAILY_LIMIT must be an integer between 1 and 3.");
+  if (value !== 3)
+    throw new Error("BLOG_DAILY_LIMIT must be 3 for the required daily publishing schedule.");
   return value;
 }
 
@@ -539,10 +623,11 @@ export function assertDailyPublicationCapacity(
 
 async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
   const scheduledKey = slotKey || undefined;
+  assertBlogImageConfiguration();
+  const existingDraft = scheduledKey ? await Blog.findOne({ scheduledKey }).lean() : null;
   if (scheduledKey) {
-    const existing = await Blog.findOne({ scheduledKey }).lean();
-    if (existing?.status === "published")
-      return { skipped: true, reason: "slot-already-published", blog: existing };
+    if (existingDraft?.status === "published")
+      return { skipped: true, reason: "slot-already-published", blog: existingDraft };
   }
   const now = new Date();
   if ((await countPublishedBlogsToday(now)) >= dailyLimit()) {
@@ -551,79 +636,224 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       `The daily publishing limit of ${dailyLimit()} article(s) has been reached.`,
     );
   }
-  console.info("[blog-automation] Topic selection started", { slotKey: scheduledKey ?? "manual" });
-  const selected = await chooseTopic(now);
-  console.info("[blog-automation] Topic selected", {
-    slotKey: scheduledKey ?? "manual",
-    category: selected.category,
-    topic: selected.topic,
-  });
-  const key = topicKey(selected.topic);
-  const draft = scheduledKey
-    ? await Blog.findOneAndUpdate(
-        { scheduledKey },
-        {
-          $set: {
-            title: selected.topic,
-            slug: `${safeSlug(selected.topic)}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`,
-            content: "Generation in progress.",
-            excerpt: selected.topic,
-            category: selected.category,
-            metaTitle: selected.topic,
-            metaDescription: selected.topic,
-            imageAlt: selected.topic,
-            status: "generating",
-            topicKey: key,
-            generationError: null,
-          },
-          $inc: { generationAttempts: 1 },
-          $push: { generationLog: `${new Date().toISOString()} generation started` },
-        },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
-      )
-    : await Blog.create({
-        title: selected.topic,
-        slug: `${safeSlug(selected.topic)}-${Date.now()}`,
-        content: "Generation in progress.",
-        excerpt: selected.topic,
-        category: selected.category,
-        metaTitle: selected.topic,
-        metaDescription: selected.topic,
-        imageAlt: selected.topic,
-        status: "generating",
-        topicKey: key,
-        generationAttempts: 1,
-        ...(createdBy ? { createdBy } : {}),
-      });
-  if (!draft) throw new Error("Could not reserve the blog generation slot.");
-  await recordGenerationStage(
-    draft._id,
-    `Topic selected: ${selected.category} — ${selected.topic}`,
+  const canResumeValidatedContent = Boolean(
+    existingDraft?.contentValidatedAt &&
+    typeof existingDraft.content === "string" &&
+    existingDraft.content.length >= 800,
   );
+  let storedImageReady = Boolean(
+    existingDraft?.imageStatus === "ready" &&
+    typeof existingDraft.featuredImage === "string" &&
+    existingDraft.featuredImage.startsWith("https://"),
+  );
+  let selected: Awaited<ReturnType<typeof chooseTopic>> | null = null;
+  let draft = existingDraft;
+  if (canResumeValidatedContent && existingDraft) {
+    draft = await Blog.findByIdAndUpdate(
+      existingDraft._id,
+      {
+        $set: { status: "generating", generationError: null },
+        $inc: { generationAttempts: 1 },
+        $push: { generationLog: `${new Date().toISOString()} resuming validated content` },
+      },
+      { new: true },
+    ).lean();
+  } else {
+    console.info("[blog-automation] Topic selection started", {
+      slotKey: scheduledKey ?? "manual",
+    });
+    selected = await chooseTopic(now);
+    console.info("[blog-automation] Topic selected", {
+      slotKey: scheduledKey ?? "manual",
+      category: selected.category,
+      topic: selected.topic,
+    });
+    const key = topicKey(selected.topic);
+    draft = scheduledKey
+      ? await Blog.findOneAndUpdate(
+          { scheduledKey },
+          {
+            $set: {
+              title: selected.topic,
+              slug: `${safeSlug(selected.topic)}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`,
+              content: "Generation in progress.",
+              excerpt: selected.topic,
+              category: selected.category,
+              metaTitle: selected.topic,
+              metaDescription: selected.topic,
+              imageAlt: selected.topic,
+              featuredImage: null,
+              featuredImageDescription: null,
+              featuredImageProvider: null,
+              featuredImagePublicId: null,
+              featuredImageAssetId: null,
+              imageStatus: "pending",
+              contentValidatedAt: null,
+              status: "generating",
+              topicKey: key,
+              generationError: null,
+            },
+            $inc: { generationAttempts: 1 },
+            $push: { generationLog: `${new Date().toISOString()} generation started` },
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true },
+        )
+      : await Blog.create({
+          title: selected.topic,
+          slug: `${safeSlug(selected.topic)}-${Date.now()}`,
+          content: "Generation in progress.",
+          excerpt: selected.topic,
+          category: selected.category,
+          metaTitle: selected.topic,
+          metaDescription: selected.topic,
+          imageAlt: selected.topic,
+          featuredImage: null,
+          imageStatus: "pending",
+          status: "generating",
+          topicKey: key,
+          generationAttempts: 1,
+          ...(createdBy ? { createdBy } : {}),
+        });
+  }
+  if (!draft) throw new Error("Could not reserve the blog generation slot.");
+  if (selected)
+    await recordGenerationStage(
+      draft._id,
+      `Topic selected: ${selected.category} — ${selected.topic}`,
+    );
   await recordGenerationStage(draft._id, "MongoDB generation record reserved");
   try {
-    const article = await ollamaGenerate(
-      selected.topic,
-      selected.category,
-      selected.recentTopics,
-      (stage) => recordGenerationStage(draft._id, stage),
-    );
-    const duplicate = await Blog.findOne({
+    let article: GeneratedArticle;
+    if (canResumeValidatedContent && existingDraft) {
+      article = validateGeneratedArticle({
+        title: existingDraft.title,
+        slug: existingDraft.slug,
+        content: existingDraft.content,
+        excerpt: existingDraft.excerpt,
+        category: existingDraft.category,
+        tags: existingDraft.tags,
+        metaTitle: existingDraft.metaTitle,
+        metaDescription: existingDraft.metaDescription,
+        keywords: existingDraft.keywords,
+        featuredImageDescription: existingDraft.featuredImageDescription,
+        imageAlt: existingDraft.imageAlt,
+        faqs: existingDraft.faqs,
+        sources: existingDraft.sources,
+      });
+    } else {
+      if (!selected) throw new Error("Topic selection did not complete.");
+      article = await ollamaGenerate(
+        selected.topic,
+        selected.category,
+        selected.recentTopics,
+        (stage) => recordGenerationStage(draft._id, stage),
+      );
+    }
+    const similar = await Blog.find({
       _id: { $ne: draft._id },
-      status: "published",
-      $or: [{ slug: article.slug }, { topicKey: topicKey(article.title) }],
-    }).lean();
-    const similar = await Blog.find({ _id: { $ne: draft._id }, status: "published" })
+      $or: [
+        { status: { $in: ["published", "generating"] } },
+        { contentValidatedAt: { $ne: null } },
+      ],
+    })
       .sort({ publishedAt: -1 })
-      .limit(40)
       .select("title topicKey")
       .lean();
-    if (duplicate || hasSimilarPublishedTopic(article.title, similar))
+    if (
+      similar.some(
+        (item) => item.slug === article.slug || item.topicKey === topicKey(article.title),
+      ) ||
+      hasSimilarPublishedTopic(article.title, similar)
+    )
       throw new Error(
         "Generated article duplicates or closely resembles a published topic or URL.",
       );
     await recordGenerationStage(draft._id, "Existing blog duplicate and topic checks passed");
     await recordGenerationStage(draft._id, "Article content validation passed");
+    if (!canResumeValidatedContent) {
+      const savedContent = await Blog.findByIdAndUpdate(
+        draft._id,
+        {
+          $set: {
+            ...article,
+            content: article.content,
+            slug: article.slug,
+            topicKey: topicKey(article.title),
+            status: "generating",
+            contentValidatedAt: new Date(),
+            imageStatus: "pending",
+            featuredImage: null,
+            generationError: null,
+          },
+          $push: {
+            generationLog: `${new Date().toISOString()} validated article content saved for image generation`,
+          },
+        },
+        { new: true, runValidators: true },
+      ).lean();
+      if (!savedContent)
+        throw new Error("Validated article content could not be saved before image generation.");
+    }
+    const persisted = canResumeValidatedContent ? existingDraft : null;
+    let image =
+      persisted?.imageStatus === "ready" && typeof persisted.featuredImage === "string"
+        ? {
+            provider: persisted.featuredImageProvider ?? "replicate",
+            model: process.env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
+            storage: "cloudinary",
+            publicId: persisted.featuredImagePublicId ?? "",
+            ...(persisted.featuredImageAssetId ? { assetId: persisted.featuredImageAssetId } : {}),
+            url: persisted.featuredImage,
+            altText: persisted.imageAlt,
+            width: persisted.featuredImageWidth ?? 0,
+            height: persisted.featuredImageHeight ?? 0,
+            bytes: persisted.featuredImageBytes ?? 0,
+            format: persisted.featuredImageFormat ?? "webp",
+          }
+        : null;
+    if (!image) {
+      await Blog.updateOne({ _id: draft._id }, { $set: { imageStatus: "generating" } });
+      await recordGenerationStage(draft._id, "AI featured image generation started");
+      image = await generateAndStoreBlogImage({
+        blogId: String(draft._id),
+        title: article.title,
+        category: article.category,
+        description: article.featuredImageDescription,
+        altText: article.imageAlt,
+      });
+      const imageSaved = await Blog.updateOne(
+        { _id: draft._id },
+        {
+          $set: {
+            featuredImage: image.url,
+            featuredImageDescription: article.featuredImageDescription,
+            imageAlt: image.altText,
+            featuredImageProvider: `${image.provider}:${image.model}`,
+            featuredImagePublicId: image.publicId,
+            featuredImageAssetId: image.assetId,
+            featuredImageWidth: image.width,
+            featuredImageHeight: image.height,
+            featuredImageBytes: image.bytes,
+            featuredImageFormat: image.format,
+            imageStatus: "ready",
+          },
+          $push: {
+            generationLog: `${new Date().toISOString()} unique featured image stored in Cloudinary`,
+          },
+        },
+      );
+      if (!imageSaved.matchedCount)
+        throw new Error("Generated image metadata could not be saved to MongoDB.");
+      storedImageReady = true;
+    }
+    if (
+      !/^https:\/\//i.test(image.url) ||
+      image.width < 1000 ||
+      image.height < 560 ||
+      !image.publicId
+    )
+      throw new Error("Generated featured image failed the publication requirements.");
+    await recordGenerationStage(draft._id, "Featured image storage and metadata validation passed");
     const publishedSlug = scheduledKey
       ? `${article.slug}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`
       : article.slug;
@@ -635,11 +865,24 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
         $set: {
           ...article,
           content: withInternalLinks(article.content, article.category),
+          topicKey: topicKey(article.title),
+          featuredImage: image.url,
+          featuredImageDescription: article.featuredImageDescription,
+          imageAlt: image.altText,
+          featuredImageProvider: `${image.provider}:${image.model}`,
+          featuredImagePublicId: image.publicId,
+          featuredImageAssetId: image.assetId,
+          featuredImageWidth: image.width,
+          featuredImageHeight: image.height,
+          featuredImageBytes: image.bytes,
+          featuredImageFormat: image.format,
+          imageStatus: "ready",
           schema: {
             "@context": "https://schema.org",
             "@type": "Article",
             headline: article.title,
             description: article.excerpt,
+            image: image.url,
             datePublished: publishedAt.toISOString(),
             dateModified: publishedAt.toISOString(),
             mainEntityOfPage: canonicalUrl,
@@ -722,7 +965,11 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
     await Blog.updateOne(
       { _id: draft._id },
       {
-        $set: { status: "failed", generationError: message },
+        $set: {
+          status: "failed",
+          generationError: message,
+          ...(storedImageReady ? {} : { imageStatus: "failed" }),
+        },
         $push: { generationLog: `${new Date().toISOString()} failed: ${message}` },
       },
     );
@@ -760,7 +1007,7 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
     return { skipped: true, reason: "slot-already-published" as const };
   if (prior && prior.retryPolicyVersion !== BLOG_RETRY_POLICY_VERSION)
     return { skipped: true, reason: "historical-run-preserved" as const };
-  if (!prior && await Blog.exists({ scheduledKey }))
+  if (!prior && (await Blog.exists({ scheduledKey })))
     return { skipped: true, reason: "historical-blog-preserved" as const };
   // Never retry historical failed runs that predate the new policy.
   if (prior && (prior.status === "failed" || prior.status === "running") && !isBlogRetryDue(prior))
@@ -860,11 +1107,24 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
   } catch (error) {
     const message = safeErrorMessage(error, 900);
     const current = await BlogAutomationRun.findOne({ scheduledKey }).lean();
-    const nextRetryAt = (error instanceof OllamaTransientError || error instanceof BlogGenerationInProgressError) && current?.retryUntil
-      ? nextBlogRetryAt(current.attempts ?? 1, current.retryUntil) : null;
+    const nextRetryAt =
+      (error instanceof OllamaTransientError ||
+        error instanceof BlogImageTransientError ||
+        error instanceof BlogGenerationInProgressError) &&
+      current?.retryUntil
+        ? nextBlogRetryAt(current.attempts ?? 1, current.retryUntil)
+        : null;
     await BlogAutomationRun.updateOne(
       { scheduledKey },
-      { $set: { status: "failed", finishedAt: new Date(), error: message, skipReason: null, nextRetryAt } },
+      {
+        $set: {
+          status: "failed",
+          finishedAt: new Date(),
+          error: message,
+          skipReason: null,
+          nextRetryAt,
+        },
+      },
     );
     throw error;
   }
@@ -910,7 +1170,9 @@ async function processDueSlots() {
       { status: "failed", nextRetryAt: { $lte: now } },
       { status: "running", startedAt: { $lte: new Date(now.getTime() - 20 * 60_000) } },
     ],
-  }).select("scheduledKey").lean();
+  })
+    .select("scheduledKey")
+    .lean();
   const keys = new Set([
     ...times.filter((slot) => slot <= currentTime).map((time) => `${today}:${time}`),
     ...retries.map((run) => run.scheduledKey),
@@ -923,7 +1185,11 @@ async function processDueSlots() {
     if (state?.status === "published" || execution?.status === "published") continue;
     if (!execution && state) continue;
     if (execution?.skipReason === "daily-limit-reached") continue;
-    if (execution && ["failed", "running"].includes(execution.status) && !isBlogRetryDue(execution, now))
+    if (
+      execution &&
+      ["failed", "running"].includes(execution.status) &&
+      !isBlogRetryDue(execution, now)
+    )
       continue;
     // A legacy failed draft without a run must remain untouched.
     if (!execution && state?.status === "failed") continue;
@@ -977,6 +1243,47 @@ export async function generateManualBlogs(count: number, createdBy: string) {
   }
 }
 
+export async function publishExistingBlog(blogId: string, published: boolean) {
+  await connectMongo();
+  const owner = await acquireLease("blog-generation-global");
+  if (!owner) throw new BlogGenerationInProgressError("A blog generation is already in progress.");
+  try {
+    const blog = await Blog.findById(blogId);
+    if (!blog) return null;
+    if (published) {
+      if (!blog["title"] || !blog["content"] || !blog["metaDescription"])
+        throw new Error(
+          "A complete article with a public HTTPS featured image and alt text is required before publishing.",
+        );
+      assertPublishableBlogImage({ url: blog["featuredImage"], altText: blog["imageAlt"] });
+      if (blog["status"] !== "published") {
+        assertDailyPublicationCapacity(await countPublishedBlogsToday(), 1);
+        blog["status"] = "published";
+        blog["publishedAt"] = new Date();
+        blog["githubCommitStatus"] = "pending";
+        blog["githubCommitAttempts"] = 0;
+        blog["githubCommitError"] = undefined;
+        blog["githubNextAttemptAt"] = undefined;
+        blog["githubCommitSha"] = undefined;
+        blog["githubCommitUrl"] = undefined;
+        blog["githubCommittedAt"] = undefined;
+      }
+    } else {
+      blog["status"] = "draft";
+      blog["publishedAt"] = undefined;
+    }
+    await blog.save();
+    if (published && blog["status"] === "published")
+      await syncPublishedBlogToGitHub(String(blog._id));
+    return (await Blog.findById(blogId).lean()) ?? blog.toObject();
+  } finally {
+    await JobLease.updateOne(
+      { _id: "blog-generation-global", owner },
+      { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
+    );
+  }
+}
+
 export async function startBlogAutomation() {
   if (activeSchedulerJobs) {
     console.warn("[blog-automation] Scheduler already started; duplicate initialization ignored.");
@@ -986,9 +1293,7 @@ export async function startBlogAutomation() {
     .split(",")
     .map((value) => value.trim());
   const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
-  dailyLimit();
-  if (times.length !== 3 || new Set(times).size !== 3)
-    throw new Error("Configure exactly three unique BLOG_SCHEDULE_TIMES.");
+  assertRequiredBlogSchedule(timeZone, times, dailyLimit());
   for (const time of times) {
     const match = /^(\d{2}):(\d{2})$/.exec(time);
     if (
@@ -1005,14 +1310,27 @@ export async function startBlogAutomation() {
   )
     throw new Error("BLOG_TIMEZONE must be a valid IANA timezone.");
   const jobs = createBlogScheduleJobs(
-    times, timeZone,
+    times,
+    timeZone,
     (expression, callback, options) => cron.schedule(expression, callback, options),
-    () => { void generateScheduledBlog().catch((error) =>
-      console.error("[blog-automation] Scheduled execution error", safeErrorMessage(error))); },
-    () => { void processDueSlots().catch((error) =>
-      console.error("[blog-automation] Scheduled slot recovery failed", safeErrorMessage(error))); },
-    () => { void processPendingBlogGithubCommits().catch((error) =>
-      console.error("[blog-automation] GitHub commit retry worker failed", safeErrorMessage(error))); },
+    () => {
+      void generateScheduledBlog().catch((error) =>
+        console.error("[blog-automation] Scheduled execution error", safeErrorMessage(error)),
+      );
+    },
+    () => {
+      void processDueSlots().catch((error) =>
+        console.error("[blog-automation] Scheduled slot recovery failed", safeErrorMessage(error)),
+      );
+    },
+    () => {
+      void processPendingBlogGithubCommits().catch((error) =>
+        console.error(
+          "[blog-automation] GitHub commit retry worker failed",
+          safeErrorMessage(error),
+        ),
+      );
+    },
   );
   void processDueSlots().catch((error) =>
     console.error("[blog-automation] Startup recovery failed", safeErrorMessage(error)),

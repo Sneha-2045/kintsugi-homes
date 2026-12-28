@@ -10,12 +10,16 @@ import { Blog, BlogAutomationRun, BlogAutomationSettings } from "./models.ts";
 import {
   BlogDailyLimitReachedError,
   BlogGenerationInProgressError,
+  publishExistingBlog,
   blogAutomationCategories,
   checkOllamaConnection,
   getBlogSchedulerStatus,
   generateManualBlogs,
+  localDateTimeToInstant,
 } from "./blog-automation.service.ts";
 import { isGitHubConfigured } from "./blog-github.service.ts";
+import { checkBlogImageReadiness } from "./blog-images.service.ts";
+import { checkVercelDeploymentStatus } from "./blog-deployment.service.ts";
 
 const router = Router();
 const admin = [authenticate, requireRole("admin")];
@@ -56,6 +60,14 @@ function publicBlog(blog: Record<string, unknown>, includeAdminFields = false) {
     featuredImage: blog["featuredImage"],
     featuredImageDescription: blog["featuredImageDescription"],
     imageAlt: blog["imageAlt"],
+    imageStatus: blog["imageStatus"] ?? "legacy",
+    featuredImageProvider: blog["featuredImageProvider"],
+    featuredImagePublicId: blog["featuredImagePublicId"],
+    featuredImageAssetId: blog["featuredImageAssetId"],
+    featuredImageWidth: blog["featuredImageWidth"],
+    featuredImageHeight: blog["featuredImageHeight"],
+    featuredImageBytes: blog["featuredImageBytes"],
+    featuredImageFormat: blog["featuredImageFormat"],
     faqs: blog["faqs"] ?? [],
     schema: blog["schema"] ?? {},
     sources: blog["sources"] ?? [],
@@ -118,29 +130,63 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
       day: "2-digit",
     }).formatToParts(new Date());
     const date = `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
-    const [counts, today, recent, settings, lastExecution] = await Promise.all([
-      Blog.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
-      Blog.countDocuments({
-        status: "published",
-        $expr: {
-          $eq: [{ $dateToString: { format: "%Y-%m-%d", date: "$publishedAt", timezone } }, date],
-        },
-      }),
-      Blog.find().sort({ updatedAt: -1 }).limit(12).lean(),
-      BlogAutomationSettings.findById("global").lean(),
-      BlogAutomationRun.findOne().sort({ scheduledAt: -1, updatedAt: -1 }).lean(),
-    ]);
+    const year = Number(parts.find((part) => part.type === "year")?.value);
+    const month = Number(parts.find((part) => part.type === "month")?.value);
+    const monthStartDate = new Date(Date.UTC(year, month - 1, 1));
+    const monthEndDate = new Date(Date.UTC(year, month, 1));
+    const monthStartKey = `${monthStartDate.getUTCFullYear()}-${String(monthStartDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const monthEndKey = `${monthEndDate.getUTCFullYear()}-${String(monthEndDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const times = (process.env["BLOG_SCHEDULE_TIMES"] ?? "09:00,14:00,19:00")
+      .split(",")
+      .map((time) => time.trim());
+    const scheduleKeys = times.map((time) => `${date}:${time}`);
+    const monthStart = localDateTimeToInstant(monthStartKey, "00:00", timezone);
+    const monthEnd = localDateTimeToInstant(monthEndKey, "00:00", timezone);
+    const [counts, today, recent, settings, lastExecution, monthlyPublished, todayRuns] =
+      await Promise.all([
+        Blog.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
+        Blog.countDocuments({
+          status: "published",
+          $expr: {
+            $eq: [{ $dateToString: { format: "%Y-%m-%d", date: "$publishedAt", timezone } }, date],
+          },
+        }),
+        Blog.find().sort({ updatedAt: -1 }).limit(12).lean(),
+        BlogAutomationSettings.findById("global").lean(),
+        BlogAutomationRun.findOne().sort({ scheduledAt: -1, updatedAt: -1 }).lean(),
+        Blog.countDocuments({
+          status: "published",
+          publishedAt: { $gte: monthStart, $lt: monthEnd },
+        }),
+        BlogAutomationRun.find({ scheduledKey: { $in: scheduleKeys } }).lean(),
+      ]);
     const totals = Object.fromEntries(counts.map((item) => [item._id, item.count]));
+    const runsByKey = new Map(todayRuns.map((run) => [run.scheduledKey, run]));
     return response.json({
       total: Object.values(totals).reduce<number>((sum, count) => sum + Number(count), 0),
       published: totals["published"] ?? 0,
       failed: totals["failed"] ?? 0,
       generating: totals["generating"] ?? 0,
       today,
+      monthlyPublished,
       dailyTarget: Number(process.env["BLOG_DAILY_LIMIT"] ?? 3),
       enabled: settings?.enabled ?? process.env["BLOG_AUTOMATION_ENABLED"] === "true",
       timezone,
-      scheduleTimes: (process.env["BLOG_SCHEDULE_TIMES"] ?? "09:00,14:00,19:00").split(","),
+      scheduleTimes: times,
+      todaySlots: times.map((time) => {
+        const scheduledKey = `${date}:${time}`;
+        const run = runsByKey.get(scheduledKey);
+        return {
+          time,
+          scheduledKey,
+          status: run?.status ?? "pending",
+          attempts: run?.attempts ?? 0,
+          nextRetryAt: run?.nextRetryAt ?? null,
+          error: run?.error ?? null,
+          blogSlug: run?.blogSlug ?? null,
+          githubCommitStatus: run?.githubCommitStatus ?? null,
+        };
+      }),
       modelConfigured: Boolean(
         process.env["OLLAMA_BASE_URL"] &&
         process.env["OLLAMA_MODEL"] &&
@@ -175,11 +221,39 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
           : null,
       },
       githubConfigured: isGitHubConfigured(),
+      image: {
+        configured: Boolean(
+          (process.env["BLOG_IMAGE_PROVIDER"] ?? "replicate") === "replicate" &&
+          process.env["REPLICATE_API_TOKEN"]?.trim() &&
+          process.env["CLOUDINARY_CLOUD_NAME"]?.trim() &&
+          process.env["CLOUDINARY_API_KEY"]?.trim() &&
+          process.env["CLOUDINARY_API_SECRET"]?.trim(),
+        ),
+        provider: process.env["BLOG_IMAGE_PROVIDER"]?.trim() || "replicate",
+        model: process.env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
+      },
+      vercel: {
+        configured: Boolean(
+          process.env["VERCEL_API_TOKEN"]?.trim() && process.env["VERCEL_PROJECT_ID"]?.trim(),
+        ),
+      },
       recent: recent.map((blog) => publicBlog(blog as Record<string, unknown>, true)),
     });
   } catch (error) {
     return next(error);
   }
+});
+
+router.get("/admin/test-image", ...admin, async (_request, response) => {
+  const result = await checkBlogImageReadiness();
+  response.setHeader("Cache-Control", "no-store");
+  return response.json(result);
+});
+
+router.get("/admin/deployment", ...admin, async (_request, response) => {
+  const result = await checkVercelDeploymentStatus();
+  response.setHeader("Cache-Control", "no-store");
+  return response.json(result);
 });
 
 router.get("/admin/test-ollama", ...admin, async (_request, response, next) => {
@@ -279,17 +353,19 @@ router.delete("/:id", ...admin, async (request, response, next) => {
 router.post("/:id/publish", ...admin, async (request, response, next) => {
   try {
     const body = z.object({ published: z.boolean() }).strict().parse(request.body);
-    const blog = await Blog.findById(request.params["id"]);
-    if (!blog) return response.status(404).json({ error: "Blog not found." });
-    if (body.published && (!blog["title"] || !blog["content"] || !blog["metaDescription"]))
-      return response
-        .status(400)
-        .json({ error: "Complete and validate article content before publishing." });
-    blog["status"] = body.published ? "published" : "draft";
-    blog["publishedAt"] = body.published ? (blog["publishedAt"] ?? new Date()) : undefined;
-    await blog.save();
-    return response.json({ blog: publicBlog(blog.toObject() as Record<string, unknown>, true) });
+    const id = request.params["id"];
+    if (typeof id !== "string") return response.status(400).json({ error: "Invalid blog ID." });
+    const blog = await publishExistingBlog(id, body.published);
+    return blog
+      ? response.json({ blog: publicBlog(blog as Record<string, unknown>, true) })
+      : response.status(404).json({ error: "Blog not found." });
   } catch (error) {
+    if (error instanceof BlogGenerationInProgressError)
+      return response.status(409).json({ error: error.message });
+    if (error instanceof BlogDailyLimitReachedError)
+      return response.status(429).json({ error: error.message });
+    if (error instanceof Error && error.message.includes("public HTTPS featured image"))
+      return response.status(400).json({ error: error.message });
     return next(error);
   }
 });

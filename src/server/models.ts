@@ -960,27 +960,37 @@ export const ChatSession = model("ChatSession", chatSessionSchema);
 export const ChatMessage = model("ChatMessage", chatMessageSchema);
 export const ChatToolAudit = model("ChatToolAudit", chatToolAuditSchema);
 
-const conciergeEmbeddingSchema = new Schema({
-  propertyId: { type: ObjectId, required: true },
-  model: { type: String, required: true },
-  fingerprint: { type: String, required: true },
-  vector: { type: [Number], required: true },
-}, { timestamps: true, collection: "conciergeEmbeddings" });
+const conciergeEmbeddingSchema = new Schema(
+  {
+    propertyId: { type: ObjectId, required: true },
+    model: { type: String, required: true },
+    fingerprint: { type: String, required: true },
+    vector: { type: [Number], required: true },
+  },
+  { timestamps: true, collection: "conciergeEmbeddings" },
+);
 conciergeEmbeddingSchema.index({ propertyId: 1, model: 1 }, { unique: true });
 export const ConciergeEmbedding = model("ConciergeEmbedding", conciergeEmbeddingSchema);
 
-const conciergeEventSchema = new Schema({
-  kind: { type: String, enum: ["session", "search", "recommendation", "click", "save", "enquiry"], required: true },
-  sessionId: { type: ObjectId },
-  city: { type: String, maxlength: 80 },
-  budgetRange: { type: String, maxlength: 40 },
-  propertyType: { type: String, maxlength: 60 },
-  propertyId: { type: ObjectId },
-  resultCount: { type: Number, min: 0 },
-  durationMs: { type: Number, min: 0 },
-  fallback: { type: Boolean },
-  expiresAt: { type: Date, required: true },
-}, { timestamps: true, collection: "conciergeEvents" });
+const conciergeEventSchema = new Schema(
+  {
+    kind: {
+      type: String,
+      enum: ["session", "search", "recommendation", "click", "save", "enquiry"],
+      required: true,
+    },
+    sessionId: { type: ObjectId },
+    city: { type: String, maxlength: 80 },
+    budgetRange: { type: String, maxlength: 40 },
+    propertyType: { type: String, maxlength: 60 },
+    propertyId: { type: ObjectId },
+    resultCount: { type: Number, min: 0 },
+    durationMs: { type: Number, min: 0 },
+    fallback: { type: Boolean },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true, collection: "conciergeEvents" },
+);
 conciergeEventSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 conciergeEventSchema.index({ kind: 1, createdAt: -1 });
 export const ConciergeEvent = model("ConciergeEvent", conciergeEventSchema);
@@ -1020,9 +1030,23 @@ const blogSchema = new Schema(
     metaTitle: { type: String, required: true, trim: true, maxlength: 70 },
     metaDescription: { type: String, required: true, trim: true, maxlength: 170 },
     keywords: { type: [String], default: [] },
-    featuredImage: { type: String, default: "/images/house-placeholder.svg" },
+    featuredImage: { type: String, default: null },
     featuredImageDescription: { type: String, maxlength: 500 },
     imageAlt: { type: String, required: true, trim: true, maxlength: 300 },
+    featuredImageProvider: { type: String, trim: true, maxlength: 80 },
+    featuredImagePublicId: { type: String, trim: true, maxlength: 300 },
+    featuredImageAssetId: { type: String, trim: true, maxlength: 100 },
+    featuredImageWidth: { type: Number, min: 1 },
+    featuredImageHeight: { type: Number, min: 1 },
+    featuredImageBytes: { type: Number, min: 1 },
+    featuredImageFormat: { type: String, trim: true, maxlength: 20 },
+    contentValidatedAt: { type: Date },
+    imageStatus: {
+      type: String,
+      enum: ["pending", "generating", "ready", "failed"],
+      default: "pending",
+      index: true,
+    },
     faqs: { type: [blogFaqSchema], default: [] },
     schema: { type: Mixed, default: {} },
     sources: { type: [String], default: [] },
@@ -1077,7 +1101,7 @@ const blogAutomationRunSchema = new Schema(
     scheduledKey: { type: String, required: true, trim: true },
     scheduledAt: { type: Date, required: true },
     status: { type: String, enum: ["running", "published", "failed", "skipped"], required: true },
-  attempts: { type: Number, min: 0 },
+    attempts: { type: Number, min: 0 },
     retryPolicyVersion: { type: Number },
     nextRetryAt: { type: Date },
     retryUntil: { type: Date },
@@ -1193,7 +1217,9 @@ landIntelligenceReportSchema.index({ userId: 1, createdAt: -1 });
 export const LandIntelligenceReport = model("LandIntelligenceReport", landIntelligenceReportSchema);
 
 export const mongoModels: mongoose.Model<unknown>[] = [
-  LandParcelModel, LandParcelSearch, LandIntelligenceReport,
+  LandParcelModel,
+  LandParcelSearch,
+  LandIntelligenceReport,
   ConciergeEmbedding,
   ConciergeEvent,
   User,

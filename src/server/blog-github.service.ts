@@ -9,10 +9,14 @@ type GitHubBlog = {
   slug: string;
   excerpt: string;
   metaDescription: string;
+  metaTitle?: string;
   keywords?: string[];
   category: string;
   publishedAt?: Date | string;
   content: string;
+  featuredImage?: string;
+  featuredImageDescription?: string;
+  imageAlt?: string;
   scheduledKey?: string;
   githubCommitStatus?: string;
   githubCommitAttempts?: number;
@@ -59,6 +63,14 @@ function yamlString(value: string) {
 }
 
 export function buildBlogMarkdownFile(blog: GitHubBlog) {
+  if (typeof blog.featuredImage !== "string" || !/^https:\/\//i.test(blog.featuredImage))
+    throw new Error(
+      "Published blog must have a public HTTPS featured image before GitHub synchronization.",
+    );
+  if (typeof blog.imageAlt !== "string" || !blog.imageAlt.trim())
+    throw new Error(
+      "Published blog must have featured image alt text before GitHub synchronization.",
+    );
   const publishedDate = blog.publishedAt
     ? new Date(blog.publishedAt).toISOString().slice(0, 10)
     : new Date().toISOString().slice(0, 10);
@@ -72,6 +84,7 @@ export function buildBlogMarkdownFile(blog: GitHubBlog) {
     "---",
     "order: 0",
     `title: ${yamlString(blog.title)}`,
+    `metaTitle: ${yamlString(blog.metaTitle || blog.title)}`,
     `slug: ${yamlString(blog.slug)}`,
     `description: ${yamlString(blog.metaDescription || blog.excerpt)}`,
     "keywords:",
@@ -80,8 +93,9 @@ export function buildBlogMarkdownFile(blog: GitHubBlog) {
     `canonicalUrl: ${yamlString(canonicalUrl)}`,
     `category: ${yamlString(blog.category)}`,
     `excerpt: ${yamlString(blog.excerpt)}`,
-    `image: ${yamlString("/images/house-placeholder.svg")}`,
-    `imageAlt: ${yamlString(blog.title)}`,
+    `image: ${yamlString(blog.featuredImage)}`,
+    `imageAlt: ${yamlString(blog.imageAlt)}`,
+    `featuredImageDescription: ${yamlString(blog.featuredImageDescription || "")}`,
     `readMinutes: ${readMinutes}`,
     "---",
     "",

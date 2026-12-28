@@ -30,6 +30,9 @@ type BlogItem = {
   githubCommittedAt?: string;
   featuredImageDescription?: string;
   imageAlt?: string;
+  featuredImage?: string | null;
+  imageStatus?: string;
+  featuredImageProvider?: string;
 };
 type Stats = {
   total: number;
@@ -37,10 +40,21 @@ type Stats = {
   failed: number;
   generating: number;
   today: number;
+  monthlyPublished: number;
   dailyTarget: number;
   enabled: boolean;
   timezone: string;
   scheduleTimes: string[];
+  todaySlots: Array<{
+    time: string;
+    scheduledKey: string;
+    status: string;
+    attempts: number;
+    nextRetryAt?: string | null;
+    error?: string | null;
+    blogSlug?: string | null;
+    githubCommitStatus?: string | null;
+  }>;
   modelConfigured: boolean;
   githubConfigured: boolean;
   scheduler: {
@@ -68,6 +82,8 @@ type Stats = {
     lastCheckError?: string;
     lastCheckLatencyMs?: number;
   };
+  image: { configured: boolean; provider: string; model: string };
+  vercel: { configured: boolean };
 };
 type GenerationResult = {
   blog: {
@@ -117,7 +133,12 @@ function BlogAutomation() {
     queryKey: ["admin-blogs"],
     queryFn: () => api<{ blogs: BlogItem[]; total: number }>("/api/blogs?admin=1&limit=100"),
   });
-  const { data: stats, error: statsError, isPending: statsPending, refetch: refetchStats } = useQuery({
+  const {
+    data: stats,
+    error: statsError,
+    isPending: statsPending,
+    refetch: refetchStats,
+  } = useQuery({
     queryKey: ["admin-blog-stats"],
     queryFn: () => api<Stats>("/api/blogs/admin/stats"),
     refetchInterval: 30_000,
@@ -145,10 +166,37 @@ function BlogAutomation() {
   });
   const testOllama = useMutation({
     mutationFn: () =>
-      api<{ ok: boolean; status: string; checkedAt: string; latencyMs: number; error: string | null }>(
-        "/api/blogs/admin/test-ollama",
-        { method: "GET" },
-      ),
+      api<{
+        ok: boolean;
+        status: string;
+        checkedAt: string;
+        latencyMs: number;
+        error: string | null;
+      }>("/api/blogs/admin/test-ollama", { method: "GET" }),
+  });
+  const testImage = useMutation({
+    mutationFn: () =>
+      api<{
+        configured: boolean;
+        provider: string;
+        model: string;
+        providerConnection: string;
+        storageConnection: string;
+        uploadVerified: boolean;
+        checkedAt: string;
+        error: string | null;
+      }>("/api/blogs/admin/test-image", { method: "GET" }),
+  });
+  const checkDeployment = useMutation({
+    mutationFn: () =>
+      api<{
+        configured: boolean;
+        status: string;
+        checkedAt: string;
+        deploymentUrl: string | null;
+        commitSha: string | null;
+        error: string | null;
+      }>("/api/blogs/admin/deployment", { method: "GET" }),
   });
   const update = useMutation({
     mutationFn: ({ id, values }: { id: string; values: Partial<BlogItem> }) =>
@@ -180,7 +228,9 @@ function BlogAutomation() {
       {statsError && (
         <div role="alert" className="mb-4 rounded-lg border border-destructive/40 p-3">
           Automation statistics could not be loaded. Check the API connection. {statsError.message}
-          <Button variant="outline" onClick={() => void refetchStats()}>Retry</Button>
+          <Button variant="outline" onClick={() => void refetchStats()}>
+            Retry
+          </Button>
         </div>
       )}
       {stats ? (
@@ -191,6 +241,7 @@ function BlogAutomation() {
               ["Published", stats.published],
               ["Failed", stats.failed],
               ["Published today", `${stats.today} / ${stats.dailyTarget}`],
+              ["Published this month", stats.monthlyPublished],
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-xl border border-border bg-card p-4">
                 <p className="text-sm text-muted-foreground">{label}</p>
@@ -282,6 +333,57 @@ function BlogAutomation() {
                   No scheduled execution has been recorded yet.
                 </p>
               )}
+              <div className="mt-3 space-y-1" aria-label="Today's scheduled blog slots">
+                <p className="text-sm font-medium">Today’s scheduled slots</p>
+                {stats.todaySlots.map((slot) => (
+                  <p key={slot.scheduledKey} className="text-sm text-muted-foreground">
+                    {slot.time} — {slot.status} · {slot.attempts} attempt(s)
+                    {slot.blogSlug ? ` · ${slot.blogSlug}` : ""}
+                    {slot.nextRetryAt
+                      ? ` · retry ${new Date(slot.nextRetryAt).toLocaleString()}`
+                      : ""}
+                    {slot.error ? ` · ${slot.error}` : ""}
+                  </p>
+                ))}
+              </div>
+              <div className="mt-3 space-y-1 text-sm">
+                <p>
+                  Featured images: {stats.image.configured ? "configured" : "not fully configured"}{" "}
+                  · {stats.image.provider} / {stats.image.model}
+                </p>
+                <p>
+                  Vercel status API:{" "}
+                  {stats.vercel.configured
+                    ? "configured; check to verify latest production deployment"
+                    : "not configured"}
+                </p>
+              </div>
+              {testImage.data ? (
+                <p
+                  className={`mt-2 text-sm ${testImage.data.error ? "text-destructive" : "text-muted-foreground"}`}
+                  role="status"
+                >
+                  Image checks at {new Date(testImage.data.checkedAt).toLocaleString()}: Replicate{" "}
+                  {testImage.data.providerConnection}; Cloudinary {testImage.data.storageConnection}
+                  ; upload not exercised.
+                  {testImage.data.error
+                    ? ` ${testImage.data.error}`
+                    : " Credentials and read access verified; no image was generated or uploaded."}
+                </p>
+              ) : null}
+              {checkDeployment.data ? (
+                <p
+                  className={`mt-2 text-sm ${checkDeployment.data.status === "error" ? "text-destructive" : "text-muted-foreground"}`}
+                  role="status"
+                >
+                  Vercel production deployment: {checkDeployment.data.status}
+                  {checkDeployment.data.deploymentUrl
+                    ? ` · ${checkDeployment.data.deploymentUrl}`
+                    : ""}
+                  {checkDeployment.data.commitSha ? ` · ${checkDeployment.data.commitSha}` : ""}
+                  {checkDeployment.data.error ? ` · ${checkDeployment.data.error}` : ""}
+                </p>
+              ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -290,6 +392,20 @@ function BlogAutomation() {
                 onClick={() => testOllama.mutate()}
               >
                 {testOllama.isPending ? "Checking Ollama…" : "Test Ollama connection"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={testImage.isPending}
+                onClick={() => testImage.mutate()}
+              >
+                {testImage.isPending ? "Checking image services…" : "Check image services"}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={checkDeployment.isPending}
+                onClick={() => checkDeployment.mutate()}
+              >
+                {checkDeployment.isPending ? "Checking Vercel…" : "Check Vercel deployment"}
               </Button>
               <Button
                 variant="outline"
@@ -315,6 +431,8 @@ function BlogAutomation() {
       {generate.error ||
       toggle.error ||
       testOllama.error ||
+      testImage.error ||
+      checkDeployment.error ||
       update.error ||
       publish.error ||
       remove.error ? (
@@ -327,6 +445,8 @@ function BlogAutomation() {
               generate.error ||
               toggle.error ||
               testOllama.error ||
+              testImage.error ||
+              checkDeployment.error ||
               update.error ||
               publish.error ||
               (remove.error as Error)
@@ -430,6 +550,25 @@ function BlogAutomation() {
                       attempt(s)
                     </p>
                     <p className="mt-2 text-sm">{blog.metaDescription}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Featured image: {blog.imageStatus ?? "legacy"}
+                      {blog.featuredImageProvider ? ` · ${blog.featuredImageProvider}` : ""}
+                      {blog.featuredImage ? (
+                        <>
+                          {" · "}
+                          <a
+                            className="underline"
+                            href={blog.featuredImage}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Open image
+                          </a>
+                        </>
+                      ) : (
+                        " · not stored"
+                      )}
+                    </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button
