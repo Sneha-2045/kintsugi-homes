@@ -4,6 +4,7 @@ import {
   BlogLlmTransientError,
   checkBlogLlmReadiness,
   generateBlogJson,
+  isBlogLlmConfigured,
 } from "./blog-llm.service.ts";
 import {
   BLOG_RETRY_POLICY_VERSION,
@@ -1382,7 +1383,8 @@ export async function startBlogAutomation() {
     timeZone,
     provider: setting("BLOG_LLM_PROVIDER", "openai"),
     model: setting("BLOG_LLM_MODEL", "gpt-4.1-mini"),
-    llmConfigured: llmReadiness.ok,
+    llmConfigured: isBlogLlmConfigured(),
+    llmReady: llmReadiness.ok,
     llmStatus: llmReadiness.status,
     llmError: llmReadiness.error,
     llmLatencyMs: llmReadiness.latencyMs,

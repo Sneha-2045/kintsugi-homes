@@ -21,6 +21,13 @@ test("OpenAI readiness reports unconfigured without exposing a key", async () =>
   assert.equal(isBlogLlmConfigured({}), false);
 });
 
+test("OpenAI configuration requires the expected provider and nonempty server key", () => {
+  assert.equal(isBlogLlmConfigured(env), true);
+  assert.equal(isBlogLlmConfigured({ ...env, OPENAI_API_KEY: "  " }), false);
+  assert.equal(isBlogLlmConfigured({ ...env, BLOG_LLM_PROVIDER: "ollama" }), false);
+  assert.equal(isBlogLlmConfigured({ ...env, BLOG_LLM_MODEL: "" }), true);
+});
+
 test("OpenAI readiness verifies the configured model with a safe GET", async () => {
   const result = await checkBlogLlmReadiness({
     env,
