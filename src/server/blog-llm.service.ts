@@ -4,7 +4,13 @@ export class BlogLlmTransientError extends Error {}
 export class BlogLlmAuthenticationError extends Error {}
 
 export type OllamaEndpointType =
-  "not-configured" | "invalid" | "loopback" | "private-ip" | "public-ip" | "hostname";
+  | "not-configured"
+  | "invalid"
+  | "loopback"
+  | "private-ip"
+  | "public-ip"
+  | "hostname"
+  | "quick-tunnel";
 
 export type BlogLlmReadiness = {
   ok: boolean;
@@ -47,7 +53,9 @@ function inspectEndpoint(baseUrl: string): {
       return { url: null, endpointHost: null, endpointType: "invalid" };
     const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
     let endpointType: OllamaEndpointType = "hostname";
-    if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "::1") {
+    if (hostname.endsWith(".trycloudflare.com")) {
+      endpointType = "quick-tunnel";
+    } else if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "::1") {
       endpointType = "loopback";
     } else if (isIP(hostname) === 4) {
       const octets = hostname.split(".").map(Number);
@@ -78,14 +86,22 @@ function safeError(error: unknown, env: NodeJS.ProcessEnv) {
   return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
 }
 
-function describeNetworkFailure(error: unknown, env: NodeJS.ProcessEnv) {
+function describeNetworkFailure(
+  error: unknown,
+  env: NodeJS.ProcessEnv,
+  endpointType: OllamaEndpointType,
+) {
   const cause = error instanceof Error ? error.cause : undefined;
   const code =
     cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
       ? cause.code
       : null;
+  if ((code === "ENOTFOUND" || code === "EAI_AGAIN") && endpointType === "quick-tunnel")
+    return `Cloudflare Quick Tunnel DNS lookup failed (${code}); this temporary hostname may have expired or changed. Start a named tunnel and update OLLAMA_BASE_URL.`;
   if (code === "ENOTFOUND" || code === "EAI_AGAIN")
     return `Ollama DNS lookup failed (${code}); check the endpoint hostname and DNS.`;
+  if (code === "ECONNREFUSED" && endpointType === "quick-tunnel")
+    return "Cloudflare Quick Tunnel resolved, but the tunnel or local authenticated Ollama proxy refused the connection.";
   if (code === "ECONNREFUSED")
     return "Ollama connection was refused; check that the tunnel and authenticated proxy are running.";
   if (code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT")
@@ -140,6 +156,11 @@ export async function checkBlogLlmReadiness(
       "invalid-url",
       "Render cannot reach Ollama through localhost on a developer Mac; use a reachable HTTPS tunnel or hosted proxy.",
     );
+  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "quick-tunnel")
+    return finish(
+      "invalid-url",
+      "Cloudflare Quick Tunnel hostnames are temporary and are not accepted for production; configure a named tunnel with a stable HTTPS hostname.",
+    );
   if (env["NODE_ENV"] === "production" && endpoint.url.protocol !== "https:")
     return finish("invalid-url", "Production OLLAMA_BASE_URL must use HTTPS.");
 
@@ -151,6 +172,11 @@ export async function checkBlogLlmReadiness(
     });
     if (response.status === 401 || response.status === 403)
       return finish("unreachable", `Ollama proxy authentication failed (HTTP ${response.status}).`);
+    if (response.status === 404 || response.status === 405)
+      return finish(
+        "unreachable",
+        `Ollama API-path failure: GET /api/tags returned HTTP ${response.status}; check that OLLAMA_BASE_URL is the Ollama API root and the proxy forwards /api/tags.`,
+      );
     if (!response.ok)
       return finish("unreachable", `Ollama model listing returned HTTP ${response.status}.`);
     const body: unknown = await response.json().catch(() => null);
@@ -167,7 +193,7 @@ export async function checkBlogLlmReadiness(
       return finish("model-missing", "Configured model was not found in Ollama's model listing.");
     return finish("ready");
   } catch (error) {
-    return finish("unreachable", describeNetworkFailure(error, env));
+    return finish("unreachable", describeNetworkFailure(error, env, endpoint.endpointType));
   }
 }
 
@@ -191,6 +217,10 @@ export async function generateBlogJson(
   if (env["NODE_ENV"] === "production" && endpoint.endpointType === "loopback")
     throw new Error(
       "Render cannot reach Ollama through localhost on a developer Mac; use a reachable HTTPS tunnel or hosted proxy.",
+    );
+  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "quick-tunnel")
+    throw new Error(
+      "Cloudflare Quick Tunnel hostnames are temporary and are not accepted for production; configure a named tunnel with a stable HTTPS hostname.",
     );
   if (env["NODE_ENV"] === "production" && endpoint.url.protocol !== "https:")
     throw new Error("Production OLLAMA_BASE_URL must use HTTPS.");
@@ -219,6 +249,10 @@ export async function generateBlogJson(
       );
     if ([408, 425, 429, 500, 502, 503, 504].includes(response.status))
       throw new BlogLlmTransientError(`Ollama returned HTTP ${response.status}.`);
+    if (response.status === 404 || response.status === 405)
+      throw new Error(
+        `Ollama API-path failure: POST /api/chat returned HTTP ${response.status}; verify that the proxy forwards the Ollama chat API path.`,
+      );
     if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`);
     const envelope = (await response.json()) as { message?: { content?: unknown } };
     const content = envelope.message?.content;
@@ -236,7 +270,7 @@ export async function generateBlogJson(
       error instanceof TypeError ||
       (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
     )
-      throw new BlogLlmTransientError(describeNetworkFailure(error, env));
+      throw new BlogLlmTransientError(describeNetworkFailure(error, env, endpoint.endpointType));
     throw error;
   }
 }

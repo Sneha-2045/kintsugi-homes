@@ -76,6 +76,17 @@ test("Ollama readiness catches missing models, malformed responses and network f
     }) as typeof fetch,
   });
   assert.match(dnsFailure.error ?? "", /DNS lookup failed \(ENOTFOUND\)/);
+  const expiredQuickTunnel = await checkBlogLlmReadiness({
+    env: {
+      ...env,
+      OLLAMA_BASE_URL: "https://sample-temporary.trycloudflare.com",
+    },
+    fetcher: (async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
+    }) as typeof fetch,
+  });
+  assert.equal(expiredQuickTunnel.endpointType, "quick-tunnel");
+  assert.match(expiredQuickTunnel.error ?? "", /temporary hostname may have expired or changed/);
   const timeout = await checkBlogLlmReadiness({
     env,
     fetcher: (async () => {
@@ -103,6 +114,34 @@ test("Ollama readiness diagnoses invalid URLs and blocks Render localhost endpoi
   assert.equal(loopback.endpointType, "loopback");
   assert.match(loopback.error ?? "", /cannot reach Ollama through localhost/);
   assert.equal(fetchCalls, 0);
+
+  const temporaryTunnel = await checkBlogLlmReadiness({
+    env: {
+      ...env,
+      NODE_ENV: "production",
+      OLLAMA_BASE_URL: "https://sample-temporary.trycloudflare.com",
+    },
+    fetcher: (async () => {
+      fetchCalls += 1;
+      return Response.json({ models: [{ name: "llama3.1:8b" }] });
+    }) as typeof fetch,
+  });
+  assert.equal(temporaryTunnel.status, "invalid-url");
+  assert.equal(temporaryTunnel.endpointType, "quick-tunnel");
+  assert.match(temporaryTunnel.error ?? "", /not accepted for production/);
+  assert.equal(fetchCalls, 0);
+});
+
+test("Ollama readiness reports API path failures separately", async () => {
+  const result = await checkBlogLlmReadiness({
+    env,
+    fetcher: (async (input) => {
+      assert.equal(String(input), "https://ollama-proxy.example.test/api/tags");
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch,
+  });
+  assert.equal(result.status, "unreachable");
+  assert.match(result.error ?? "", /API-path failure: GET \/api\/tags returned HTTP 404/);
 });
 
 test("Ollama article generation posts authenticated JSON chat requests and parses content", async () => {
@@ -145,5 +184,18 @@ test("Ollama auth failures are permanent and temporary failures remain retryable
       fetcher: (async () => new Response("Unavailable", { status: 503 })) as typeof fetch,
     }),
     (error: unknown) => error instanceof BlogLlmTransientError,
+  );
+});
+
+test("Ollama generation identifies a proxy that does not forward /api/chat", async () => {
+  await assert.rejects(
+    generateBlogJson("system", "user", {
+      env,
+      fetcher: (async (input) => {
+        assert.equal(String(input), "https://ollama-proxy.example.test/api/chat");
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch,
+    }),
+    /API-path failure: POST \/api\/chat returned HTTP 404/,
   );
 });

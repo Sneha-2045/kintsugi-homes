@@ -5,6 +5,9 @@ The blog backend talks to Ollama using `GET /api/tags` for readiness and
 `Authorization: Bearer ${OLLAMA_PROXY_TOKEN}`. A MacBook's `localhost` and
 private LAN address are not reachable from a Render service. The Render
 endpoint must be an HTTPS hostname that routes to an authenticated proxy.
+Do not use a `trycloudflare.com` Quick Tunnel for production: its hostname is
+random, changes when a new quick tunnel is created, and only works while that
+connector process remains online ([Cloudflare Quick Tunnel limits](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)). Use a named tunnel and a published hostname on a domain in Cloudflare ([named tunnel setup](https://developers.cloudflare.com/tunnel/get-started/)).
 
 ## MacBook with Cloudflare Tunnel and Caddy
 
@@ -80,5 +83,6 @@ production scheduling, the safer long-term host is an always-on private VM or
 managed machine with the same authenticated HTTPS proxy contract.
 
 The readiness endpoint returns only the endpoint host and coarse endpoint
-classification (`loopback`, `private-ip`, `public-ip`, `hostname`, `invalid`, or
-`not-configured`). It never returns the bearer token.
+classification (`loopback`, `private-ip`, `public-ip`, `hostname`, `quick-tunnel`,
+`invalid`, or `not-configured`). Production readiness rejects loopback and
+Quick Tunnel endpoints. It never returns the bearer token.
