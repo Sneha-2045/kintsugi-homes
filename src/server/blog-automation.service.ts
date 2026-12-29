@@ -18,6 +18,7 @@ import { connectMongo } from "./mongo.ts";
 import {
   assertBlogImageConfiguration,
   BlogImageTransientError,
+  checkBlogImageReadiness,
   generateAndStoreBlogImage,
 } from "./blog-images.service.ts";
 import {
@@ -1125,7 +1126,52 @@ export async function generateScheduledBlog(now = new Date()) {
   }
 }
 
-async function processDueSlots() {
+type BlogRecoveryReadiness = {
+  llmReady: boolean;
+  llmStatus: string;
+  llmError: string | null;
+  imageProvider: string;
+  imageStorage: string;
+  imageError: string | null;
+};
+
+export async function runBlogSlotRecovery(
+  trigger: "startup" | "scheduled",
+  recover: () => Promise<void>,
+  dependencies: {
+    checkLlm?: typeof checkBlogLlmReadiness;
+    checkImage?: typeof checkBlogImageReadiness;
+    logError?: (message: string, detail: BlogRecoveryReadiness) => void;
+  } = {},
+) {
+  const [llm, image] = await Promise.all([
+    (dependencies.checkLlm ?? checkBlogLlmReadiness)(),
+    (dependencies.checkImage ?? checkBlogImageReadiness)(),
+  ]);
+  const readiness: BlogRecoveryReadiness = {
+    llmReady: llm.ok,
+    llmStatus: llm.status,
+    llmError: llm.error,
+    imageProvider: image.providerConnection,
+    imageStorage: image.storageConnection,
+    imageError: image.error,
+  };
+  if (
+    !readiness.llmReady ||
+    readiness.imageProvider !== "verified" ||
+    readiness.imageStorage !== "verified"
+  ) {
+    (dependencies.logError ?? ((message, detail) => console.error(message, detail)))(
+      `[blog-automation] ${trigger === "startup" ? "Startup recovery" : "Scheduled slot recovery"} is waiting for provider readiness`,
+      readiness,
+    );
+    return { ready: false, recovered: false, readiness };
+  }
+  await recover();
+  return { ready: true, recovered: true, readiness };
+}
+
+async function processDueSlots(trigger: "startup" | "scheduled") {
   const timeZone = setting("BLOG_TIMEZONE", "Asia/Kolkata");
   const currentTime = new Intl.DateTimeFormat("en-GB", {
     timeZone,
@@ -1163,65 +1209,49 @@ async function processDueSlots() {
       .map((run) => run.scheduledKey),
   ]);
   if (keys.size === 0) return;
-  const [llmReadiness, imageReadiness] = await Promise.all([
-    checkBlogLlmReadiness(),
-    checkBlogImageReadiness(),
-  ]);
-  if (
-    !llmReadiness.ok ||
-    imageReadiness.providerConnection !== "verified" ||
-    imageReadiness.storageConnection !== "verified"
-  ) {
-    console.error("[blog-automation] Due slots are waiting for provider readiness", {
-      llm: llmReadiness.status,
-      llmError: llmReadiness.error,
-      imageProvider: imageReadiness.providerConnection,
-      imageStorage: imageReadiness.storageConnection,
-      imageError: imageReadiness.error,
-    });
-    return;
-  }
-  for (const scheduledKey of keys) {
-    const [state, execution] = await Promise.all([
-      Blog.findOne({ scheduledKey }).select("status generationAttempts updatedAt").lean(),
-      BlogAutomationRun.findOne({ scheduledKey }).lean(),
-    ]);
-    if (state?.status === "published" || execution?.status === "published") continue;
-    if (!execution && state) continue;
-    if (execution?.skipReason === "daily-limit-reached") continue;
-    if (
-      execution &&
-      ["failed", "running"].includes(execution.status) &&
-      !isBlogRetryDue(execution, now) &&
-      !canRecoverLegacyScheduledFailure(scheduledKey, execution.error)
-    )
-      continue;
-    // A legacy failed draft without a run must remain untouched.
-    if (!execution && state?.status === "failed") continue;
-    if (state?.status === "generating" && Date.now() - state.updatedAt.getTime() < 15 * 60_000)
-      continue;
-    if (
-      execution?.status === "running" &&
-      execution.startedAt &&
-      Date.now() - execution.startedAt.getTime() < 15 * 60_000
-    )
-      continue;
-    const owner = await acquireLease(`blog-generation-${scheduledKey}`);
-    if (!owner) continue;
-    try {
-      await runTrackedScheduledSlot(scheduledKey);
-    } catch (error) {
-      console.error("[blog-automation] Retry of due slot failed", {
-        scheduledKey,
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
-    } finally {
-      await JobLease.updateOne(
-        { _id: `blog-generation-${scheduledKey}`, owner },
-        { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
-      );
+  await runBlogSlotRecovery(trigger, async () => {
+    for (const scheduledKey of keys) {
+      const [state, execution] = await Promise.all([
+        Blog.findOne({ scheduledKey }).select("status generationAttempts updatedAt").lean(),
+        BlogAutomationRun.findOne({ scheduledKey }).lean(),
+      ]);
+      if (state?.status === "published" || execution?.status === "published") continue;
+      if (!execution && state) continue;
+      if (execution?.skipReason === "daily-limit-reached") continue;
+      if (
+        execution &&
+        ["failed", "running"].includes(execution.status) &&
+        !isBlogRetryDue(execution, now) &&
+        !canRecoverLegacyScheduledFailure(scheduledKey, execution.error)
+      )
+        continue;
+      // A legacy failed draft without a run must remain untouched.
+      if (!execution && state?.status === "failed") continue;
+      if (state?.status === "generating" && Date.now() - state.updatedAt.getTime() < 15 * 60_000)
+        continue;
+      if (
+        execution?.status === "running" &&
+        execution.startedAt &&
+        Date.now() - execution.startedAt.getTime() < 15 * 60_000
+      )
+        continue;
+      const owner = await acquireLease(`blog-generation-${scheduledKey}`);
+      if (!owner) continue;
+      try {
+        await runTrackedScheduledSlot(scheduledKey);
+      } catch (error) {
+        console.error("[blog-automation] Retry of due slot failed", {
+          scheduledKey,
+          error: error instanceof Error ? error.message : "Unknown error",
+        });
+      } finally {
+        await JobLease.updateOne(
+          { _id: `blog-generation-${scheduledKey}`, owner },
+          { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
+        );
+      }
     }
-  }
+  });
 }
 
 export async function generateManualBlogs(count: number, createdBy: string) {
@@ -1324,7 +1354,7 @@ export async function startBlogAutomation() {
       );
     },
     () => {
-      void processDueSlots().catch((error) =>
+      void processDueSlots("scheduled").catch((error) =>
         console.error("[blog-automation] Scheduled slot recovery failed", safeErrorMessage(error)),
       );
     },
@@ -1337,7 +1367,7 @@ export async function startBlogAutomation() {
       );
     },
   );
-  void processDueSlots().catch((error) =>
+  void processDueSlots("startup").catch((error) =>
     console.error("[blog-automation] Startup recovery failed", safeErrorMessage(error)),
   );
   void processPendingBlogGithubCommits().catch((error) =>
@@ -1346,12 +1376,16 @@ export async function startBlogAutomation() {
       error instanceof Error ? safeErrorMessage(error) : "Unknown error",
     ),
   );
+  const llmReadiness = await checkBlogLlmReadiness();
   console.info("[blog-automation] Scheduler started", {
     times,
     timeZone,
     provider: setting("BLOG_LLM_PROVIDER", "openai"),
     model: setting("BLOG_LLM_MODEL", "gpt-4.1-mini"),
-    llmConfigured: (await checkBlogLlmReadiness()).ok,
+    llmConfigured: llmReadiness.ok,
+    llmStatus: llmReadiness.status,
+    llmError: llmReadiness.error,
+    llmLatencyMs: llmReadiness.latencyMs,
     githubConfigured: isGitHubConfigured(),
   });
   activeSchedulerJobs = jobs;

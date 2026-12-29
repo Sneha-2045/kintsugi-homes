@@ -8,6 +8,7 @@ import {
   checkBlogLlmConnection,
   getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
+  runBlogSlotRecovery,
   scheduledBlogSlug,
   BlogDailyLimitReachedError,
   generateArticleWithLlm,
@@ -165,6 +166,75 @@ test("legacy Ollama and slug failures recover within the slot's persisted 24-hou
     false,
   );
 });
+
+for (const trigger of ["startup", "scheduled"] as const) {
+  test(`${trigger} recovery uses the real image readiness gate and skips failed image providers`, async () => {
+    let recoveryCalls = 0;
+    const result = await runBlogSlotRecovery(
+      trigger,
+      async () => {
+        recoveryCalls += 1;
+      },
+      {
+        checkLlm: async () => ({
+          ok: true,
+          provider: "openai",
+          model: "gpt-4.1-mini",
+          status: "ready",
+          checkedAt: new Date(0).toISOString(),
+          latencyMs: 1,
+          error: null,
+        }),
+        checkImage: async () => ({
+          configured: true,
+          provider: "replicate",
+          model: "black-forest-labs/flux-schnell",
+          providerConnection: "failed" as const,
+          storageConnection: "verified" as const,
+          uploadVerified: false,
+          checkedAt: new Date(0).toISOString(),
+          error: "Replicate model check returned HTTP 503.",
+        }),
+        logError: () => undefined,
+      },
+    );
+    assert.equal(result.ready, false);
+    assert.equal(recoveryCalls, 0);
+  });
+
+  test(`${trigger} recovery proceeds only after OpenAI, Replicate and Cloudinary readiness pass`, async () => {
+    let recoveryCalls = 0;
+    const result = await runBlogSlotRecovery(
+      trigger,
+      async () => {
+        recoveryCalls += 1;
+      },
+      {
+        checkLlm: async () => ({
+          ok: true,
+          provider: "openai",
+          model: "gpt-4.1-mini",
+          status: "ready",
+          checkedAt: new Date(0).toISOString(),
+          latencyMs: 1,
+          error: null,
+        }),
+        checkImage: async () => ({
+          configured: true,
+          provider: "replicate",
+          model: "black-forest-labs/flux-schnell",
+          providerConnection: "verified" as const,
+          storageConnection: "verified" as const,
+          uploadVerified: false,
+          checkedAt: new Date(0).toISOString(),
+          error: null,
+        }),
+      },
+    );
+    assert.equal(result.ready, true);
+    assert.equal(recoveryCalls, 1);
+  });
+}
 
 test("persistent scheduler execution schema records schedule state and retries", async () => {
   const run = new BlogAutomationRun({

@@ -28,7 +28,10 @@ export function isBlogLlmConfigured(env: NodeJS.ProcessEnv = process.env) {
 
 function safeError(error: unknown) {
   const message = error instanceof Error ? error.message : "Unknown provider error.";
-  return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
+  const configuredKey = process.env["OPENAI_API_KEY"]?.trim();
+  return (configuredKey ? message.replaceAll(configuredKey, "[redacted]") : message)
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .slice(0, 500);
 }
 
 export async function checkBlogLlmReadiness(
