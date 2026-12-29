@@ -79,7 +79,6 @@ type Stats = {
     configured: boolean;
     provider: string;
     model: string;
-    fallbackProvider: string | null;
   };
   vercel: { configured: boolean };
 };
@@ -182,9 +181,6 @@ function BlogAutomation() {
         model: string;
         providerConnection: string;
         storageConnection: string;
-        fallbackProvider: string | null;
-        fallbackConfigured: boolean;
-        fallbackConnection: string;
         uploadVerified: boolean;
         checkedAt: string;
         error: string | null;
@@ -343,9 +339,6 @@ function BlogAutomation() {
                 <p>
                   Featured images: {stats.image.configured ? "configured" : "not fully configured"}{" "}
                   · {stats.image.provider} / {stats.image.model}
-                  {stats.image.fallbackProvider
-                    ? ` · fallback: ${stats.image.fallbackProvider}`
-                    : ""}
                 </p>
                 <p>
                   Vercel status API:{" "}
@@ -372,14 +365,12 @@ function BlogAutomation() {
                   role="status"
                 >
                   Image checks at {new Date(testImage.data.checkedAt).toLocaleString()}:{" "}
-                  {testImage.data.provider} {testImage.data.providerConnection}; Pixabay fallback{" "}
-                  {testImage.data.fallbackProvider
-                    ? `${testImage.data.fallbackConnection}${testImage.data.fallbackConfigured ? "" : " (not configured)"}`
-                    : "not enabled"}
-                  ; Cloudinary {testImage.data.storageConnection}; upload not exercised.
+                  {testImage.data.provider} {testImage.data.model}{" "}
+                  {testImage.data.providerConnection}; Cloudinary {testImage.data.storageConnection}
+                  ; upload not exercised.
                   {testImage.data.error
                     ? ` ${testImage.data.error}`
-                    : " Credentials and read access verified; no image was generated or uploaded."}
+                    : " Model metadata and storage read access verified; no image was generated or uploaded."}
                 </p>
               ) : null}
               {checkDeployment.data ? (

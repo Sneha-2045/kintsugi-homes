@@ -3,60 +3,26 @@ import { test } from "node:test";
 import sharp from "sharp";
 import {
   assertBlogImageConfiguration,
-  BlogImageFallbackError,
-  BlogImagePaymentRequiredError,
   BlogImageTransientError,
   checkBlogImageReadiness,
   generateAndStoreBlogImage,
+  GEMINI_IMAGE_MODEL,
 } from "./blog-images.service.ts";
 
-const config = {
-  BLOG_IMAGE_PROVIDER: "pixabay",
-  PIXABAY_API_KEY: "pixabay-test-secret",
+const env = {
+  GEMINI_API_KEY: "gemini-test-secret",
+  GEMINI_MODEL: "gemini-4-hydrogen",
   CLOUDINARY_CLOUD_NAME: "test-cloud",
   CLOUDINARY_API_KEY: "cloud-test-key",
   CLOUDINARY_API_SECRET: "cloud-test-secret",
 } as NodeJS.ProcessEnv;
 
-const legacyReplicateConfig = {
-  ...config,
-  BLOG_IMAGE_PROVIDER: "replicate",
-  BLOG_IMAGE_FALLBACK_PROVIDER: "pixabay",
-  BLOG_IMAGE_MODEL: "black-forest-labs/flux-schnell",
-  REPLICATE_API_TOKEN: "replicate-test-secret",
-} as NodeJS.ProcessEnv;
-
-async function jpegBytes() {
+async function generatedPng() {
   return sharp({
-    create: { width: 1200, height: 675, channels: 3, background: { r: 120, g: 140, b: 120 } },
+    create: { width: 1376, height: 768, channels: 3, background: { r: 120, g: 140, b: 120 } },
   })
-    .jpeg()
+    .png()
     .toBuffer();
-}
-
-function pixabaySearch(photoId = 123, overrides: Record<string, unknown> = {}) {
-  return Response.json({
-    total: 1,
-    hits: [
-      {
-        id: photoId,
-        pageURL: `https://pixabay.com/photos/home-interior-${photoId}/`,
-        largeImageURL: `https://pixabay.com/get/real-estate-home-${photoId}_1280.jpg`,
-        imageWidth: 2400,
-        imageHeight: 1350,
-        tags: "home, interior, housing, rental",
-        user: "A Photographer",
-        user_id: 1234,
-        ...overrides,
-      },
-    ],
-  });
-}
-
-async function pixabayImageResponse() {
-  return new Response(new Uint8Array(await jpegBytes()), {
-    headers: { "content-type": "image/jpeg" },
-  });
 }
 
 function cloudinaryAsset(publicId: string) {
@@ -64,413 +30,288 @@ function cloudinaryAsset(publicId: string) {
     asset_id: "asset-1",
     public_id: publicId,
     secure_url: `https://res.cloudinary.com/test-cloud/image/upload/v123/${publicId}.webp`,
-    width: 1344,
-    height: 768,
+    width: 1600,
+    height: 900,
     bytes: 245000,
     format: "webp",
   };
 }
 
-function splitContext(value: FormDataEntryValue | null) {
-  return Object.fromEntries(
-    String(value)
-      .split("|")
-      .map((entry) => {
-        const [key, ...values] = entry.split("=");
-        return [key, values.join("=")];
-      }),
-  );
+function imageInput(overrides: Partial<{ title: string; category: string; content: string }> = {}) {
+  return {
+    blogId: "blog-one",
+    title: overrides.title ?? "Rental homes: comparing layouts",
+    category: overrides.category ?? "Rental Tips",
+    description: "A bright rental interior with practical comparison details.",
+    altText: "Bright rental living room for a home comparison guide.",
+    content:
+      overrides.content ??
+      "This article compares rental home layouts, natural light, room storage, and lease questions.",
+  };
 }
 
-test("Pixabay and Cloudinary credentials are required before an article can start", () => {
-  assert.throws(() => assertBlogImageConfiguration({}), /PIXABAY_API_KEY/);
+test("Gemini image generation and Cloudinary credentials are required before generation", () => {
+  assert.throws(() => assertBlogImageConfiguration({}), /GEMINI_API_KEY/);
   assert.throws(
-    () => assertBlogImageConfiguration({ ...config, CLOUDINARY_API_SECRET: "" }),
+    () => assertBlogImageConfiguration({ ...env, CLOUDINARY_API_SECRET: "" }),
     /Cloudinary credentials/,
   );
-  assert.doesNotThrow(() => assertBlogImageConfiguration(config));
+  assert.doesNotThrow(() => assertBlogImageConfiguration(env));
 });
 
-test("Pixabay is primary, searches title and category, validates and stores an attributed WebP", async () => {
-  const requests: Array<{ url: string; method: string; headers: Headers }> = [];
+test("Gemini Interactions generates a relevant 16:9 image and stores verified WebP metadata", async () => {
+  const image = await generatedPng();
+  const requests: Array<{ url: string; method: string; headers: Headers; body?: string }> = [];
   const fetcher = (async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
-    requests.push({ url, method, headers: new Headers(init?.headers) });
+    const request: (typeof requests)[number] = {
+      url,
+      method,
+      headers: new Headers(init?.headers),
+    };
+    if (typeof init?.body === "string") request.body = init.body;
+    requests.push(request);
+    if (method === "POST" && url.endsWith("/v1beta/interactions")) {
+      assert.equal(request.headers.get("x-goog-api-key"), env.GEMINI_API_KEY);
+      assert.equal(request.headers.get("api-revision"), "2026-05-20");
+      const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+      assert.equal(body["model"], GEMINI_IMAGE_MODEL);
+      assert.equal((body["response_format"] as Record<string, unknown>)["aspect_ratio"], "16:9");
+      assert.equal((body["response_format"] as Record<string, unknown>)["image_size"], "1K");
+      assert.match(String(body["input"]), /Rental homes: comparing layouts/);
+      assert.match(String(body["input"]), /Rental Tips/);
+      assert.match(String(body["input"]), /lease questions/);
+      return Response.json({
+        id: "interaction-1",
+        status: "completed",
+        output_image: { data: image.toString("base64"), mime_type: "image/png" },
+      });
+    }
     if (method === "GET" && url.includes("api.cloudinary.com"))
       return new Response("Not found", { status: 404 });
-    if (method === "GET" && url.startsWith("https://pixabay.com/api/")) {
-      const parsed = new URL(url);
-      assert.equal(parsed.searchParams.get("key"), "pixabay-test-secret");
-      assert.equal(parsed.searchParams.get("image_type"), "photo");
-      assert.equal(parsed.searchParams.get("orientation"), "horizontal");
-      assert.equal(parsed.searchParams.get("safesearch"), "true");
-      assert.match(parsed.searchParams.get("q") ?? "", /Rental homes.*Rental Tips/i);
-      assert.equal(requests.at(-1)?.headers.has("authorization"), false);
-      return pixabaySearch(451);
-    }
-    if (method === "GET" && url.includes("pixabay.com/get/")) return pixabayImageResponse();
     if (method === "POST" && url.includes("api.cloudinary.com")) {
       const form = init?.body as FormData;
       assert.equal(form.get("overwrite"), "false");
-      const publicId = String(form.get("public_id"));
-      assert.match(publicId, /^rylestate\/blog\/blog-[a-f0-9]{32}$/);
+      assert.equal(form.get("api_key"), "cloud-test-key");
+      const context = String(form.get("context"));
+      assert.match(context, /source=gemini/);
+      assert.match(context, /gemini-image%3Agemini-nano-banana-3/);
       const file = form.get("file");
       assert.ok(file instanceof Blob);
       assert.equal(file.type, "image/webp");
-      assert.equal(form.get("api_key"), "cloud-test-key");
-      assert.ok(typeof form.get("signature") === "string");
-      const context = splitContext(form.get("context"));
-      assert.equal(context["source"], "pixabay");
-      assert.equal(context["photographer"], "A%20Photographer");
-      assert.match(context["source_url"] ?? "", /^https%3A%2F%2Fpixabay\.com/);
-      return Response.json({ ...cloudinaryAsset(publicId), context: { custom: context } });
+      const publicId = String(form.get("public_id"));
+      assert.match(publicId, /^rylestate\/blog\/blog-[a-f0-9]{32}$/);
+      return Response.json(cloudinaryAsset(publicId));
     }
     if (method === "HEAD" && url.includes("res.cloudinary.com"))
       return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
     throw new Error(`Unexpected request ${method} ${url}`);
   }) as typeof fetch;
 
-  const image = await generateAndStoreBlogImage(
-    {
-      blogId: "blog-one",
-      title: "Rental homes: comparing layouts",
-      category: "Rental Tips",
-      description: "A renter comparing a bright apartment living room and a checklist.",
-      altText: "Bright rental living room for a home comparison guide.",
-    },
-    { env: config, fetcher, now: () => 1_800_000_000_000 },
-  );
-  assert.equal(image.storage, "cloudinary");
-  assert.equal(image.provider, "pixabay");
-  assert.equal(image.model, "pixabay:451");
-  assert.match(image.url, /^https:\/\/res\.cloudinary\.com\//);
-  assert.equal(image.width, 1344);
-  assert.equal(image.height, 768);
-  assert.equal(image.format, "webp");
-  assert.equal(image.attribution?.photographer, "A Photographer");
-  assert.equal(image.attribution?.provider, "Pixabay");
-  assert.equal(image.attribution?.licenseUrl, "https://pixabay.com/service/terms/");
+  const stored = await generateAndStoreBlogImage(imageInput(), {
+    env,
+    fetcher,
+    now: () => 1_800_000_000_000,
+  });
+  assert.equal(stored.provider, "gemini");
+  assert.equal(stored.model, `gemini-image:${GEMINI_IMAGE_MODEL}`);
+  assert.equal(stored.storage, "cloudinary");
+  assert.equal(stored.format, "webp");
+  assert.equal(stored.width, 1600);
+  assert.equal(stored.height, 900);
+  assert.equal(stored.altText, imageInput().altText);
+  assert.match(stored.url, /^https:\/\/res\.cloudinary\.com\//);
+  assert.equal(requests.filter((item) => item.url.endsWith("/v1beta/interactions")).length, 1);
   assert.equal(
-    requests.filter((request) => request.method === "POST" && request.url.includes("replicate.com"))
-      .length,
-    0,
+    requests.some((item) => item.url.includes("pixabay.com")),
+    false,
   );
   assert.equal(
-    requests.filter(
-      (request) => request.method === "POST" && request.url.includes("cloudinary.com"),
-    ).length,
-    1,
+    requests.some((item) => item.url.includes("replicate.com")),
+    false,
   );
 });
 
-test("Pixabay rejects unrelated, undersized, non-landscape and untrusted image metadata", async () => {
-  const invalidCandidates = [
-    { tags: "flowers, garden", imageWidth: 2400, imageHeight: 1350 },
-    { tags: "home, interior", imageWidth: 700, imageHeight: 400 },
-    { tags: "home, interior", imageWidth: 1600, imageHeight: 1200 },
-    { largeImageURL: "https://untrusted.example/image.jpg" },
-  ];
-  for (const override of invalidCandidates) {
+test("Gemini image output with unsupported MIME type or invalid image bytes is rejected", async () => {
+  for (const outputImage of [
+    { data: Buffer.from("fake image data").toString("base64"), mime_type: "image/png" },
+    { data: Buffer.from("not an image").toString("base64"), mime_type: "image/gif" },
+  ]) {
     await assert.rejects(
-      generateAndStoreBlogImage(
-        {
-          blogId: `invalid-${JSON.stringify(override)}`,
-          title: "Rental homes",
-          category: "Rental Tips",
-          description: "A rental home.",
-          altText: "A rental home.",
-        },
-        {
-          env: config,
-          fetcher: (async (input) => {
-            if (String(input).includes("api.cloudinary.com"))
-              return new Response("missing", { status: 404 });
-            if (String(input).startsWith("https://pixabay.com/api/"))
-              return pixabaySearch(22, override);
-            throw new Error(`Unexpected request ${String(input)}`);
-          }) as typeof fetch,
-        },
-      ),
-      /no valid relevant landscape photos/,
+      generateAndStoreBlogImage(imageInput({ title: `invalid-${outputImage.mime_type}` }), {
+        env,
+        fetcher: (async (input, init) => {
+          const url = String(input);
+          if (url.endsWith("/v1beta/interactions"))
+            return Response.json({ status: "completed", output_image: outputImage });
+          if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
+          throw new Error(`Unexpected request ${String(init?.method)} ${url}`);
+        }) as typeof fetch,
+      }),
     );
   }
 });
 
-test("a retry reuses its deterministic Cloudinary asset without another Pixabay request", async () => {
-  const publicId = `rylestate/blog/blog-${(await import("node:crypto")).createHash("sha256").update("blog-one").digest("hex").slice(0, 32)}`;
-  let requests = 0;
-  const image = await generateAndStoreBlogImage(
-    {
-      blogId: "blog-one",
-      title: "Rental planning",
-      category: "Rental Tips",
-      description: "Rental home",
-      altText: "A rental home.",
-    },
-    {
-      env: config,
-      fetcher: (async (input) => {
-        requests += 1;
+test("Gemini image response missing an image is rejected and never uploads to Cloudinary", async () => {
+  let uploadCalls = 0;
+  await assert.rejects(
+    generateAndStoreBlogImage(imageInput(), {
+      env,
+      fetcher: (async (input, init) => {
         const url = String(input);
-        if (url.includes("api.cloudinary.com")) return Response.json(cloudinaryAsset(publicId));
-        if (url.includes("res.cloudinary.com"))
-          return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
+        if (url.endsWith("/v1beta/interactions")) return Response.json({ status: "completed" });
+        if (url.includes("api.cloudinary.com") && init?.method === "POST") uploadCalls += 1;
+        if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
         throw new Error(`Unexpected request ${url}`);
       }) as typeof fetch,
-    },
+    }),
+    /no image in the interaction response/,
   );
-  assert.equal(requests, 2);
-  assert.equal(image.publicId, publicId);
+  assert.equal(uploadCalls, 0);
 });
 
-test("readiness verifies actual Pixabay results and Cloudinary without generating or uploading", async () => {
-  const requests: string[] = [];
-  const result = await checkBlogImageReadiness({
-    env: config,
-    now: () => 1_800_000_000_000,
-    fetcher: (async (input, init) => {
-      requests.push(`${init?.method ?? "GET"} ${String(input)}`);
-      if (String(input).startsWith("https://pixabay.com/api/")) return pixabaySearch();
-      if (String(input).includes("api.cloudinary.com")) return Response.json({ resources: [] });
-      throw new Error(`Unexpected readiness request ${String(input)}`);
-    }) as typeof fetch,
-  });
-  assert.equal(result.configured, true);
-  assert.equal(result.provider, "pixabay");
-  assert.equal(result.providerConnection, "verified");
-  assert.equal(result.storageConnection, "verified");
-  assert.equal(result.uploadVerified, false);
-  assert.equal(result.usable, true);
-  assert.equal(requests.length, 2);
-  assert.ok(requests.every((request) => request.startsWith("GET ")));
-  assert.ok(result.error === null || !result.error.includes("pixabay-test-secret"));
-});
-
-test("imageUsable remains false unless both Pixabay and Cloudinary readiness checks pass", async () => {
-  const providerFailure = await checkBlogImageReadiness({
-    env: config,
-    fetcher: (async (input) =>
-      String(input).startsWith("https://pixabay.com/api/")
-        ? new Response("unauthorized", { status: 401 })
-        : Response.json({ resources: [] })) as typeof fetch,
-  });
-  assert.equal(providerFailure.providerConnection, "failed");
-  assert.equal(providerFailure.storageConnection, "verified");
-  assert.equal(providerFailure.usable, false);
-
-  const storageFailure = await checkBlogImageReadiness({
-    env: config,
-    fetcher: (async (input) =>
-      String(input).startsWith("https://pixabay.com/api/")
-        ? pixabaySearch()
-        : new Response("forbidden", { status: 403 })) as typeof fetch,
-  });
-  assert.equal(storageFailure.providerConnection, "verified");
-  assert.equal(storageFailure.storageConnection, "failed");
-  assert.equal(storageFailure.usable, false);
-});
-
-test("Pixabay transient errors retry with exponential backoff; permanent errors do not retry", async () => {
+test("transient Gemini image failures use exponential backoff and do not expose the API key", async () => {
   const delays: number[] = [];
   let calls = 0;
   await assert.rejects(
-    generateAndStoreBlogImage(
-      {
-        blogId: "transient-pixabay",
-        title: "Rental homes",
-        category: "Rental Tips",
-        description: "Rental home",
-        altText: "Rental home.",
-      },
-      {
-        env: config,
-        sleep: async (delay) => void delays.push(delay),
-        fetcher: (async (input) => {
-          const url = String(input);
-          if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
-          if (url.startsWith("https://pixabay.com/api/")) {
-            calls += 1;
-            return new Response("temporary", { status: 503 });
-          }
-          throw new Error(`Unexpected request ${url}`);
-        }) as typeof fetch,
-      },
-    ),
-    (error: unknown) => error instanceof BlogImageTransientError,
+    generateAndStoreBlogImage(imageInput(), {
+      env,
+      sleep: async (delay) => void delays.push(delay),
+      fetcher: (async (input) => {
+        const url = String(input);
+        if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
+        if (url.endsWith("/v1beta/interactions")) {
+          calls += 1;
+          return new Response("temporary unavailable", { status: 503 });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }) as typeof fetch,
+    }),
+    (error: unknown) =>
+      error instanceof BlogImageTransientError && !error.message.includes(env.GEMINI_API_KEY!),
   );
   assert.equal(calls, 3);
-  assert.deepEqual(delays, [500, 1000]);
+  assert.deepEqual(delays, [1000, 2000]);
+});
 
-  calls = 0;
-  const readiness = await checkBlogImageReadiness({
-    env: config,
-    fetcher: (async (input) => {
-      if (String(input).startsWith("https://pixabay.com/api/")) {
-        calls += 1;
-        return new Response("unauthorized", { status: 401 });
-      }
-      return Response.json({ resources: [] });
-    }) as typeof fetch,
-  });
-  assert.equal(readiness.providerConnection, "failed");
-  assert.equal(readiness.usable, false);
+test("permanent Gemini image errors are not retried", async () => {
+  let calls = 0;
+  await assert.rejects(
+    generateAndStoreBlogImage(imageInput(), {
+      env,
+      fetcher: (async (input) => {
+        const url = String(input);
+        if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
+        if (url.endsWith("/v1beta/interactions")) {
+          calls += 1;
+          return new Response("forbidden", { status: 403 });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      }) as typeof fetch,
+    }),
+    /HTTP 403/,
+  );
   assert.equal(calls, 1);
 });
 
-test("a historical Replicate HTTP 402 uses Pixabay fallback and never retries Replicate", async () => {
-  let replicateCalls = 0;
-  let pixabayCalls = 0;
-  const sourceBytes = await jpegBytes();
-  const fetcher = (async (input, init) => {
-    const url = String(input);
-    const method = init?.method ?? "GET";
-    if (method === "GET" && url.includes("api.cloudinary.com"))
-      return new Response("missing", { status: 404 });
-    if (method === "POST" && url.includes("api.replicate.com")) {
-      replicateCalls += 1;
-      return new Response("payment required", { status: 402 });
-    }
-    if (method === "GET" && url.startsWith("https://pixabay.com/api/")) {
-      pixabayCalls += 1;
-      assert.match(
-        new URL(url).searchParams.get("q") ?? "",
-        /A relevant home guide Housing Insights/i,
-      );
-      return pixabaySearch(451);
-    }
-    if (method === "GET" && url.includes("pixabay.com/get/"))
-      return new Response(new Uint8Array(sourceBytes), {
-        headers: { "content-type": "image/jpeg" },
-      });
-    if (method === "POST" && url.includes("api.cloudinary.com")) {
-      const form = init?.body as FormData;
-      const context = splitContext(form.get("context"));
-      assert.equal(context["source"], "pixabay");
-      return Response.json({
-        ...cloudinaryAsset(String(form.get("public_id"))),
-        context: { custom: context },
-      });
-    }
-    if (method === "HEAD" && url.includes("res.cloudinary.com"))
-      return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
-    throw new Error(`Unexpected request ${method} ${url}`);
-  }) as typeof fetch;
-  const image = await generateAndStoreBlogImage(
-    {
-      blogId: "payment-fallback",
-      title: "A relevant home guide",
-      category: "Housing Insights",
-      description: "specific housing article showing a family home interior",
-      altText: "A bright home interior for a housing guide.",
-    },
-    { env: legacyReplicateConfig, fetcher, sleep: async () => undefined },
-  );
-  assert.equal(replicateCalls, 1);
-  assert.equal(pixabayCalls, 1);
-  assert.equal(image.provider, "pixabay");
-  assert.equal(image.model, "pixabay:451");
-  assert.equal(image.attribution?.photographer, "A Photographer");
-  assert.equal(image.attribution?.sourceUrl, "https://pixabay.com/photos/home-interior-451/");
-  assert.equal(image.width, 1344);
-  assert.equal(image.height, 768);
+test("readiness checks Gemini image model metadata and Cloudinary without generating or uploading", async () => {
+  const requests: Array<{ url: string; method: string; headers: Headers }> = [];
+  const result = await checkBlogImageReadiness({
+    env,
+    now: () => 1_800_000_000_000,
+    fetcher: (async (input, init) => {
+      const url = String(input);
+      requests.push({ url, method: init?.method ?? "GET", headers: new Headers(init?.headers) });
+      if (url.endsWith(`/v1beta/models/${GEMINI_IMAGE_MODEL}`))
+        return Response.json({ name: `models/${GEMINI_IMAGE_MODEL}` });
+      if (url.includes("api.cloudinary.com")) return Response.json({ resources: [] });
+      throw new Error(`Unexpected readiness request ${url}`);
+    }) as typeof fetch,
+  });
+  assert.equal(result.configured, true);
+  assert.equal(result.provider, "gemini");
+  assert.equal(result.model, GEMINI_IMAGE_MODEL);
+  assert.equal(result.providerConnection, "verified");
+  assert.equal(result.storageConnection, "verified");
+  assert.equal(result.fallbackConnection, "not-configured");
+  assert.equal(result.usable, true);
+  assert.equal(result.uploadVerified, false);
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every((request) => request.method === "GET"));
+  assert.equal(requests[0]?.headers.get("x-goog-api-key"), env.GEMINI_API_KEY);
 });
 
-test("Replicate HTTP 402 is not retried and does not block the new Pixabay primary path", async () => {
-  let replicateCalls = 0;
-  let pixabayCalls = 0;
-  const noFallbackConfig = { ...legacyReplicateConfig, BLOG_IMAGE_FALLBACK_PROVIDER: "" };
-  await assert.rejects(
-    generateAndStoreBlogImage(
-      {
-        blogId: "payment-no-fallback",
-        title: "A relevant home guide",
-        category: "Housing Insights",
-        description: "A home guide.",
-        altText: "A bright home for a housing guide.",
-      },
-      {
-        env: noFallbackConfig,
-        fetcher: (async (input) => {
-          const url = String(input);
-          if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
-          if (url.includes("api.replicate.com")) {
-            replicateCalls += 1;
-            return new Response("payment required", { status: 402 });
-          }
-          throw new Error(`Unexpected request ${url}`);
-        }) as typeof fetch,
-      },
-    ),
-    (error: unknown) => error instanceof BlogImagePaymentRequiredError,
-  );
-  assert.equal(replicateCalls, 1);
+test("imageUsable stays false unless both Gemini image model access and Cloudinary pass", async () => {
+  const geminiFailure = await checkBlogImageReadiness({
+    env,
+    fetcher: (async (input) =>
+      String(input).includes("generativelanguage.googleapis.com")
+        ? new Response("forbidden", { status: 403 })
+        : Response.json({ resources: [] })) as typeof fetch,
+  });
+  assert.equal(geminiFailure.providerConnection, "failed");
+  assert.equal(geminiFailure.storageConnection, "verified");
+  assert.equal(geminiFailure.usable, false);
 
-  const sourceBytes = await jpegBytes();
-  const primary = await generateAndStoreBlogImage(
-    {
-      blogId: "pixabay-primary",
-      title: "Rental homes",
-      category: "Rental Tips",
-      description: "Rental home guide.",
-      altText: "Rental home guide.",
-    },
-    {
-      env: config,
+  const cloudinaryFailure = await checkBlogImageReadiness({
+    env,
+    fetcher: (async (input) =>
+      String(input).includes("generativelanguage.googleapis.com")
+        ? Response.json({ name: `models/${GEMINI_IMAGE_MODEL}` })
+        : new Response("forbidden", { status: 403 })) as typeof fetch,
+  });
+  assert.equal(cloudinaryFailure.providerConnection, "verified");
+  assert.equal(cloudinaryFailure.storageConnection, "failed");
+  assert.equal(cloudinaryFailure.usable, false);
+});
+
+test("a retry recovers its deterministic Cloudinary asset without another Gemini request", async () => {
+  const publicId = `rylestate/blog/blog-${(await import("node:crypto")).createHash("sha256").update("blog-one").digest("hex").slice(0, 32)}`;
+  let requests = 0;
+  const stored = await generateAndStoreBlogImage(imageInput(), {
+    env,
+    fetcher: (async (input) => {
+      requests += 1;
+      const url = String(input);
+      if (url.includes("api.cloudinary.com"))
+        return Response.json({
+          ...cloudinaryAsset(publicId),
+          context: {
+            custom: {
+              model: encodeURIComponent(`gemini-image:${GEMINI_IMAGE_MODEL}`),
+              source: "gemini",
+            },
+          },
+        });
+      if (url.includes("res.cloudinary.com"))
+        return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
+      throw new Error(`Unexpected request ${url}`);
+    }) as typeof fetch,
+  });
+  assert.equal(requests, 2);
+  assert.equal(stored.publicId, publicId);
+  assert.equal(stored.provider, "gemini");
+});
+
+test("Cloudinary upload failures never return a publishable Gemini image", async () => {
+  const bytes = await generatedPng();
+  await assert.rejects(
+    generateAndStoreBlogImage(imageInput(), {
+      env,
       fetcher: (async (input, init) => {
         const url = String(input);
+        if (url.endsWith("/v1beta/interactions"))
+          return Response.json({
+            output_image: { data: bytes.toString("base64"), mime_type: "image/png" },
+          });
         if (url.includes("api.cloudinary.com") && init?.method === "GET")
           return new Response("missing", { status: 404 });
-        if (url.startsWith("https://pixabay.com/api/")) {
-          pixabayCalls += 1;
-          return pixabaySearch();
-        }
-        if (url.includes("pixabay.com/get/"))
-          return new Response(new Uint8Array(sourceBytes), {
-            headers: { "content-type": "image/jpeg" },
-          });
         if (url.includes("api.cloudinary.com") && init?.method === "POST")
-          return Response.json(cloudinaryAsset(String((init.body as FormData).get("public_id"))));
-        if (url.includes("res.cloudinary.com"))
-          return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
-        if (url.includes("api.replicate.com")) replicateCalls += 1;
+          return new Response("invalid credentials", { status: 401 });
         throw new Error(`Unexpected request ${url}`);
       }) as typeof fetch,
-    },
+    }),
+    /Cloudinary image upload returned HTTP 401/,
   );
-  assert.equal(primary.provider, "pixabay");
-  assert.equal(replicateCalls, 1);
-  assert.equal(pixabayCalls, 1);
-});
-
-test("historical Pixabay fallback failure remains recoverable without another Replicate call", async () => {
-  let replicateCalls = 0;
-  await assert.rejects(
-    generateAndStoreBlogImage(
-      {
-        blogId: "permanent-fallback-error",
-        title: "A housing article",
-        category: "Housing Insights",
-        description: "A relevant home photo.",
-        altText: "A relevant home photo.",
-      },
-      {
-        env: legacyReplicateConfig,
-        fetcher: (async (input) => {
-          const url = String(input);
-          if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
-          if (url.includes("api.replicate.com")) {
-            replicateCalls += 1;
-            return new Response("payment required", { status: 402 });
-          }
-          if (url.startsWith("https://pixabay.com/api/"))
-            return new Response("unauthorized", { status: 401 });
-          throw new Error(`Unexpected request ${url}`);
-        }) as typeof fetch,
-      },
-    ),
-    (error: unknown) =>
-      error instanceof BlogImageFallbackError && error.fallbackProvider === "pixabay",
-  );
-  assert.equal(replicateCalls, 1);
 });

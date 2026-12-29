@@ -208,7 +208,7 @@ async function verifyPrerequisites() {
   const errors = [
     !llm.ok ? `LLM: ${llm.error ?? llm.status}` : null,
     image.providerConnection !== "verified"
-      ? `Replicate: ${image.error ?? image.providerConnection}`
+      ? `Gemini image model: ${image.error ?? image.providerConnection}`
       : null,
     image.storageConnection !== "verified"
       ? `Cloudinary: ${image.error ?? image.storageConnection}`

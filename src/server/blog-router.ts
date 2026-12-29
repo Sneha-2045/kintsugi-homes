@@ -19,7 +19,7 @@ import {
 } from "./blog-automation.service.ts";
 import { isBlogLlmConfigured } from "./blog-llm.service.ts";
 import { isGitHubConfigured } from "./blog-github.service.ts";
-import { checkBlogImageReadiness } from "./blog-images.service.ts";
+import { checkBlogImageReadiness, GEMINI_IMAGE_MODEL } from "./blog-images.service.ts";
 import { checkVercelDeploymentStatus } from "./blog-deployment.service.ts";
 
 const router = Router();
@@ -214,26 +214,13 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
       githubConfigured: isGitHubConfigured(),
       image: {
         configured: Boolean(
-          ((process.env["BLOG_IMAGE_PROVIDER"] ?? "pixabay") === "replicate"
-            ? process.env["REPLICATE_API_TOKEN"]?.trim() && process.env["BLOG_IMAGE_MODEL"]?.trim()
-            : process.env["BLOG_IMAGE_PROVIDER"] === "pixabay"
-              ? process.env["PIXABAY_API_KEY"]?.trim()
-              : false) &&
-          (!process.env["BLOG_IMAGE_FALLBACK_PROVIDER"] ||
-            (["pixabay", "pexels"].includes(process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]) &&
-              process.env["PIXABAY_API_KEY"]?.trim())) &&
+          process.env["GEMINI_API_KEY"]?.trim() &&
           process.env["CLOUDINARY_CLOUD_NAME"]?.trim() &&
           process.env["CLOUDINARY_API_KEY"]?.trim() &&
           process.env["CLOUDINARY_API_SECRET"]?.trim(),
         ),
-        provider: process.env["BLOG_IMAGE_PROVIDER"]?.trim() || "pixabay",
-        model: process.env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
-        fallbackProvider:
-          process.env["BLOG_IMAGE_PROVIDER"] === "pixabay"
-            ? null
-            : process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim() === "pexels"
-              ? "pixabay"
-              : process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim() || null,
+        provider: "gemini",
+        model: GEMINI_IMAGE_MODEL,
       },
       vercel: {
         configured: Boolean(

@@ -19,10 +19,10 @@ import { Blog, BlogAutomationRun, BlogAutomationSettings, JobLease } from "./mod
 import { connectMongo } from "./mongo.ts";
 import {
   assertBlogImageConfiguration,
-  BlogImageFallbackError,
   BlogImageTransientError,
   checkBlogImageReadiness,
   generateAndStoreBlogImage,
+  GEMINI_IMAGE_MODEL,
   type ImageAttribution,
 } from "./blog-images.service.ts";
 import {
@@ -588,17 +588,6 @@ export function hasResumableValidatedBlogContent(
   );
 }
 
-export function shouldPreferBlogImageFallback(
-  draft:
-    { imageFallbackProvider?: string | null; generationError?: string | null } | null | undefined,
-) {
-  return (
-    draft?.imageFallbackProvider === "pixabay" ||
-    draft?.imageFallbackProvider === "pexels" ||
-    /Replicate image generation returned HTTP 402/i.test(draft?.generationError ?? "")
-  );
-}
-
 async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
   const scheduledKey = slotKey || undefined;
   assertBlogImageConfiguration();
@@ -780,11 +769,9 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
     let image =
       persisted?.imageStatus === "ready" && typeof persisted.featuredImage === "string"
         ? {
-            provider: persisted.featuredImageProvider?.split(":", 1)[0] ?? "replicate",
+            provider: persisted.featuredImageProvider?.split(":", 1)[0] ?? "gemini",
             model:
-              persisted.featuredImageProvider?.split(":").slice(1).join(":") ||
-              process.env["BLOG_IMAGE_MODEL"]?.trim() ||
-              "black-forest-labs/flux-schnell",
+              persisted.featuredImageProvider?.split(":").slice(1).join(":") || GEMINI_IMAGE_MODEL,
             storage: "cloudinary",
             publicId: persisted.featuredImagePublicId ?? "",
             ...(persisted.featuredImageAssetId ? { assetId: persisted.featuredImageAssetId } : {}),
@@ -808,7 +795,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
         category: article.category,
         description: article.featuredImageDescription,
         altText: article.imageAlt,
-        preferFallback: shouldPreferBlogImageFallback(existingDraft),
+        content: article.content,
       });
       const imageSaved = await Blog.updateOne(
         { _id: draft._id },
@@ -952,12 +939,6 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
     return { skipped: false, blog: published };
   } catch (error) {
     const message = safeErrorMessage(error, 900);
-    const fallbackProvider =
-      error instanceof BlogImageTransientError
-        ? error.fallbackProvider
-        : error instanceof BlogImageFallbackError
-          ? error.fallbackProvider
-          : undefined;
     await Blog.updateOne(
       { _id: draft._id },
       {
@@ -965,7 +946,6 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
           status: "failed",
           generationError: message,
           ...(storedImageReady ? {} : { imageStatus: "failed" }),
-          ...(fallbackProvider ? { imageFallbackProvider: fallbackProvider } : {}),
         },
         $unset: { publishedAt: 1 },
         $push: { generationLog: `${new Date().toISOString()} failed: ${message}` },
@@ -1005,27 +985,25 @@ export function canRecoverLegacyScheduledFailure(
   env: NodeJS.ProcessEnv = process.env,
   fallbackProvider?: string | null,
 ) {
+  void env;
   let withinRetryWindow = false;
   try {
     withinRetryWindow = now.getTime() < scheduledInstant(scheduledKey).getTime() + 24 * 60 * 60_000;
   } catch {
     return false;
   }
-  const replicatePaymentFailure = /Replicate image generation returned HTTP 402/i.test(error ?? "");
-  const stockProviderConfigured =
-    Boolean(env["PIXABAY_API_KEY"]?.trim()) &&
-    (env["BLOG_IMAGE_PROVIDER"]?.trim().toLowerCase() === "pixabay" ||
-      ["pixabay", "pexels"].includes(
-        env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim().toLowerCase() ?? "",
-      ));
+  const imageGenerationFailure =
+    /(?:Replicate image generation returned HTTP 402|(?:Pixabay|Pexels) fallback failed|Gemini image generation|Gemini generated image|Gemini returned no image)/i.test(
+      error ?? "",
+    ) ||
+    fallbackProvider === "pixabay" ||
+    fallbackProvider === "pexels";
   return (
     withinRetryWindow &&
-    ((replicatePaymentFailure || fallbackProvider === "pixabay" || fallbackProvider === "pexels") &&
-    stockProviderConfigured
-      ? true
-      : /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
-          error ?? "",
-        ))
+    (imageGenerationFailure ||
+      /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
+        error ?? "",
+      ))
   );
 }
 

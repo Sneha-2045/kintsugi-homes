@@ -2,21 +2,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 
 export class BlogImageTransientError extends Error {
-  constructor(
-    message: string,
-    readonly fallbackProvider?: "pixabay",
-  ) {
-    super(message);
-  }
-}
-
-export class BlogImagePaymentRequiredError extends Error {}
-
-export class BlogImageFallbackError extends Error {
-  constructor(
-    message: string,
-    readonly fallbackProvider: "pixabay" = "pixabay",
-  ) {
+  constructor(message: string) {
     super(message);
   }
 }
@@ -31,7 +17,7 @@ export type ImageAttribution = {
 };
 
 export type StoredBlogImage = {
-  provider: "replicate" | "pixabay" | "pexels";
+  provider: "gemini" | "replicate" | "pixabay" | "pexels";
   model: string;
   storage: "cloudinary";
   publicId: string;
@@ -46,15 +32,15 @@ export type StoredBlogImage = {
 };
 
 type ImageConfig = {
-  provider: string;
-  fallbackProvider: string;
-  replicateToken: string;
-  pixabayApiKey: string;
-  model: string;
+  geminiApiKey: string;
   cloudName: string;
   cloudinaryApiKey: string;
   cloudinaryApiSecret: string;
 };
+
+export const GEMINI_IMAGE_MODEL = "gemini-nano-banana-3";
+const GEMINI_IMAGE_API_REVISION = "2026-05-20";
+const GEMINI_API_ROOT = "https://generativelanguage.googleapis.com/v1beta";
 
 type ImageDependencies = {
   env?: NodeJS.ProcessEnv;
@@ -64,20 +50,8 @@ type ImageDependencies = {
 };
 
 function configFrom(env: NodeJS.ProcessEnv): ImageConfig {
-  const provider = env["BLOG_IMAGE_PROVIDER"]?.trim().toLowerCase() || "pixabay";
-  const requestedFallback = env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim().toLowerCase() || "";
   return {
-    provider,
-    // Ignore a stale legacy fallback setting when Pixabay is now the selected primary.
-    fallbackProvider:
-      provider === "pixabay"
-        ? ""
-        : requestedFallback === "pexels" || requestedFallback === "pixabay"
-          ? "pixabay"
-          : requestedFallback,
-    replicateToken: env["REPLICATE_API_TOKEN"]?.trim() || "",
-    pixabayApiKey: env["PIXABAY_API_KEY"]?.trim() || "",
-    model: env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
+    geminiApiKey: env["GEMINI_API_KEY"]?.trim() || "",
     cloudName: env["CLOUDINARY_CLOUD_NAME"]?.trim() || "",
     cloudinaryApiKey: env["CLOUDINARY_API_KEY"]?.trim() || "",
     cloudinaryApiSecret: env["CLOUDINARY_API_SECRET"]?.trim() || "",
@@ -85,20 +59,7 @@ function configFrom(env: NodeJS.ProcessEnv): ImageConfig {
 }
 
 function validateConfig(config: ImageConfig) {
-  if (!["replicate", "pixabay"].includes(config.provider))
-    throw new Error("BLOG_IMAGE_PROVIDER must be replicate or pixabay.");
-  if (config.provider === "replicate" && !config.replicateToken)
-    throw new Error("REPLICATE_API_TOKEN is missing on the backend.");
-  if (config.provider === "replicate" && !/^[a-z0-9-]+\/[a-z0-9-]+$/i.test(config.model))
-    throw new Error("BLOG_IMAGE_MODEL must use the Replicate owner/model format.");
-  if (config.provider === "pixabay" && !config.pixabayApiKey)
-    throw new Error("PIXABAY_API_KEY is missing on the backend.");
-  if (config.fallbackProvider && config.fallbackProvider !== "pixabay")
-    throw new Error("BLOG_IMAGE_FALLBACK_PROVIDER must be empty or pixabay.");
-  if (config.provider === config.fallbackProvider)
-    throw new Error("BLOG_IMAGE_FALLBACK_PROVIDER must differ from BLOG_IMAGE_PROVIDER.");
-  if (config.fallbackProvider === "pixabay" && !config.pixabayApiKey)
-    throw new Error("PIXABAY_API_KEY is required when BLOG_IMAGE_FALLBACK_PROVIDER=pixabay.");
+  if (!config.geminiApiKey) throw new Error("GEMINI_API_KEY is missing on the backend.");
   if (!config.cloudName || !config.cloudinaryApiKey || !config.cloudinaryApiSecret)
     throw new Error("Cloudinary credentials are incomplete on the backend.");
 }
@@ -109,13 +70,11 @@ export function assertBlogImageConfiguration(env: NodeJS.ProcessEnv = process.en
 
 function responseFailure(stage: string, status: number) {
   const message = `${stage} returned HTTP ${status}.`;
-  if (stage === "Replicate image generation" && status === 402)
-    return new BlogImagePaymentRequiredError(message);
   return status === 408 ||
     status === 425 ||
     status === 429 ||
     status >= 500 ||
-    (["Generated image download", "Public Cloudinary image check"].includes(stage) &&
+    (["Generated image validation", "Public Cloudinary image check"].includes(stage) &&
       [404, 410].includes(status))
     ? new BlogImageTransientError(message)
     : new Error(message);
@@ -185,12 +144,14 @@ function asImageRecord(
   const model = decodeContextString(context["model"]);
   const attribution = parseAttribution(context);
   return {
-    provider: model.startsWith("pixabay:")
-      ? "pixabay"
-      : model.startsWith("pexels:")
-        ? "pexels"
-        : "replicate",
-    model: model || "black-forest-labs/flux-schnell",
+    provider: model.startsWith("gemini-image:")
+      ? "gemini"
+      : model.startsWith("pixabay:")
+        ? "pixabay"
+        : model.startsWith("pexels:")
+          ? "pexels"
+          : "replicate",
+    model: model || "unknown",
     storage: "cloudinary",
     publicId: expectedPublicId,
     ...(typeof asset["asset_id"] === "string" ? { assetId: asset["asset_id"] } : {}),
@@ -283,300 +244,127 @@ async function verifyPublicCloudinaryImage(url: string, fetcher: typeof fetch) {
     throw new Error("Cloudinary image URL did not serve a WebP image publicly.");
 }
 
-async function generateImage(
-  description: string,
-  model: string,
-  token: string,
-  fetcher: typeof fetch,
-) {
-  const endpoint = `https://api.replicate.com/v1/models/${model.split("/").map(encodeURIComponent).join("/")}/predictions`;
-  const response = await request(
-    fetcher,
-    endpoint,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        Prefer: "wait=60",
-      },
-      body: JSON.stringify({
-        input: {
-          prompt: `Create one polished editorial real-estate photograph for a housing education article. Topic: ${description}. Wide 16:9 composition, natural daylight, realistic architectural photography, clean premium magazine aesthetic, inclusive and welcoming, no people in focus, no text, no logos, no watermark, no signage with legible words. Depict the specific topic directly; avoid generic skyline-only imagery.`,
-          aspect_ratio: "16:9",
-          num_outputs: 1,
-          output_format: "webp",
-          output_quality: 85,
-          go_fast: true,
-        },
-      }),
-      signal: AbortSignal.timeout(90_000),
-    },
-    "Replicate image generation",
-  );
-  if (!response.ok) throw responseFailure("Replicate image generation", response.status);
-  let prediction = (await response.json()) as Record<string, unknown>;
-  for (
-    let attempt = 0;
-    prediction["status"] === "starting" || prediction["status"] === "processing";
-    attempt += 1
-  ) {
-    if (attempt >= 40)
-      throw new BlogImageTransientError("Replicate image generation timed out while processing.");
-    const urls = prediction["urls"];
-    const pollUrl =
-      urls && typeof urls === "object"
-        ? safeUrl((urls as Record<string, unknown>)["get"], "api.replicate.com")
-        : null;
-    if (!pollUrl) throw new Error("Replicate returned an invalid prediction status URL.");
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const poll = await request(
-      fetcher,
-      pollUrl,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(20_000),
-      },
-      "Replicate image status check",
-    );
-    if (!poll.ok) throw responseFailure("Replicate image status check", poll.status);
-    prediction = (await poll.json()) as Record<string, unknown>;
-  }
-  if (prediction["status"] !== "succeeded") {
-    const status = String(prediction["status"] ?? "unknown");
-    if (status === "failed" || status === "canceled")
-      throw new Error(`Replicate image generation ${status}.`);
-    throw new BlogImageTransientError("Replicate image generation did not complete.");
-  }
-  const output = prediction["output"];
-  const imageUrl = Array.isArray(output) ? output[0] : output;
-  const parsed = safeUrl(imageUrl, "replicate.delivery");
-  if (!parsed) throw new Error("Replicate returned no valid generated image URL.");
-  return {
-    url: parsed,
-    predictionId: typeof prediction["id"] === "string" ? prediction["id"] : undefined,
-  };
-}
-
-const imageRelevanceStopWords = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "balance",
-  "before",
-  "can",
-  "checklist",
-  "compare",
-  "comparing",
-  "for",
-  "from",
-  "guide",
-  "how",
-  "into",
-  "practical",
-  "the",
-  "to",
-  "with",
-]);
-
-function imageRelevanceTokens(value: string) {
-  return new Set(
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .split(/\s+/)
-      .filter((token) => token.length >= 4 && !imageRelevanceStopWords.has(token)),
-  );
-}
-
-function pixabayPhotoFrom(value: unknown, relevanceText: string) {
+function generatedImageFromInteraction(value: unknown) {
   if (!value || typeof value !== "object") return null;
-  const photo = value as Record<string, unknown>;
-  const imageUrl = safeUrl(photo["largeImageURL"], "pixabay.com");
-  const sourceUrl = safeUrl(photo["pageURL"], "pixabay.com");
-  const id = typeof photo["id"] === "number" ? String(photo["id"]) : "";
-  const photographer = typeof photo["user"] === "string" ? photo["user"].trim() : "";
-  const photographerId = Number(photo["user_id"]);
-  const photographerUrl =
-    photographer && Number.isSafeInteger(photographerId) && photographerId > 0
-      ? safeUrl(
-          `https://pixabay.com/users/${encodeURIComponent(photographer)}-${photographerId}/`,
-          "pixabay.com",
-        )
-      : null;
-  const width = Number(photo["imageWidth"]);
-  const height = Number(photo["imageHeight"]);
-  const tags = typeof photo["tags"] === "string" ? photo["tags"] : "";
-  const topicTokens = imageRelevanceTokens(relevanceText);
-  const tagTokens = imageRelevanceTokens(tags);
-  const relevance = [...topicTokens].filter((token) => tagTokens.has(token)).length;
-  if (
-    !/^\d+$/.test(id) ||
-    !photographer ||
-    !imageUrl ||
-    !sourceUrl ||
-    !photographerUrl ||
-    width < 1000 ||
-    height < 560 ||
-    width / height < 1.55 ||
-    relevance < 1
-  )
-    return null;
-  return {
-    id,
-    imageUrl,
-    relevance,
-    attribution: {
-      provider: "Pixabay" as const,
-      photographer,
-      photographerUrl: photographerUrl.toString(),
-      sourceUrl: sourceUrl.toString(),
-      license: "Pixabay Content License" as const,
-      licenseUrl: "https://pixabay.com/service/terms/",
-    },
-  };
+  const interaction = value as Record<string, unknown>;
+  const outputImage = interaction["output_image"];
+  if (outputImage && typeof outputImage === "object") {
+    const image = outputImage as Record<string, unknown>;
+    if (typeof image["data"] === "string")
+      return {
+        data: image["data"],
+        mimeType: typeof image["mime_type"] === "string" ? image["mime_type"] : "image/png",
+      };
+  }
+  const steps = Array.isArray(interaction["steps"]) ? interaction["steps"] : [];
+  for (const stepValue of steps) {
+    if (!stepValue || typeof stepValue !== "object") continue;
+    const step = stepValue as Record<string, unknown>;
+    if (step["type"] !== "model_output" || !Array.isArray(step["content"])) continue;
+    for (const contentValue of step["content"]) {
+      if (!contentValue || typeof contentValue !== "object") continue;
+      const content = contentValue as Record<string, unknown>;
+      if (content["type"] === "image" && typeof content["data"] === "string")
+        return {
+          data: content["data"],
+          mimeType: typeof content["mime_type"] === "string" ? content["mime_type"] : "image/png",
+        };
+    }
+  }
+  return null;
 }
 
-async function downloadStockPhoto(url: URL, fetcher: typeof fetch) {
-  const response = await request(
-    fetcher,
-    url,
-    { method: "GET", redirect: "follow", signal: AbortSignal.timeout(30_000) },
-    "Pixabay photo download",
-  );
-  if (!response.ok) throw responseFailure("Pixabay photo download", response.status);
-  if (response.url && !safeUrl(response.url, "pixabay.com"))
-    throw new Error("Pixabay photo download redirected to an untrusted host.");
-  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (!contentType || !["image/jpeg", "image/png", "image/webp"].includes(contentType))
-    throw new Error("Pixabay photo URL did not serve a supported image format.");
-  const advertisedLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(advertisedLength) && advertisedLength > 12 * 1024 * 1024)
-    throw new Error("Pixabay photo exceeds the 12 MB source size limit.");
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Pixabay photo response had no body.");
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    totalBytes += value.byteLength;
-    if (totalBytes > 12 * 1024 * 1024) {
-      await reader.cancel();
-      throw new Error("Pixabay photo exceeds the 12 MB source size limit.");
-    }
-    chunks.push(value);
-  }
-  if (totalBytes < 1000) throw new Error("Pixabay photo has an invalid file size.");
-  const source = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    source.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+async function optimizeGeneratedImage(data: string, mimeType: string) {
+  if (!/^image\/(png|jpeg|webp)$/i.test(mimeType))
+    throw new Error("Gemini image generation returned an unsupported image format.");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > 16 * 1024 * 1024)
+    throw new Error("Gemini image generation returned invalid or oversized image data.");
+  const source = Buffer.from(data, "base64");
+  if (source.byteLength < 1000 || source.byteLength > 12 * 1024 * 1024)
+    throw new Error("Gemini generated image is outside the supported file size limit.");
   try {
-    const output = await sharp(source, { limitInputPixels: 40_000_000 })
+    const sharpImage = sharp(source, { limitInputPixels: 40_000_000, failOn: "error" });
+    const metadata = await sharpImage.metadata();
+    if (
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width < 1000 ||
+      metadata.height < 560 ||
+      metadata.width / metadata.height < 1.55 ||
+      metadata.width / metadata.height > 1.95
+    )
+      throw new Error("Gemini generated image did not meet the 16:9 image dimensions.");
+    const output = await sharpImage
       .rotate()
       .resize(1600, 900, { fit: "cover", position: "attention" })
       .webp({ quality: 85 })
       .toBuffer();
     if (output.byteLength < 1000 || output.byteLength > 12 * 1024 * 1024)
-      throw new Error("Optimized Pixabay photo has an invalid file size.");
+      throw new Error("Optimized Gemini image is outside the supported file size limit.");
     return new Uint8Array(output);
-  } catch {
-    throw new Error("Pixabay photo could not be validated and optimized as WebP.");
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Gemini generated image")) throw error;
+    throw new Error("Gemini image could not be validated and optimized as WebP.");
   }
 }
 
-async function generatePixabayImage(
+async function generateGeminiImage(
   title: string,
   category: string,
   description: string,
+  content: string,
   apiKey: string,
   fetcher: typeof fetch,
   sleep: (ms: number) => Promise<void>,
 ) {
-  const query = `${title} ${category}`.replace(/\s+/g, " ").trim().slice(0, 100);
-  const relevanceText = `${title} ${category} ${description}`;
-  if (!query) throw new Error("Pixabay image search requires an article title and category.");
+  const prompt = [
+    "Generate one premium editorial real-estate featured image for the Rylestate housing article below.",
+    "Create a realistic architectural photograph that directly depicts the article's specific subject and advice, not a generic skyline.",
+    "Use a wide 16:9 composition, natural light, refined magazine photography, believable materials and welcoming residential details.",
+    "Do not include text, logos, watermarks, or legible signs. Avoid identifiable people.",
+    `Article title: ${title}`,
+    `Category: ${category}`,
+    `Image direction: ${description}`,
+    `Article content: ${content.slice(0, 12000)}`,
+  ].join("\n\n");
   let lastError: unknown;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      const searchUrl = new URL("https://pixabay.com/api/");
-      searchUrl.searchParams.set("key", apiKey);
-      searchUrl.searchParams.set("q", query);
-      searchUrl.searchParams.set("image_type", "photo");
-      searchUrl.searchParams.set("orientation", "horizontal");
-      searchUrl.searchParams.set("safesearch", "true");
-      searchUrl.searchParams.set("per_page", "20");
       const response = await request(
         fetcher,
-        searchUrl,
+        `${GEMINI_API_ROOT}/interactions`,
         {
-          method: "GET",
-          signal: AbortSignal.timeout(15_000),
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+            "Api-Revision": GEMINI_IMAGE_API_REVISION,
+          },
+          body: JSON.stringify({
+            model: GEMINI_IMAGE_MODEL,
+            input: prompt,
+            response_format: {
+              type: "image",
+              aspect_ratio: "16:9",
+              image_size: "1K",
+            },
+          }),
+          signal: AbortSignal.timeout(180_000),
         },
-        "Pixabay image search",
+        "Gemini image generation",
       );
-      if (!response.ok) throw responseFailure("Pixabay image search", response.status);
-      const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-      const photos = Array.isArray(body?.["hits"]) ? body["hits"] : [];
-      const photo = photos
-        .map((candidate) => pixabayPhotoFrom(candidate, relevanceText))
-        .filter((candidate) => candidate !== null)
-        .sort((left, right) => right.relevance - left.relevance)[0];
-      if (!photo) throw new Error("Pixabay returned no valid relevant landscape photos.");
-      return {
-        bytes: await downloadStockPhoto(photo.imageUrl, fetcher),
-        model: `pixabay:${photo.id}`,
-        attribution: photo.attribution,
-      };
+      if (!response.ok) throw responseFailure("Gemini image generation", response.status);
+      const body = await response.json().catch(() => null);
+      const generated = generatedImageFromInteraction(body);
+      if (!generated) throw new Error("Gemini returned no image in the interaction response.");
+      return await optimizeGeneratedImage(generated.data, generated.mimeType);
     } catch (error) {
       lastError = error;
       if (!(error instanceof BlogImageTransientError) || attempt === 3) throw error;
-      await sleep(500 * 2 ** (attempt - 1));
+      await sleep(1000 * 2 ** (attempt - 1));
     }
   }
-  throw lastError instanceof Error ? lastError : new Error("Pixabay image search failed.");
-}
-
-async function downloadGeneratedImage(url: URL, fetcher: typeof fetch) {
-  const response = await request(
-    fetcher,
-    url,
-    { method: "GET", redirect: "error", signal: AbortSignal.timeout(30_000) },
-    "Generated image download",
-  );
-  if (!response.ok) throw responseFailure("Generated image download", response.status);
-  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (contentType !== "image/webp") throw new Error("Replicate image output was not WebP.");
-  const advertisedLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(advertisedLength) && advertisedLength > 12 * 1024 * 1024)
-    throw new Error("Generated image exceeds the 12 MB size limit.");
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Generated image response had no body.");
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    totalBytes += value.byteLength;
-    if (totalBytes > 12 * 1024 * 1024) {
-      await reader.cancel();
-      throw new Error("Generated image exceeds the 12 MB size limit.");
-    }
-    chunks.push(value);
-  }
-  if (totalBytes < 1000) throw new Error("Generated image has an invalid file size.");
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
+  throw lastError instanceof Error ? lastError : new Error("Gemini image generation failed.");
 }
 
 function cloudinarySignature(parameters: Record<string, string>, apiSecret: string) {
@@ -605,7 +393,7 @@ async function uploadImage(
         `photographer_url=${encodeURIComponent(attribution.photographerUrl)}`,
         `source_url=${encodeURIComponent(attribution.sourceUrl)}`,
       ].join("|")
-    : `model=${encodeURIComponent(model)}|source=blog-automation`;
+    : `model=${encodeURIComponent(model)}|source=gemini`;
   const parameters = {
     context,
     overwrite: "false",
@@ -641,7 +429,12 @@ async function uploadImage(
   const result = asImageRecord(await response.json().catch(() => null), publicId, "");
   if (!result) throw new Error("Cloudinary upload succeeded without valid public image metadata.");
   await verifyPublicCloudinaryImage(result.url, fetcher);
-  return { ...result, provider: model.startsWith("pixabay:") ? "pixabay" : "replicate", model };
+  const provider = model.startsWith("gemini-image:")
+    ? "gemini"
+    : model.startsWith("pixabay:")
+      ? "pixabay"
+      : "replicate";
+  return { ...result, provider, model };
 }
 
 export async function generateAndStoreBlogImage(
@@ -651,7 +444,7 @@ export async function generateAndStoreBlogImage(
     category: string;
     description: string;
     altText: string;
-    preferFallback?: boolean;
+    content: string;
   },
   dependencies: ImageDependencies = {},
 ): Promise<StoredBlogImage> {
@@ -664,139 +457,44 @@ export async function generateAndStoreBlogImage(
   if (!altText) throw new Error("Generated blog image alt text is missing.");
   const existing = await findCloudinaryAsset(config, publicId, altText, fetcher);
   if (existing) return { ...existing, altText };
-  const description = `${input.title}. Category: ${input.category}. Image direction: ${input.description}`;
   const sleep =
     dependencies.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  let bytes: Uint8Array;
-  let imageModel: string;
-  let attribution: ImageAttribution | undefined;
-  let fallbackInUse = false;
-  let replicatePaymentRequired = Boolean(input.preferFallback);
-  const usePixabay = input.preferFallback || config.provider === "pixabay";
-  if (usePixabay) {
-    fallbackInUse = true;
-    if (!config.pixabayApiKey)
-      throw new BlogImageFallbackError(
-        "Pixabay image service is selected but PIXABAY_API_KEY is missing.",
-      );
-    try {
-      const generated = await generatePixabayImage(
-        input.title,
-        input.category,
-        description,
-        config.pixabayApiKey,
-        fetcher,
-        sleep,
-      );
-      bytes = generated.bytes;
-      imageModel = generated.model;
-      attribution = generated.attribution;
-    } catch (error) {
-      if (input.preferFallback) {
-        const paymentContext = "Replicate image generation returned HTTP 402; ";
-        if (error instanceof BlogImageTransientError)
-          throw new BlogImageTransientError(
-            `${paymentContext}Pixabay fallback failed temporarily: ${error.message}`,
-            "pixabay",
-          );
-        throw new BlogImageFallbackError(
-          `${paymentContext}Pixabay fallback failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
-        );
-      }
-      throw error;
-    }
-  } else {
-    try {
-      const generated = await generateImage(
-        description,
-        config.model,
-        config.replicateToken,
-        fetcher,
-      );
-      bytes = await downloadGeneratedImage(generated.url, fetcher);
-      imageModel = config.model;
-    } catch (error) {
-      if (!(error instanceof BlogImagePaymentRequiredError)) throw error;
-      if (config.fallbackProvider !== "pixabay" || !config.pixabayApiKey) throw error;
-      replicatePaymentRequired = true;
-      try {
-        fallbackInUse = true;
-        const generated = await generatePixabayImage(
-          input.title,
-          input.category,
-          description,
-          config.pixabayApiKey,
-          fetcher,
-          sleep,
-        );
-        bytes = generated.bytes;
-        imageModel = generated.model;
-        attribution = generated.attribution;
-      } catch (fallbackError) {
-        const reason = replicatePaymentRequired
-          ? "Replicate image generation returned HTTP 402; "
-          : "";
-        if (fallbackError instanceof BlogImageTransientError)
-          throw new BlogImageTransientError(
-            `${reason}Pixabay fallback failed temporarily: ${fallbackError.message}`,
-            "pixabay",
-          );
-        throw new BlogImageFallbackError(
-          `${reason}Pixabay fallback failed: ${fallbackError instanceof Error ? fallbackError.message : "image unavailable"}.`,
-        );
-      }
-    }
-  }
-  let uploaded: StoredBlogImage;
-  try {
-    uploaded = await uploadImage(
-      bytes,
-      publicId,
-      imageModel,
-      attribution,
-      config,
-      dependencies.now?.() ?? Date.now(),
-      fetcher,
-    );
-  } catch (error) {
-    if (fallbackInUse && error instanceof BlogImageTransientError)
-      throw new BlogImageTransientError(error.message, "pixabay");
-    if (fallbackInUse)
-      throw new BlogImageFallbackError(
-        `${replicatePaymentRequired ? "Replicate image generation returned HTTP 402; " : ""}Pixabay image storage failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
-      );
-    throw error;
-  }
-  return { ...uploaded, altText, model: imageModel, ...(attribution ? { attribution } : {}) };
+  const bytes = await generateGeminiImage(
+    input.title,
+    input.category,
+    input.description,
+    input.content,
+    config.geminiApiKey,
+    fetcher,
+    sleep,
+  );
+  const imageModel = `gemini-image:${GEMINI_IMAGE_MODEL}`;
+  const uploaded = await uploadImage(
+    bytes,
+    publicId,
+    imageModel,
+    undefined,
+    config,
+    dependencies.now?.() ?? Date.now(),
+    fetcher,
+  );
+  return { ...uploaded, provider: "gemini", altText, model: imageModel };
 }
 
 export async function checkBlogImageReadiness(dependencies: ImageDependencies = {}) {
   const config = configFrom(dependencies.env ?? process.env);
-  const primaryConfigured =
-    config.provider === "replicate"
-      ? Boolean(config.replicateToken && /^[a-z0-9-]+\/[a-z0-9-]+$/i.test(config.model))
-      : config.provider === "pixabay"
-        ? Boolean(config.pixabayApiKey)
-        : false;
-  const fallbackConfigured =
-    !config.fallbackProvider ||
-    (config.fallbackProvider === "pixabay" && Boolean(config.pixabayApiKey));
   const configured = Boolean(
-    primaryConfigured &&
-    fallbackConfigured &&
-    config.provider !== config.fallbackProvider &&
+    config.geminiApiKey &&
     config.cloudName &&
     config.cloudinaryApiKey &&
     config.cloudinaryApiSecret,
   );
   const result = {
     configured,
-    provider: config.provider,
-    model: config.provider === "pixabay" ? "Pixabay API" : config.model,
-    fallbackProvider: config.fallbackProvider || null,
-    fallbackConfigured,
+    provider: "gemini",
+    model: GEMINI_IMAGE_MODEL,
     providerConnection: "not-checked" as "not-checked" | "verified" | "failed",
-    fallbackConnection: (config.fallbackProvider ? "not-checked" : "not-configured") as
+    fallbackConnection: "not-configured" as
       "not-configured" | "not-checked" | "verified" | "failed",
     storageConnection: "not-checked" as "not-checked" | "verified" | "failed",
     uploadVerified: false,
@@ -805,76 +503,30 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     error: null as string | null,
   };
   if (!configured) {
-    result.error = "Image provider and Cloudinary credentials are incomplete.";
+    result.error = "Gemini image-generation and Cloudinary credentials are incomplete.";
     return result;
   }
   const fetcher = dependencies.fetcher ?? fetch;
-  const checkPixabay = async () => {
-    const title = "real estate home interior exterior";
-    const category = "Property Guides";
-    const url = new URL("https://pixabay.com/api/");
-    url.searchParams.set("key", config.pixabayApiKey);
-    url.searchParams.set("q", `${title} ${category}`);
-    url.searchParams.set("image_type", "photo");
-    url.searchParams.set("orientation", "horizontal");
-    url.searchParams.set("safesearch", "true");
-    url.searchParams.set("per_page", "3");
+  try {
     const response = await request(
       fetcher,
-      url,
+      `${GEMINI_API_ROOT}/models/${GEMINI_IMAGE_MODEL}`,
       {
         method: "GET",
+        headers: { "x-goog-api-key": config.geminiApiKey },
         signal: AbortSignal.timeout(12_000),
       },
-      "Pixabay readiness check",
+      "Gemini image model check",
     );
-    if (!response.ok) throw responseFailure("Pixabay readiness check", response.status);
-    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-    if (
-      !Array.isArray(body?.["hits"]) ||
-      !body["hits"].map((photo) => pixabayPhotoFrom(photo, `${title} ${category}`)).some(Boolean)
-    )
-      throw new Error("Pixabay returned no relevant valid photos during its readiness check.");
-  };
-  if (config.provider === "replicate") {
-    try {
-      const provider = await request(
-        fetcher,
-        `https://api.replicate.com/v1/models/${config.model.split("/").map(encodeURIComponent).join("/")}`,
-        {
-          method: "GET",
-          headers: { Authorization: `Bearer ${config.replicateToken}` },
-          signal: AbortSignal.timeout(12_000),
-        },
-        "Replicate model check",
-      );
-      if (!provider.ok) throw responseFailure("Replicate model check", provider.status);
-      const model = (await provider.json()) as Record<string, unknown>;
-      if (typeof model["url"] !== "string" && typeof model["name"] !== "string")
-        throw new Error("Replicate returned an invalid model response.");
-      result.providerConnection = "verified";
-    } catch (error) {
-      result.providerConnection = "failed";
-      result.error = error instanceof Error ? error.message : "Replicate connection failed.";
-    }
-  } else {
-    try {
-      await checkPixabay();
-      result.providerConnection = "verified";
-    } catch (error) {
-      result.providerConnection = "failed";
-      result.error = error instanceof Error ? error.message : "Pixabay connection failed.";
-    }
-  }
-  if (config.fallbackProvider === "pixabay") {
-    try {
-      await checkPixabay();
-      result.fallbackConnection = "verified";
-    } catch (error) {
-      result.fallbackConnection = "failed";
-      result.error ??=
-        error instanceof Error ? error.message : "Pixabay fallback connection failed.";
-    }
+    if (!response.ok) throw responseFailure("Gemini image model check", response.status);
+    const model = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    const modelName = typeof model?.["name"] === "string" ? model["name"] : "";
+    if (!modelName.endsWith(GEMINI_IMAGE_MODEL))
+      throw new Error("Gemini returned invalid image-model metadata.");
+    result.providerConnection = "verified";
+  } catch (error) {
+    result.providerConnection = "failed";
+    result.error = error instanceof Error ? error.message : "Gemini image model check failed.";
   }
   try {
     const response = await request(
@@ -897,7 +549,6 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     result.error ??= error instanceof Error ? error.message : "Cloudinary connection failed.";
   }
   result.usable =
-    result.storageConnection === "verified" &&
-    (result.providerConnection === "verified" || result.fallbackConnection === "verified");
+    result.storageConnection === "verified" && result.providerConnection === "verified";
   return result;
 }
