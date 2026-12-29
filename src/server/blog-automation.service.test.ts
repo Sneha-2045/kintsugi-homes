@@ -168,6 +168,40 @@ test("legacy Ollama and slug failures recover within the slot's persisted 24-hou
 });
 
 for (const trigger of ["startup", "scheduled"] as const) {
+  test(`${trigger} recovery blocks publishing when Ollama is not configured or reachable`, async () => {
+    let recoveryCalls = 0;
+    const result = await runBlogSlotRecovery(
+      trigger,
+      async () => {
+        recoveryCalls += 1;
+      },
+      {
+        checkLlm: async () => ({
+          ok: false,
+          provider: "ollama" as const,
+          model: "llama3.1:8b",
+          status: "unconfigured" as const,
+          checkedAt: new Date(0).toISOString(),
+          latencyMs: 1,
+          error: "OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN are required.",
+        }),
+        checkImage: async () => ({
+          configured: true,
+          provider: "replicate",
+          model: "black-forest-labs/flux-schnell",
+          providerConnection: "verified" as const,
+          storageConnection: "verified" as const,
+          uploadVerified: false,
+          checkedAt: new Date(0).toISOString(),
+          error: null,
+        }),
+        logError: () => undefined,
+      },
+    );
+    assert.equal(result.ready, false);
+    assert.equal(recoveryCalls, 0);
+  });
+
   test(`${trigger} recovery uses the real image readiness gate and skips failed image providers`, async () => {
     let recoveryCalls = 0;
     const result = await runBlogSlotRecovery(
