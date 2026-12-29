@@ -25,7 +25,11 @@ async function generatedPng() {
     .toBuffer();
 }
 
-function cloudinaryAsset(publicId: string) {
+function cloudinaryAsset(
+  publicId: string,
+  extra: Record<string, unknown> = {},
+  createdAt?: string,
+) {
   return {
     asset_id: "asset-1",
     public_id: publicId,
@@ -34,6 +38,8 @@ function cloudinaryAsset(publicId: string) {
     height: 900,
     bytes: 245000,
     format: "webp",
+    ...(createdAt ? { created_at: createdAt } : {}),
+    ...extra,
   };
 }
 
@@ -215,17 +221,37 @@ test("permanent Gemini image errors are not retried", async () => {
   assert.equal(calls, 1);
 });
 
-test("readiness checks Gemini image model metadata and Cloudinary without generating or uploading", async () => {
+test("readiness runs a real mocked Gemini image generation and Cloudinary upload probe", async () => {
+  const png = await generatedPng();
   const requests: Array<{ url: string; method: string; headers: Headers }> = [];
+  const now = 1_800_000_000_000;
   const result = await checkBlogImageReadiness({
     env,
-    now: () => 1_800_000_000_000,
+    now: () => now,
     fetcher: (async (input, init) => {
       const url = String(input);
-      requests.push({ url, method: init?.method ?? "GET", headers: new Headers(init?.headers) });
+      const method = init?.method ?? "GET";
+      requests.push({ url, method, headers: new Headers(init?.headers) });
       if (url.endsWith(`/v1beta/models/${GEMINI_IMAGE_MODEL}`))
         return Response.json({ name: `models/${GEMINI_IMAGE_MODEL}` });
-      if (url.includes("api.cloudinary.com")) return Response.json({ resources: [] });
+      if (url.includes("api.cloudinary.com") && url.includes("max_results=1"))
+        return Response.json({ resources: [] });
+      if (url.includes("api.cloudinary.com") && method === "GET")
+        return new Response("missing", { status: 404 });
+      if (url.endsWith("/v1beta/interactions"))
+        return Response.json({
+          status: "completed",
+          output_image: { data: png.toString("base64"), mime_type: "image/png" },
+        });
+      if (url.includes("api.cloudinary.com") && method === "POST") {
+        const form = init?.body as FormData;
+        assert.equal(form.get("public_id"), "rylestate/automation-readiness/gemini-image");
+        assert.equal(form.get("overwrite"), "true");
+        assert.match(String(form.get("context")), /source=gemini-readiness/);
+        return Response.json(cloudinaryAsset(String(form.get("public_id"))));
+      }
+      if (method === "HEAD" && url.includes("res.cloudinary.com"))
+        return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
       throw new Error(`Unexpected readiness request ${url}`);
     }) as typeof fetch,
   });
@@ -233,16 +259,64 @@ test("readiness checks Gemini image model metadata and Cloudinary without genera
   assert.equal(result.provider, "gemini");
   assert.equal(result.model, GEMINI_IMAGE_MODEL);
   assert.equal(result.providerConnection, "verified");
+  assert.equal(result.generationTest, "verified");
   assert.equal(result.storageConnection, "verified");
   assert.equal(result.fallbackConnection, "not-configured");
   assert.equal(result.usable, true);
-  assert.equal(result.uploadVerified, false);
-  assert.equal(requests.length, 2);
-  assert.ok(requests.every((request) => request.method === "GET"));
+  assert.equal(result.uploadVerified, true);
+  assert.ok(requests.some((request) => request.url.endsWith("/v1beta/interactions")));
+  assert.ok(
+    requests.some(
+      (request) => request.method === "POST" && request.url.includes("api.cloudinary.com"),
+    ),
+  );
   assert.equal(requests[0]?.headers.get("x-goog-api-key"), env.GEMINI_API_KEY);
 });
 
-test("imageUsable stays false unless both Gemini image model access and Cloudinary pass", async () => {
+test("a recent successful probe is reused without a second Gemini generation", async () => {
+  const now = 1_800_000_000_000;
+  const requests: string[] = [];
+  const probeModel = `gemini-readiness:${GEMINI_IMAGE_MODEL}`;
+  const result = await checkBlogImageReadiness({
+    env,
+    now: () => now,
+    fetcher: (async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      requests.push(`${method} ${url}`);
+      if (url.endsWith(`/v1beta/models/${GEMINI_IMAGE_MODEL}`))
+        return Response.json({ name: `models/${GEMINI_IMAGE_MODEL}` });
+      if (url.includes("max_results=1")) return Response.json({ resources: [] });
+      if (url.includes("api.cloudinary.com") && method === "GET")
+        return Response.json(
+          cloudinaryAsset(
+            "rylestate/automation-readiness/gemini-image",
+            {
+              context: {
+                custom: {
+                  model: encodeURIComponent(probeModel),
+                  source: "gemini-readiness",
+                },
+              },
+            },
+            new Date(now - 60_000).toISOString(),
+          ),
+        );
+      if (method === "HEAD" && url.includes("res.cloudinary.com"))
+        return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
+      throw new Error(`Unexpected request ${url}`);
+    }) as typeof fetch,
+  });
+  assert.equal(result.generationTest, "verified");
+  assert.equal(result.uploadVerified, true);
+  assert.equal(result.usable, true);
+  assert.equal(
+    requests.some((request) => request.includes("/v1beta/interactions")),
+    false,
+  );
+});
+
+test("imageUsable stays false unless Gemini generation and Cloudinary upload tests both pass", async () => {
   const geminiFailure = await checkBlogImageReadiness({
     env,
     fetcher: (async (input) =>
@@ -264,6 +338,49 @@ test("imageUsable stays false unless both Gemini image model access and Cloudina
   assert.equal(cloudinaryFailure.providerConnection, "verified");
   assert.equal(cloudinaryFailure.storageConnection, "failed");
   assert.equal(cloudinaryFailure.usable, false);
+
+  const generationFailure = await checkBlogImageReadiness({
+    env,
+    fetcher: (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith(`/v1beta/models/${GEMINI_IMAGE_MODEL}`))
+        return Response.json({ name: `models/${GEMINI_IMAGE_MODEL}` });
+      if (url.includes("max_results=1")) return Response.json({ resources: [] });
+      if (url.includes("api.cloudinary.com") && init?.method === "GET")
+        return new Response("missing", { status: 404 });
+      if (url.endsWith("/v1beta/interactions")) return new Response("forbidden", { status: 403 });
+      throw new Error(`Unexpected request ${url}`);
+    }) as typeof fetch,
+  });
+  assert.equal(generationFailure.providerConnection, "failed");
+  assert.equal(generationFailure.generationTest, "failed");
+  assert.equal(generationFailure.uploadVerified, false);
+  assert.equal(generationFailure.usable, false);
+
+  const png = await generatedPng();
+  const uploadFailure = await checkBlogImageReadiness({
+    env,
+    fetcher: (async (input, init) => {
+      const url = String(input);
+      if (url.endsWith(`/v1beta/models/${GEMINI_IMAGE_MODEL}`))
+        return Response.json({ name: `models/${GEMINI_IMAGE_MODEL}` });
+      if (url.includes("max_results=1")) return Response.json({ resources: [] });
+      if (url.includes("api.cloudinary.com") && init?.method === "GET")
+        return new Response("missing", { status: 404 });
+      if (url.endsWith("/v1beta/interactions"))
+        return Response.json({
+          output_image: { data: png.toString("base64"), mime_type: "image/png" },
+        });
+      if (url.includes("api.cloudinary.com") && init?.method === "POST")
+        return new Response("forbidden", { status: 401 });
+      throw new Error(`Unexpected request ${url}`);
+    }) as typeof fetch,
+  });
+  assert.equal(uploadFailure.providerConnection, "verified");
+  assert.equal(uploadFailure.generationTest, "failed");
+  assert.equal(uploadFailure.storageConnection, "failed");
+  assert.equal(uploadFailure.uploadVerified, false);
+  assert.equal(uploadFailure.usable, false);
 });
 
 test("a retry recovers its deterministic Cloudinary asset without another Gemini request", async () => {

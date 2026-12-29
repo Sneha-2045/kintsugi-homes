@@ -180,11 +180,12 @@ function BlogAutomation() {
         provider: string;
         model: string;
         providerConnection: string;
+        generationTest: string;
         storageConnection: string;
         uploadVerified: boolean;
         checkedAt: string;
         error: string | null;
-      }>("/api/blogs/admin/test-image", { method: "GET" }),
+      }>("/api/blogs/admin/test-image", { method: "POST" }),
   });
   const checkDeployment = useMutation({
     mutationFn: () =>
@@ -365,12 +366,12 @@ function BlogAutomation() {
                   role="status"
                 >
                   Image checks at {new Date(testImage.data.checkedAt).toLocaleString()}:{" "}
-                  {testImage.data.provider} {testImage.data.model}{" "}
-                  {testImage.data.providerConnection}; Cloudinary {testImage.data.storageConnection}
-                  ; upload not exercised.
+                  {testImage.data.provider} {testImage.data.model} metadata{" "}
+                  {testImage.data.providerConnection}; generation/upload test{" "}
+                  {testImage.data.generationTest}; Cloudinary {testImage.data.storageConnection}.
                   {testImage.data.error
                     ? ` ${testImage.data.error}`
-                    : " Model metadata and storage read access verified; no image was generated or uploaded."}
+                    : " A real image generation and Cloudinary upload test passed within the last 24 hours."}
                 </p>
               ) : null}
               {checkDeployment.data ? (

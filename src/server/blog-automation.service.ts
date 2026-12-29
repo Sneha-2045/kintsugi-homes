@@ -1197,6 +1197,7 @@ type BlogRecoveryReadiness = {
   llmStatus: string;
   llmError: string | null;
   imageProvider: string;
+  imageGenerationTest: string;
   imageFallback: string;
   imageStorage: string;
   imageUsable: boolean;
@@ -1221,6 +1222,7 @@ export async function runBlogSlotRecovery(
     llmStatus: llm.status,
     llmError: llm.error,
     imageProvider: image.providerConnection,
+    imageGenerationTest: image.generationTest,
     imageFallback: image.fallbackConnection,
     imageStorage: image.storageConnection,
     imageUsable: image.usable,

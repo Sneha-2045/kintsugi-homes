@@ -28,6 +28,7 @@ export type StoredBlogImage = {
   height: number;
   bytes: number;
   format: string;
+  createdAt?: Date;
   attribution?: ImageAttribution;
 };
 
@@ -41,6 +42,9 @@ type ImageConfig = {
 export const GEMINI_IMAGE_MODEL = "gemini-nano-banana-3";
 const GEMINI_IMAGE_API_REVISION = "2026-05-20";
 const GEMINI_API_ROOT = "https://generativelanguage.googleapis.com/v1beta";
+const GEMINI_IMAGE_READINESS_MODEL = `gemini-readiness:${GEMINI_IMAGE_MODEL}`;
+const GEMINI_IMAGE_READINESS_PUBLIC_ID = "rylestate/automation-readiness/gemini-image";
+const GEMINI_IMAGE_READINESS_TTL_MS = 24 * 60 * 60 * 1000;
 
 type ImageDependencies = {
   env?: NodeJS.ProcessEnv;
@@ -144,13 +148,14 @@ function asImageRecord(
   const model = decodeContextString(context["model"]);
   const attribution = parseAttribution(context);
   return {
-    provider: model.startsWith("gemini-image:")
-      ? "gemini"
-      : model.startsWith("pixabay:")
-        ? "pixabay"
-        : model.startsWith("pexels:")
-          ? "pexels"
-          : "replicate",
+    provider:
+      model.startsWith("gemini-image:") || model.startsWith("gemini-readiness:")
+        ? "gemini"
+        : model.startsWith("pixabay:")
+          ? "pixabay"
+          : model.startsWith("pexels:")
+            ? "pexels"
+            : "replicate",
     model: model || "unknown",
     storage: "cloudinary",
     publicId: expectedPublicId,
@@ -161,6 +166,9 @@ function asImageRecord(
     height,
     bytes,
     format,
+    ...(typeof asset["created_at"] === "string" && Number.isFinite(Date.parse(asset["created_at"]))
+      ? { createdAt: new Date(asset["created_at"] as string) }
+      : {}),
     ...(attribution ? { attribution } : {}),
   };
 }
@@ -383,6 +391,8 @@ async function uploadImage(
   config: ImageConfig,
   now: number,
   fetcher: typeof fetch,
+  overwrite = false,
+  source = "gemini",
 ) {
   const timestamp = String(Math.floor(now / 1000));
   const context = attribution
@@ -393,10 +403,10 @@ async function uploadImage(
         `photographer_url=${encodeURIComponent(attribution.photographerUrl)}`,
         `source_url=${encodeURIComponent(attribution.sourceUrl)}`,
       ].join("|")
-    : `model=${encodeURIComponent(model)}|source=gemini`;
+    : `model=${encodeURIComponent(model)}|source=${source}`;
   const parameters = {
     context,
-    overwrite: "false",
+    overwrite: String(overwrite),
     public_id: publicId,
     timestamp,
   };
@@ -429,11 +439,12 @@ async function uploadImage(
   const result = asImageRecord(await response.json().catch(() => null), publicId, "");
   if (!result) throw new Error("Cloudinary upload succeeded without valid public image metadata.");
   await verifyPublicCloudinaryImage(result.url, fetcher);
-  const provider = model.startsWith("gemini-image:")
-    ? "gemini"
-    : model.startsWith("pixabay:")
-      ? "pixabay"
-      : "replicate";
+  const provider =
+    model.startsWith("gemini-image:") || model.startsWith("gemini-readiness:")
+      ? "gemini"
+      : model.startsWith("pixabay:")
+        ? "pixabay"
+        : "replicate";
   return { ...result, provider, model };
 }
 
@@ -496,6 +507,7 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     providerConnection: "not-checked" as "not-checked" | "verified" | "failed",
     fallbackConnection: "not-configured" as
       "not-configured" | "not-checked" | "verified" | "failed",
+    generationTest: "not-checked" as "not-checked" | "verified" | "failed",
     storageConnection: "not-checked" as "not-checked" | "verified" | "failed",
     uploadVerified: false,
     usable: false,
@@ -548,7 +560,58 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     result.storageConnection = "failed";
     result.error ??= error instanceof Error ? error.message : "Cloudinary connection failed.";
   }
+  if (result.providerConnection === "verified" && result.storageConnection === "verified") {
+    try {
+      const now = dependencies.now?.() ?? Date.now();
+      const priorProbe = await findCloudinaryAsset(
+        config,
+        GEMINI_IMAGE_READINESS_PUBLIC_ID,
+        "Gemini image generation readiness probe",
+        fetcher,
+      );
+      const priorProbeIsRecent = Boolean(
+        priorProbe?.model === GEMINI_IMAGE_READINESS_MODEL &&
+        priorProbe.createdAt &&
+        now >= priorProbe.createdAt.getTime() &&
+        now - priorProbe.createdAt.getTime() < GEMINI_IMAGE_READINESS_TTL_MS,
+      );
+      if (!priorProbeIsRecent) {
+        const bytes = await generateGeminiImage(
+          "Rylestate image pipeline readiness",
+          "Property Guides",
+          "A realistic, polished modern residential interior with natural daylight.",
+          "A contemporary home interior with welcoming neutral materials, clear architectural details, and professional real-estate editorial photography.",
+          config.geminiApiKey,
+          fetcher,
+          dependencies.sleep ??
+            ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+        );
+        await uploadImage(
+          bytes,
+          GEMINI_IMAGE_READINESS_PUBLIC_ID,
+          GEMINI_IMAGE_READINESS_MODEL,
+          undefined,
+          config,
+          now,
+          fetcher,
+          true,
+          "gemini-readiness",
+        );
+      }
+      result.generationTest = "verified";
+      result.uploadVerified = true;
+    } catch (error) {
+      result.generationTest = "failed";
+      if (error instanceof Error && error.message.includes("Cloudinary"))
+        result.storageConnection = "failed";
+      else result.providerConnection = "failed";
+      result.error = error instanceof Error ? error.message : "Gemini image test failed.";
+    }
+  }
   result.usable =
-    result.storageConnection === "verified" && result.providerConnection === "verified";
+    result.providerConnection === "verified" &&
+    result.generationTest === "verified" &&
+    result.storageConnection === "verified" &&
+    result.uploadVerified;
   return result;
 }

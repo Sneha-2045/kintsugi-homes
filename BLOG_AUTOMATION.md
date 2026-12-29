@@ -39,7 +39,7 @@ GITHUB_REPO=kintsugi-homes
 GITHUB_BRANCH=main
 ```
 
-`GEMINI_API_KEY` and Cloudinary credentials must be configured in Render; the API key and Cloudinary API credentials are secrets. Text articles continue to use `GEMINI_MODEL`; featured images use the official `gemini-nano-banana-3` model through the Interactions API and do not require a second Gemini key or a separate image-provider variable. The image readiness check reads Gemini model metadata and Cloudinary resource metadata. It does not generate or upload an image, so only an actual generation request can confirm account-level execution access.
+`GEMINI_API_KEY` and Cloudinary credentials must be configured in Render; the API key and Cloudinary API credentials are secrets. Text articles continue to use `GEMINI_MODEL`; featured images use the official `gemini-nano-banana-3` model through the Interactions API and do not require a second Gemini key or a separate image-provider variable. Image readiness first reads Gemini model and Cloudinary metadata, then performs a real 16:9 Gemini generation and signed Cloudinary upload if a successful readiness image is not already present from the last 24 hours. The probe uses a dedicated Cloudinary public ID and never creates or changes a blog record.
 
 `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and `OLLAMA_PROXY_TOKEN` remain for the separate Location Intelligence integration; blog automation does not read them.
 
@@ -48,7 +48,7 @@ GITHUB_BRANCH=main
 Open `/admin/blogs` to view daily counts, schedule slot status, Gemini readiness, image-provider status, GitHub configuration, Vercel deployment status, recent runs, and errors. The existing admin-only route name is retained for compatibility:
 
 - `GET /api/blogs/admin/test-llm` — read-only Gemini model metadata check. No content is generated.
-- `GET /api/blogs/admin/test-image` — read-only Gemini image-model and Cloudinary checks; no image is generated or uploaded.
+- `POST /api/blogs/admin/test-image` — real Gemini image-generation and Cloudinary upload readiness test; the probe is reused for up to 24 hours.
 - `GET /api/blogs/admin/deployment` — read-only latest Vercel production deployment check.
 - `GET /api/blogs/admin/stats` — schedule, slot and automation status.
 - `POST /api/blogs/generate` and `/api/blogs/generate-bulk` — admin-only generation operations.

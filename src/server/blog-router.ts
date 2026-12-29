@@ -234,7 +234,7 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
   }
 });
 
-router.get("/admin/test-image", ...admin, async (_request, response) => {
+router.post("/admin/test-image", ...admin, async (_request, response) => {
   const result = await checkBlogImageReadiness();
   response.setHeader("Cache-Control", "no-store");
   return response.json(result);
