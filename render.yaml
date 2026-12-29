@@ -36,7 +36,14 @@ services:
         sync: false
       - key: MORTGAGE_RATE_REFRESH_HOURS
         value: "24"
-      # Ollama is the blog automation LLM provider and requires a reachable backend endpoint.
+      # Gemini is the blog automation LLM provider; the API key is backend-only.
+      - key: AI_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      # Ollama remains a separate Location Intelligence integration only.
       - key: OLLAMA_BASE_URL
         sync: false
       - key: OLLAMA_PROXY_TOKEN

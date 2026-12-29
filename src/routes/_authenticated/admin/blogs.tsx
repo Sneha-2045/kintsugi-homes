@@ -161,12 +161,12 @@ function BlogAutomation() {
     mutationFn: () =>
       api<{
         ok: boolean;
+        provider: string;
+        model: string;
         status: string;
         checkedAt: string;
         latencyMs: number;
         error: string | null;
-        endpointHost: string | null;
-        endpointType: string;
       }>("/api/blogs/admin/test-llm", { method: "GET" }),
   });
   const testImage = useMutation({
@@ -261,9 +261,6 @@ function BlogAutomation() {
                     ? "configured; live connection has not been verified"
                     : "provider configuration is incomplete"}
                 .
-                {testLlm.data?.endpointHost
-                  ? ` Endpoint: ${testLlm.data.endpointHost} (${testLlm.data.endpointType}).`
-                  : ""}
               </p>
               <p className="mt-1 text-sm">
                 GitHub publishing{" "}
@@ -346,6 +343,18 @@ function BlogAutomation() {
                     : "not configured"}
                 </p>
               </div>
+              {testLlm.data ? (
+                <p
+                  className={`mt-2 text-sm ${testLlm.data.ok ? "text-muted-foreground" : "text-destructive"}`}
+                  role="status"
+                >
+                  Gemini readiness: {testLlm.data.status} · {testLlm.data.model} ·{" "}
+                  {testLlm.data.latencyMs} ms
+                  {testLlm.data.error
+                    ? ` · ${testLlm.data.error}`
+                    : " · model metadata verified; no content generated"}
+                </p>
+              ) : null}
               {testImage.data ? (
                 <p
                   className={`mt-2 text-sm ${testImage.data.error ? "text-destructive" : "text-muted-foreground"}`}
@@ -379,7 +388,7 @@ function BlogAutomation() {
                 disabled={testLlm.isPending}
                 onClick={() => testLlm.mutate()}
               >
-                {testLlm.isPending ? "Checking LLM…" : "Check LLM readiness"}
+                {testLlm.isPending ? "Checking Gemini…" : "Check Gemini readiness"}
               </Button>
               <Button
                 variant="outline"

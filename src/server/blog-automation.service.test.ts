@@ -140,7 +140,7 @@ test("scheduled slugs are unique across the three slots on one date", () => {
   assert.throws(() => scheduledBlogSlug("A topic", "bad-slot"), /Invalid scheduled blog key/);
 });
 
-test("legacy Ollama and slug failures recover within the slot's persisted 24-hour window", () => {
+test("legacy provider and slug failures recover within the slot's persisted 24-hour window", () => {
   const error = "E11000 duplicate key error collection: rylestate.blogs index: slug_1";
   assert.equal(
     canRecoverLegacyScheduledFailure(
@@ -169,7 +169,7 @@ test("legacy Ollama and slug failures recover within the slot's persisted 24-hou
 });
 
 for (const trigger of ["startup", "scheduled"] as const) {
-  test(`${trigger} recovery blocks publishing when Ollama is not configured or reachable`, async () => {
+  test(`${trigger} recovery blocks publishing when Gemini is not configured or reachable`, async () => {
     let recoveryCalls = 0;
     const result = await runBlogSlotRecovery(
       trigger,
@@ -179,14 +179,12 @@ for (const trigger of ["startup", "scheduled"] as const) {
       {
         checkLlm: async () => ({
           ok: false,
-          provider: "ollama" as const,
-          model: "llama3.1:8b",
+          provider: "gemini" as const,
+          model: "gemini-4-hydrogen",
           status: "unconfigured" as const,
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
-          error: "OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN are required.",
-          endpointHost: null,
-          endpointType: "not-configured" as const,
+          error: "Set AI_PROVIDER=gemini, GEMINI_API_KEY, and GEMINI_MODEL on the backend.",
         }),
         checkImage: async () => ({
           configured: true,
@@ -215,14 +213,12 @@ for (const trigger of ["startup", "scheduled"] as const) {
       {
         checkLlm: async () => ({
           ok: true,
-          provider: "ollama" as const,
-          model: "llama3.1:8b",
+          provider: "gemini" as const,
+          model: "gemini-4-hydrogen",
           status: "ready" as const,
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
           error: null,
-          endpointHost: "proxy.example.test",
-          endpointType: "hostname" as const,
         }),
         checkImage: async () => ({
           configured: true,
@@ -241,7 +237,7 @@ for (const trigger of ["startup", "scheduled"] as const) {
     assert.equal(recoveryCalls, 0);
   });
 
-  test(`${trigger} recovery proceeds only after Ollama, Replicate and Cloudinary readiness pass`, async () => {
+  test(`${trigger} recovery proceeds only after Gemini, Replicate and Cloudinary readiness pass`, async () => {
     let recoveryCalls = 0;
     const result = await runBlogSlotRecovery(
       trigger,
@@ -251,14 +247,12 @@ for (const trigger of ["startup", "scheduled"] as const) {
       {
         checkLlm: async () => ({
           ok: true,
-          provider: "ollama" as const,
-          model: "llama3.1:8b",
+          provider: "gemini" as const,
+          model: "gemini-4-hydrogen",
           status: "ready" as const,
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
           error: null,
-          endpointHost: "proxy.example.test",
-          endpointType: "hostname" as const,
         }),
         checkImage: async () => ({
           configured: true,
@@ -277,9 +271,9 @@ for (const trigger of ["startup", "scheduled"] as const) {
   });
 }
 
-test("scheduled publishing does not invoke generation while Ollama readiness is false", async () => {
+test("scheduled publishing does not invoke generation while Gemini readiness is false", async () => {
   let publishCalls = 0;
-  let loggedHost: string | null = null;
+  let loggedStatus: string | null = null;
   const result = await runScheduledBlogWhenReady(
     async () => {
       publishCalls += 1;
@@ -287,26 +281,24 @@ test("scheduled publishing does not invoke generation while Ollama readiness is 
     {
       checkLlm: async () => ({
         ok: false,
-        provider: "ollama" as const,
-        model: "llama3.1:8b",
+        provider: "gemini" as const,
+        model: "gemini-4-hydrogen",
         status: "unreachable" as const,
         checkedAt: new Date(0).toISOString(),
         latencyMs: 1,
-        error: "Ollama DNS lookup failed (ENOTFOUND); check the endpoint hostname and DNS.",
-        endpointHost: "ollama.example.test",
-        endpointType: "hostname" as const,
+        error: "Gemini API is unreachable from the backend.",
       }),
       logError: (detail) => {
-        loggedHost = detail.endpointHost;
+        loggedStatus = detail.status;
       },
     },
   );
   assert.deepEqual(result, { ready: false });
   assert.equal(publishCalls, 0);
-  assert.equal(loggedHost, "ollama.example.test");
+  assert.equal(loggedStatus, "unreachable");
 });
 
-test("scheduled publishing resumes only after Ollama's real readiness check succeeds", async () => {
+test("scheduled publishing resumes only after Gemini's real readiness check succeeds", async () => {
   let publishCalls = 0;
   const result = await runScheduledBlogWhenReady(
     async () => {
@@ -316,14 +308,12 @@ test("scheduled publishing resumes only after Ollama's real readiness check succ
     {
       checkLlm: async () => ({
         ok: true,
-        provider: "ollama" as const,
-        model: "llama3.1:8b",
+        provider: "gemini" as const,
+        model: "gemini-4-hydrogen",
         status: "ready" as const,
         checkedAt: new Date(0).toISOString(),
         latencyMs: 1,
         error: null,
-        endpointHost: "ollama.example.test",
-        endpointType: "hostname" as const,
       }),
     },
   );
@@ -343,26 +333,32 @@ test("persistent scheduler execution schema records schedule state and retries",
   assert.equal(run.collection.collectionName, "blogAutomationRuns");
 });
 
-test("Ollama readiness verifies configured model without generating content", async () => {
+test("Gemini readiness verifies configured model without generating content", async () => {
   const result = await checkBlogLlmConnection({
     env: {
-      OLLAMA_BASE_URL: "https://proxy.example.test",
-      OLLAMA_MODEL: "llama3.1:8b",
-      OLLAMA_PROXY_TOKEN: "test-secret-token",
+      AI_PROVIDER: "gemini",
+      GEMINI_API_KEY: "test-secret-key",
+      GEMINI_MODEL: "gemini-4-hydrogen",
     },
     fetcher: (async (input, init) => {
-      assert.equal(String(input), "https://proxy.example.test/api/tags");
+      assert.equal(
+        String(input),
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen",
+      );
       assert.equal(init?.method, "GET");
-      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
-      return Response.json({ models: [{ name: "llama3.1:8b" }] });
+      assert.equal(new Headers(init?.headers).get("x-goog-api-key"), "test-secret-key");
+      return Response.json({
+        name: "models/gemini-4-hydrogen",
+        supportedGenerationMethods: ["generateContent"],
+      });
     }) as typeof fetch,
   });
   assert.equal(result.status, "ready");
   assert.equal(result.ok, true);
-  assert.equal(result.provider, "ollama");
+  assert.equal(result.provider, "gemini");
 });
 
-test("Ollama article generation validates returned content and records stages", async () => {
+test("Gemini article generation validates returned content and records stages", async () => {
   const stages: string[] = [];
   const article = await generateArticleWithLlm(
     "A topic",
@@ -371,22 +367,29 @@ test("Ollama article generation validates returned content and records stages", 
     async (stage) => void stages.push(stage),
     {
       env: {
-        OLLAMA_BASE_URL: "https://proxy.example.test",
-        OLLAMA_MODEL: "llama3.1:8b",
-        OLLAMA_PROXY_TOKEN: "test-secret-token",
+        AI_PROVIDER: "gemini",
+        GEMINI_API_KEY: "test-secret-key",
+        GEMINI_MODEL: "gemini-4-hydrogen",
       },
+      sleep: async () => undefined,
       fetcher: (async (input, init) => {
-        assert.equal(String(input), "https://proxy.example.test/api/chat");
+        assert.equal(
+          String(input),
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+        );
         assert.equal(init?.method, "POST");
-        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
-        const body = JSON.parse(String(init?.body)) as { model: string; format: string };
-        assert.equal(body.model, "llama3.1:8b");
-        assert.equal(body.format, "json");
-        return Response.json({ message: { content: JSON.stringify(validDraft()) } });
+        assert.equal(new Headers(init?.headers).get("x-goog-api-key"), "test-secret-key");
+        const body = JSON.parse(String(init?.body)) as {
+          generationConfig: { responseMimeType: string };
+        };
+        assert.equal(body.generationConfig.responseMimeType, "application/json");
+        return Response.json({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(validDraft()) }] } }],
+        });
       }) as typeof fetch,
     },
   );
   assert.equal(article.slug, "compare-rental-listings-carefully");
-  assert.ok(stages.some((stage) => stage.includes("Ollama article request started")));
-  assert.ok(stages.some((stage) => stage.includes("Ollama article response validated")));
+  assert.ok(stages.some((stage) => stage.includes("Gemini article request started")));
+  assert.ok(stages.some((stage) => stage.includes("Gemini article response validated")));
 });

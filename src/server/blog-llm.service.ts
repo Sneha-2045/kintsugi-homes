@@ -1,122 +1,89 @@
-import { isIP } from "node:net";
+const GEMINI_API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models";
+const REQUEST_TIMEOUT_MS = 180_000;
+const MAX_GENERATION_ATTEMPTS = 3;
 
 export class BlogLlmTransientError extends Error {}
 export class BlogLlmAuthenticationError extends Error {}
 
-export type OllamaEndpointType =
-  | "not-configured"
-  | "invalid"
-  | "loopback"
-  | "private-ip"
-  | "public-ip"
-  | "hostname"
-  | "quick-tunnel";
-
 export type BlogLlmReadiness = {
   ok: boolean;
-  provider: "ollama";
+  provider: "gemini";
   model: string;
-  status:
-    "ready" | "unconfigured" | "unreachable" | "model-missing" | "invalid-response" | "invalid-url";
+  status: "ready" | "unconfigured" | "unreachable" | "model-missing" | "invalid-response";
   checkedAt: string;
   latencyMs: number;
   error: string | null;
-  endpointHost: string | null;
-  endpointType: OllamaEndpointType;
 };
 
-type Dependencies = { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch; now?: () => number };
+type Dependencies = {
+  env?: NodeJS.ProcessEnv;
+  fetcher?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
 
 function config(env: NodeJS.ProcessEnv) {
   return {
-    baseUrl: env["OLLAMA_BASE_URL"]?.trim().replace(/\/+$/, "") || "",
-    model: env["OLLAMA_MODEL"]?.trim() || "",
-    proxyToken: env["OLLAMA_PROXY_TOKEN"]?.trim() || "",
+    provider: env["AI_PROVIDER"]?.trim().toLowerCase() || "",
+    apiKey: env["GEMINI_API_KEY"]?.trim() || "",
+    model: env["GEMINI_MODEL"]?.trim() || "",
   };
-}
-
-function inspectEndpoint(baseUrl: string): {
-  url: URL | null;
-  endpointHost: string | null;
-  endpointType: OllamaEndpointType;
-} {
-  if (!baseUrl) return { url: null, endpointHost: null, endpointType: "not-configured" };
-  try {
-    const url = new URL(baseUrl);
-    if (
-      !["http:", "https:"].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
-    )
-      return { url: null, endpointHost: null, endpointType: "invalid" };
-    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    let endpointType: OllamaEndpointType = "hostname";
-    if (hostname.endsWith(".trycloudflare.com")) {
-      endpointType = "quick-tunnel";
-    } else if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "::1") {
-      endpointType = "loopback";
-    } else if (isIP(hostname) === 4) {
-      const octets = hostname.split(".").map(Number);
-      const isPrivate =
-        octets[0] === 10 ||
-        (octets[0] === 192 && octets[1] === 168) ||
-        (octets[0] === 172 && octets[1]! >= 16 && octets[1]! <= 31) ||
-        (octets[0] === 169 && octets[1] === 254);
-      endpointType = octets[0] === 127 ? "loopback" : isPrivate ? "private-ip" : "public-ip";
-    } else if (isIP(hostname) === 6) {
-      endpointType = /^(fc|fd|fe80)/i.test(hostname) ? "private-ip" : "public-ip";
-    }
-    return { url, endpointHost: url.host, endpointType };
-  } catch {
-    return { url: null, endpointHost: null, endpointType: "invalid" };
-  }
 }
 
 export function isBlogLlmConfigured(env: NodeJS.ProcessEnv = process.env) {
   const current = config(env);
-  return Boolean(current.baseUrl && current.model && current.proxyToken);
+  return current.provider === "gemini" && Boolean(current.apiKey && current.model);
 }
 
-function safeError(error: unknown, env: NodeJS.ProcessEnv) {
-  let message = error instanceof Error ? error.message : "Ollama request failed.";
-  const token = env["OLLAMA_PROXY_TOKEN"]?.trim();
-  if (token) message = message.replaceAll(token, "[redacted]");
-  return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
+function safeProviderError(status: number, body: unknown): never {
+  const envelope = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const details =
+    envelope["error"] && typeof envelope["error"] === "object"
+      ? (envelope["error"] as Record<string, unknown>)
+      : {};
+  const providerStatus = typeof details["status"] === "string" ? details["status"] : "";
+  const reason =
+    providerStatus && /^[A-Z_]{3,40}$/.test(providerStatus) ? `, ${providerStatus}` : "";
+  if (status === 401 || status === 403)
+    throw new BlogLlmAuthenticationError(
+      `Gemini authentication or API permission failed (HTTP ${status}${reason}). Check GEMINI_API_KEY and Google AI Studio access.`,
+    );
+  if (status === 429)
+    throw new BlogLlmTransientError(`Gemini rate limit or quota exhausted (HTTP 429${reason}).`);
+  if ([408, 425, 500, 502, 503, 504].includes(status))
+    throw new BlogLlmTransientError(`Gemini temporarily unavailable (HTTP ${status}${reason}).`);
+  if (status === 404)
+    throw new Error(
+      `Configured Gemini model or API method was not found (HTTP 404${reason}). Verify GEMINI_MODEL is available for this API key.`,
+    );
+  throw new Error(
+    `Gemini request was rejected (HTTP ${status}${reason}). Check the model and request configuration.`,
+  );
 }
 
-function describeNetworkFailure(
-  error: unknown,
-  env: NodeJS.ProcessEnv,
-  endpointType: OllamaEndpointType,
-) {
-  const cause = error instanceof Error ? error.cause : undefined;
-  const code =
-    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
-      ? cause.code
-      : null;
-  if ((code === "ENOTFOUND" || code === "EAI_AGAIN") && endpointType === "quick-tunnel")
-    return `Cloudflare Quick Tunnel DNS lookup failed (${code}); this temporary hostname may have expired or changed. Start a named tunnel and update OLLAMA_BASE_URL.`;
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN")
-    return `Ollama DNS lookup failed (${code}); check the endpoint hostname and DNS.`;
-  if (code === "ECONNREFUSED" && endpointType === "quick-tunnel")
-    return "Cloudflare Quick Tunnel resolved, but the tunnel or local authenticated Ollama proxy refused the connection.";
-  if (code === "ECONNREFUSED")
-    return "Ollama connection was refused; check that the tunnel and authenticated proxy are running.";
-  if (code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT")
-    return "Ollama connection timed out; check Render egress, tunnel health, and proxy reachability.";
-  if (code === "ECONNRESET") return "Ollama connection was reset by the proxy or tunnel.";
-  if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
-    return "Ollama readiness request timed out while checking /api/tags.";
-  return `Ollama request failed: ${safeError(error, env)} Verify HTTPS, DNS, tunnel health, and proxy authentication.`;
+async function responseJson(response: Response): Promise<unknown> {
+  return response.json().catch(() => null);
 }
 
-function modelName(name: string) {
-  return name.includes(":") ? name : `${name}:latest`;
+function readinessResult(
+  model: string,
+  startedAt: number,
+  status: BlogLlmReadiness["status"],
+  error: string | null,
+  now: () => number,
+): BlogLlmReadiness {
+  return {
+    ok: status === "ready",
+    provider: "gemini",
+    model,
+    status,
+    checkedAt: new Date(now()).toISOString(),
+    latencyMs: Math.max(0, now() - startedAt),
+    error,
+  };
 }
 
-/** Read-only model discovery. This GET does not run inference. */
+/** Read-only model metadata check; this does not generate content or consume generation quota. */
 export async function checkBlogLlmReadiness(
   dependencies: Dependencies = {},
 ): Promise<BlogLlmReadiness> {
@@ -124,76 +91,96 @@ export async function checkBlogLlmReadiness(
   const fetcher = dependencies.fetcher ?? fetch;
   const now = dependencies.now ?? Date.now;
   const current = config(env);
-  const endpoint = inspectEndpoint(current.baseUrl);
-  const start = now();
-  const finish = (
-    status: BlogLlmReadiness["status"],
-    error: string | null = null,
-  ): BlogLlmReadiness => ({
-    ok: status === "ready",
-    provider: "ollama",
-    model: current.model,
-    status,
-    checkedAt: new Date(now()).toISOString(),
-    latencyMs: Math.max(0, now() - start),
-    error,
-    endpointHost: endpoint.endpointHost,
-    endpointType: endpoint.endpointType,
-  });
+  const startedAt = now();
+  const finish = (status: BlogLlmReadiness["status"], error: string | null = null) =>
+    readinessResult(current.model, startedAt, status, error, now);
 
-  if (!current.baseUrl || !current.model || !current.proxyToken)
+  if (current.provider !== "gemini" || !current.apiKey || !current.model)
     return finish(
       "unconfigured",
-      "OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN are required.",
+      "Set AI_PROVIDER=gemini, GEMINI_API_KEY, and GEMINI_MODEL on the backend.",
     );
-  if (!endpoint.url)
-    return finish(
-      "invalid-url",
-      "OLLAMA_BASE_URL must be a valid HTTP or HTTPS base URL without embedded credentials or query parameters.",
-    );
-  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "loopback")
-    return finish(
-      "invalid-url",
-      "Render cannot reach Ollama through localhost on a developer Mac; use a reachable HTTPS tunnel or hosted proxy.",
-    );
-  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "quick-tunnel")
-    return finish(
-      "invalid-url",
-      "Cloudflare Quick Tunnel hostnames are temporary and are not accepted for production; configure a named tunnel with a stable HTTPS hostname.",
-    );
-  if (env["NODE_ENV"] === "production" && endpoint.url.protocol !== "https:")
-    return finish("invalid-url", "Production OLLAMA_BASE_URL must use HTTPS.");
 
   try {
-    const response = await fetcher(`${current.baseUrl}/api/tags`, {
+    const response = await fetcher(`${GEMINI_API_ROOT}/${encodeURIComponent(current.model)}`, {
       method: "GET",
-      headers: { Authorization: `Bearer ${current.proxyToken}` },
+      headers: { "x-goog-api-key": current.apiKey },
       signal: AbortSignal.timeout(15_000),
     });
-    if (response.status === 401 || response.status === 403)
-      return finish("unreachable", `Ollama proxy authentication failed (HTTP ${response.status}).`);
-    if (response.status === 404 || response.status === 405)
+    const body = await responseJson(response);
+    if (!response.ok) {
+      if (response.status === 404)
+        return finish(
+          "model-missing",
+          "Gemini could not find the configured model. Verify GEMINI_MODEL and model access.",
+        );
+      if (response.status === 401 || response.status === 403)
+        return finish(
+          "unreachable",
+          `Gemini authentication or API permission failed (HTTP ${response.status}).`,
+        );
+      if (response.status === 429)
+        return finish(
+          "unreachable",
+          "Gemini rate limit or quota exhausted (HTTP 429). Try again after quota is available.",
+        );
+      return finish("unreachable", `Gemini model check returned HTTP ${response.status}.`);
+    }
+    if (!body || typeof body !== "object")
+      return finish("invalid-response", "Gemini returned invalid model metadata.");
+    const metadata = body as Record<string, unknown>;
+    const methods = metadata["supportedGenerationMethods"];
+    if (typeof metadata["name"] !== "string" || !Array.isArray(methods))
       return finish(
-        "unreachable",
-        `Ollama API-path failure: GET /api/tags returned HTTP ${response.status}; check that OLLAMA_BASE_URL is the Ollama API root and the proxy forwards /api/tags.`,
+        "invalid-response",
+        "Gemini model metadata is missing its name or supported methods.",
       );
-    if (!response.ok)
-      return finish("unreachable", `Ollama model listing returned HTTP ${response.status}.`);
-    const body: unknown = await response.json().catch(() => null);
-    if (!body || typeof body !== "object" || !("models" in body) || !Array.isArray(body.models))
-      return finish("invalid-response", "Ollama returned an invalid model listing.");
-    const available = body.models.some((entry: unknown) => {
-      if (!entry || typeof entry !== "object") return false;
-      return ["name", "model"].some((key) => {
-        const value = (entry as Record<string, unknown>)[key];
-        return typeof value === "string" && modelName(value) === modelName(current.model);
-      });
-    });
-    if (!available)
-      return finish("model-missing", "Configured model was not found in Ollama's model listing.");
+    if (!methods.includes("generateContent"))
+      return finish("model-missing", "Configured Gemini model does not support generateContent.");
     return finish("ready");
   } catch (error) {
-    return finish("unreachable", describeNetworkFailure(error, env, endpoint.endpointType));
+    const name = error instanceof Error ? error.name : "";
+    if (name === "TimeoutError" || name === "AbortError")
+      return finish("unreachable", "Gemini model readiness request timed out.");
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code =
+      cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+        ? cause.code
+        : "";
+    if (code === "ENOTFOUND" || code === "EAI_AGAIN")
+      return finish("unreachable", `Gemini DNS lookup failed (${code}).`);
+    if (code === "ECONNREFUSED" || code === "ECONNRESET" || code === "ETIMEDOUT")
+      return finish("unreachable", `Gemini connection failed (${code}).`);
+    return finish("unreachable", "Gemini API is unreachable from the backend.");
+  }
+}
+
+function extractCandidateText(body: unknown) {
+  if (!body || typeof body !== "object") return "";
+  const candidates = (body as Record<string, unknown>)["candidates"];
+  if (!Array.isArray(candidates) || !candidates[0] || typeof candidates[0] !== "object") return "";
+  const content = (candidates[0] as Record<string, unknown>)["content"];
+  if (!content || typeof content !== "object") return "";
+  const parts = (content as Record<string, unknown>)["parts"];
+  if (!Array.isArray(parts)) return "";
+  return parts
+    .map((part) =>
+      part && typeof part === "object" ? (part as Record<string, unknown>)["text"] : "",
+    )
+    .filter((part): part is string => typeof part === "string")
+    .join("")
+    .trim();
+}
+
+function parseGeneratedJson(text: string) {
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    throw new BlogLlmTransientError("Gemini returned invalid JSON article content.");
   }
 }
 
@@ -204,73 +191,54 @@ export async function generateBlogJson(
 ) {
   const env = dependencies.env ?? process.env;
   const fetcher = dependencies.fetcher ?? fetch;
+  const sleep =
+    dependencies.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const current = config(env);
-  const endpoint = inspectEndpoint(current.baseUrl);
-  if (!current.baseUrl || !current.model || !current.proxyToken)
+  if (current.provider !== "gemini" || !current.apiKey || !current.model)
     throw new Error(
-      "Ollama blog generation is not configured. Set OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN on the backend.",
+      "Gemini blog generation is not configured. Set AI_PROVIDER=gemini, GEMINI_API_KEY, and GEMINI_MODEL on the backend.",
     );
-  if (!endpoint.url)
-    throw new Error(
-      "OLLAMA_BASE_URL must be a valid HTTP or HTTPS base URL without embedded credentials or query parameters.",
-    );
-  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "loopback")
-    throw new Error(
-      "Render cannot reach Ollama through localhost on a developer Mac; use a reachable HTTPS tunnel or hosted proxy.",
-    );
-  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "quick-tunnel")
-    throw new Error(
-      "Cloudflare Quick Tunnel hostnames are temporary and are not accepted for production; configure a named tunnel with a stable HTTPS hostname.",
-    );
-  if (env["NODE_ENV"] === "production" && endpoint.url.protocol !== "https:")
-    throw new Error("Production OLLAMA_BASE_URL must use HTTPS.");
-  try {
-    const response = await fetcher(`${current.baseUrl}/api/chat`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${current.proxyToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: current.model,
-        stream: false,
-        format: "json",
-        options: { temperature: 0.55, num_ctx: 8192 },
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(300_000),
-    });
-    if (response.status === 401 || response.status === 403)
-      throw new BlogLlmAuthenticationError(
-        `Ollama proxy authentication failed (HTTP ${response.status}). Check OLLAMA_PROXY_TOKEN and proxy authorization configuration.`,
-      );
-    if ([408, 425, 429, 500, 502, 503, 504].includes(response.status))
-      throw new BlogLlmTransientError(`Ollama returned HTTP ${response.status}.`);
-    if (response.status === 404 || response.status === 405)
-      throw new Error(
-        `Ollama API-path failure: POST /api/chat returned HTTP ${response.status}; verify that the proxy forwards the Ollama chat API path.`,
-      );
-    if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`);
-    const envelope = (await response.json()) as { message?: { content?: unknown } };
-    const content = envelope.message?.content;
-    if (typeof content !== "string" || !content.trim())
-      throw new BlogLlmTransientError("Ollama returned no article content.");
+
+  const url = `${GEMINI_API_ROOT}/${encodeURIComponent(current.model)}:generateContent`;
+  const requestBody = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.55,
+      maxOutputTokens: 12_000,
+    },
+  });
+
+  for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt += 1) {
     try {
-      return JSON.parse(content) as unknown;
-    } catch {
-      throw new BlogLlmTransientError("Ollama returned invalid JSON article content.");
+      const response = await fetcher(url, {
+        method: "POST",
+        headers: { "x-goog-api-key": current.apiKey, "Content-Type": "application/json" },
+        body: requestBody,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const body = await responseJson(response);
+      if (!response.ok) safeProviderError(response.status, body);
+      const text = extractCandidateText(body);
+      if (!text) throw new BlogLlmTransientError("Gemini returned no article content.");
+      return parseGeneratedJson(text);
+    } catch (error) {
+      const transient =
+        error instanceof BlogLlmTransientError ||
+        error instanceof TypeError ||
+        (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name));
+      if (!transient) throw error;
+      if (attempt === MAX_GENERATION_ATTEMPTS) {
+        if (error instanceof BlogLlmTransientError) throw error;
+        if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
+          throw new BlogLlmTransientError(
+            "Gemini generation request timed out after bounded retries.",
+          );
+        throw new BlogLlmTransientError("Gemini network request failed after bounded retries.");
+      }
+      await sleep(500 * 2 ** (attempt - 1));
     }
-  } catch (error) {
-    if (error instanceof BlogLlmAuthenticationError || error instanceof BlogLlmTransientError)
-      throw error;
-    if (
-      error instanceof TypeError ||
-      (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
-    )
-      throw new BlogLlmTransientError(describeNetworkFailure(error, env, endpoint.endpointType));
-    throw error;
   }
+  throw new BlogLlmTransientError("Gemini generation attempts were exhausted.");
 }

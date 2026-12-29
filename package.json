@@ -15,6 +15,7 @@
     "build:vercel": "NITRO_PRESET=vercel vite build",
     "start": "npm run start:node",
     "start:node": "node --env-file-if-exists=.env --experimental-strip-types --experimental-transform-types scripts/express-server.mjs",
+    "ollama:proxy": "node --env-file-if-exists=.env scripts/ollama-auth-proxy.mjs",
     "build": "npm run build:vercel",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
@@ -29,6 +30,7 @@
     "test:ai-services": "node --experimental-strip-types --experimental-transform-types --test src/server/property-service.test.ts",
     "test:chat-assistant": "node --experimental-strip-types --experimental-transform-types --test src/server/chat-assistant.service.test.ts src/server/property-service.test.ts src/lib/investment-calculators.test.ts",
     "test:blog-automation": "node --experimental-strip-types --experimental-transform-types --test src/server/blog-automation.service.test.ts src/server/blog-llm.service.test.ts src/server/blog-images.service.test.ts src/server/blog-deployment.service.test.ts src/server/blog-github.service.test.ts src/server/blog-retry-policy.test.ts src/server/blog-router.test.ts",
+    "test:ollama-proxy": "node --test scripts/ollama-auth-proxy.test.mjs",
     "test:investment-calculators": "node --experimental-strip-types --test src/lib/investment-calculators.test.ts",
     "test:concierge": "node --experimental-strip-types --experimental-transform-types --test src/server/concierge.test.ts scripts/concierge-ui.test.mjs",
     "prepare:concierge": "node --experimental-strip-types --experimental-transform-types scripts/prepare-concierge-model.mjs"

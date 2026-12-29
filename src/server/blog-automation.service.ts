@@ -147,6 +147,7 @@ function setting(name: string, fallback: string) {
 function safeErrorMessage(error: unknown, limit = 500) {
   const raw = error instanceof Error ? error.message : "Unknown error";
   return [
+    "GEMINI_API_KEY",
     "OLLAMA_PROXY_TOKEN",
     "GITHUB_TOKEN",
     "REPLICATE_API_TOKEN",
@@ -385,14 +386,14 @@ export async function generateArticleWithLlm(
   logStage?: GenerationStageLogger,
   dependencies?: Parameters<typeof generateBlogJson>[2],
 ) {
-  await logStage?.("Ollama article request started");
+  await logStage?.("Gemini article request started");
   const response = await generateBlogJson(
     "You write careful, original, evergreen educational housing articles for Rylestate. Return only valid JSON. Never state rental statistics, property prices, market trends, mortgage rates, current events, laws, legal rules, deadlines, financial facts, or exact numerical requirements. Do not include digits, percentages, currency amounts, years, or external URLs. Do not present legal, tax, mortgage, or investment advice. Clearly label hypothetical scenarios as illustrative and assumption-based. Do not promise savings or returns. Use Markdown with ## H2 and ### H3 headings, an introduction, detailed sections, practical tips, a conclusion, and 5 to 7 FAQs in the JSON field. Do not include an H1 because the page renders the title as H1. Aim for 1000 to 1300 article words.",
     `Create a unique article. Category: ${category}. Topic: ${topic}. Avoid repeating these recent topics: ${priorTopics.join("; ")}. Existing Rylestate routes may be linked only when useful: /properties, /us-properties, /tools/rental-affordability-calculator, /tools/rental-yield-calculator, /tools/property-roi-calculator, /tools/mortgage-calculator, /rent-rewards, /articles. Return JSON with title, slug, content, excerpt, category, tags, metaTitle, metaDescription, keywords, featuredImageDescription, imageAlt, faqs [{question,answer}], and sources. Do not invent source URLs.`,
     dependencies,
   );
   const article = validateGeneratedArticle(response);
-  await logStage?.("Ollama article response validated");
+  await logStage?.("Gemini article response validated");
   return article;
 }
 
@@ -862,7 +863,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
           slug: publishedSlug,
           status: "generating",
           publishedAt,
-          generationMethod: `ollama:${setting("OLLAMA_MODEL", "llama3.1:8b")}`,
+          generationMethod: `gemini:${setting("GEMINI_MODEL", "gemini-4-hydrogen")}`,
           generationError: null,
           githubCommitStatus: existingDraft?.githubCommitStatus ?? "pending",
           githubCommitAttempts: existingDraft?.githubCommitAttempts ?? 0,
@@ -970,7 +971,9 @@ export function canRecoverLegacyScheduledFailure(
   }
   return (
     withinRetryWindow &&
-    /ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(error ?? "")
+    /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
+      error ?? "",
+    )
   );
 }
 
@@ -1125,7 +1128,7 @@ export async function generateScheduledBlog(now = new Date()) {
       );
     }
   });
-  return gated.ready ? gated.result : { skipped: true, reason: "ollama-not-ready" };
+  return gated.ready ? gated.result : { skipped: true, reason: "llm-not-ready" };
 }
 
 export async function runScheduledBlogWhenReady<T>(
@@ -1140,13 +1143,11 @@ export async function runScheduledBlogWhenReady<T>(
     (
       dependencies.logError ??
       ((detail) =>
-        console.error("[blog-automation] Scheduled publication is blocked until Ollama is ready", {
+        console.error("[blog-automation] Scheduled publication is blocked until Gemini is ready", {
           provider: detail.provider,
           model: detail.model,
           status: detail.status,
           error: detail.error,
-          endpointHost: detail.endpointHost,
-          endpointType: detail.endpointType,
         }))
     )(llm);
     return { ready: false };
@@ -1158,8 +1159,6 @@ type BlogRecoveryReadiness = {
   llmReady: boolean;
   llmStatus: string;
   llmError: string | null;
-  llmEndpointHost: string | null;
-  llmEndpointType: string;
   imageProvider: string;
   imageStorage: string;
   imageError: string | null;
@@ -1182,8 +1181,6 @@ export async function runBlogSlotRecovery(
     llmReady: llm.ok,
     llmStatus: llm.status,
     llmError: llm.error,
-    llmEndpointHost: llm.endpointHost,
-    llmEndpointType: llm.endpointType,
     imageProvider: image.providerConnection,
     imageStorage: image.storageConnection,
     imageError: image.error,
@@ -1412,15 +1409,13 @@ export async function startBlogAutomation() {
   console.info("[blog-automation] Scheduler started", {
     times,
     timeZone,
-    provider: "ollama",
-    model: setting("OLLAMA_MODEL", "not configured"),
+    provider: "gemini",
+    model: setting("GEMINI_MODEL", "not configured"),
     llmConfigured: isBlogLlmConfigured(),
     llmReady: llmReadiness.ok,
     llmStatus: llmReadiness.status,
     llmError: llmReadiness.error,
     llmLatencyMs: llmReadiness.latencyMs,
-    llmEndpointHost: llmReadiness.endpointHost,
-    llmEndpointType: llmReadiness.endpointType,
     githubConfigured: isGitHubConfigured(),
   });
   activeSchedulerJobs = jobs;

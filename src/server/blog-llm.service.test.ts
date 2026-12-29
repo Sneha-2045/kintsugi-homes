@@ -9,168 +9,139 @@ import {
 } from "./blog-llm.service.ts";
 
 const env = {
-  OLLAMA_BASE_URL: "https://ollama-proxy.example.test",
-  OLLAMA_MODEL: "llama3.1:8b",
-  OLLAMA_PROXY_TOKEN: "mock-secret",
+  AI_PROVIDER: "gemini",
+  GEMINI_API_KEY: "mock-secret-key",
+  GEMINI_MODEL: "gemini-4-hydrogen",
 };
 
-test("Ollama is selected and missing configuration blocks publishing", async () => {
+test("Gemini is selected and missing or wrong-provider configuration blocks generation", async () => {
   const result = await checkBlogLlmReadiness({ env: {} });
-  assert.equal(result.provider, "ollama");
+  assert.equal(result.provider, "gemini");
   assert.equal(result.status, "unconfigured");
   assert.equal(result.ok, false);
   assert.equal(isBlogLlmConfigured({}), false);
+  assert.equal(isBlogLlmConfigured({ ...env, AI_PROVIDER: "ollama" }), false);
   await assert.rejects(
     generateBlogJson("system", "user", { env: {} }),
-    /Ollama blog generation is not configured/,
+    /Gemini blog generation is not configured/,
   );
 });
 
-test("Ollama configuration requires its backend URL, model and proxy token", () => {
+test("Gemini configuration requires provider, backend API key, and model", () => {
   assert.equal(isBlogLlmConfigured(env), true);
-  assert.equal(isBlogLlmConfigured({ ...env, OLLAMA_BASE_URL: "  " }), false);
-  assert.equal(isBlogLlmConfigured({ ...env, OLLAMA_MODEL: "  " }), false);
-  assert.equal(isBlogLlmConfigured({ ...env, OLLAMA_PROXY_TOKEN: "  " }), false);
+  assert.equal(isBlogLlmConfigured({ ...env, AI_PROVIDER: " " }), false);
+  assert.equal(isBlogLlmConfigured({ ...env, GEMINI_API_KEY: " " }), false);
+  assert.equal(isBlogLlmConfigured({ ...env, GEMINI_MODEL: " " }), false);
 });
 
-test("Ollama readiness uses GET /api/tags and verifies llama3.1:8b without generation", async () => {
+test("read-only readiness gets configured model metadata and confirms generateContent support", async () => {
   const result = await checkBlogLlmReadiness({
     env,
     fetcher: (async (input, init) => {
-      assert.equal(String(input), "https://ollama-proxy.example.test/api/tags");
+      assert.equal(
+        String(input),
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen",
+      );
       assert.equal(init?.method, "GET");
-      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer mock-secret");
-      return Response.json({ models: [{ name: "llama3.1:8b", model: "llama3.1:8b" }] });
+      assert.equal(new Headers(init?.headers).get("x-goog-api-key"), env.GEMINI_API_KEY);
+      assert.equal(String(init?.signal), "[object AbortSignal]");
+      return Response.json({
+        name: "models/gemini-4-hydrogen",
+        supportedGenerationMethods: ["generateContent"],
+      });
     }) as typeof fetch,
   });
-  assert.equal(result.provider, "ollama");
-  assert.equal(result.model, "llama3.1:8b");
+  assert.equal(result.provider, "gemini");
+  assert.equal(result.model, "gemini-4-hydrogen");
   assert.equal(result.status, "ready");
   assert.equal(result.ok, true);
 });
 
-test("Ollama readiness catches missing models, malformed responses and network failures", async () => {
-  const missing = await checkBlogLlmReadiness({
-    env,
-    fetcher: (async () => Response.json({ models: [{ name: "other-model" }] })) as typeof fetch,
-  });
-  assert.equal(missing.status, "model-missing");
+test("Gemini readiness reports invalid metadata, unavailable model, auth, quota, timeout, and network safely", async () => {
   const invalid = await checkBlogLlmReadiness({
     env,
-    fetcher: (async () => Response.json({ invalid: true })) as typeof fetch,
+    fetcher: (async () => Response.json({ name: 7 })) as typeof fetch,
   });
   assert.equal(invalid.status, "invalid-response");
-  const unreachable = await checkBlogLlmReadiness({
+  const unsupported = await checkBlogLlmReadiness({
     env,
-    fetcher: (async () => {
-      throw new TypeError(`fetch failed ${env.OLLAMA_PROXY_TOKEN}`);
-    }) as typeof fetch,
+    fetcher: (async () =>
+      Response.json({
+        name: "models/gemini-4-hydrogen",
+        supportedGenerationMethods: ["embedContent"],
+      })) as typeof fetch,
   });
-  assert.equal(unreachable.status, "unreachable");
-  assert.equal(unreachable.error?.includes(env.OLLAMA_PROXY_TOKEN), false);
-  assert.equal(unreachable.endpointHost, "ollama-proxy.example.test");
-  const dnsFailure = await checkBlogLlmReadiness({
+  assert.equal(unsupported.status, "model-missing");
+  const missing = await checkBlogLlmReadiness({
     env,
-    fetcher: (async () => {
-      throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
-    }) as typeof fetch,
+    fetcher: (async () => new Response("not found", { status: 404 })) as typeof fetch,
   });
-  assert.match(dnsFailure.error ?? "", /DNS lookup failed \(ENOTFOUND\)/);
-  const expiredQuickTunnel = await checkBlogLlmReadiness({
-    env: {
-      ...env,
-      OLLAMA_BASE_URL: "https://sample-temporary.trycloudflare.com",
-    },
-    fetcher: (async () => {
-      throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
-    }) as typeof fetch,
+  assert.equal(missing.status, "model-missing");
+  const auth = await checkBlogLlmReadiness({
+    env,
+    fetcher: (async () => new Response("forbidden", { status: 403 })) as typeof fetch,
   });
-  assert.equal(expiredQuickTunnel.endpointType, "quick-tunnel");
-  assert.match(expiredQuickTunnel.error ?? "", /temporary hostname may have expired or changed/);
+  assert.equal(auth.status, "unreachable");
+  assert.match(auth.error ?? "", /HTTP 403/);
+  const quota = await checkBlogLlmReadiness({
+    env,
+    fetcher: (async () => new Response("quota", { status: 429 })) as typeof fetch,
+  });
+  assert.match(quota.error ?? "", /quota exhausted/);
   const timeout = await checkBlogLlmReadiness({
     env,
     fetcher: (async () => {
       throw new DOMException("timed out", "TimeoutError");
     }) as typeof fetch,
   });
-  assert.match(timeout.error ?? "", /timed out while checking \/api\/tags/);
-});
-
-test("Ollama readiness diagnoses invalid URLs and blocks Render localhost endpoints", async () => {
-  const invalid = await checkBlogLlmReadiness({ env: { ...env, OLLAMA_BASE_URL: "not a URL" } });
-  assert.equal(invalid.status, "invalid-url");
-  assert.equal(invalid.endpointType, "invalid");
-
-  let fetchCalls = 0;
-  const loopback = await checkBlogLlmReadiness({
-    env: { ...env, NODE_ENV: "production", OLLAMA_BASE_URL: "http://127.0.0.1:11434" },
-    fetcher: (async () => {
-      fetchCalls += 1;
-      return Response.json({ models: [{ name: "llama3.1:8b" }] });
-    }) as typeof fetch,
-  });
-  assert.equal(loopback.status, "invalid-url");
-  assert.equal(loopback.endpointHost, "127.0.0.1:11434");
-  assert.equal(loopback.endpointType, "loopback");
-  assert.match(loopback.error ?? "", /cannot reach Ollama through localhost/);
-  assert.equal(fetchCalls, 0);
-
-  const temporaryTunnel = await checkBlogLlmReadiness({
-    env: {
-      ...env,
-      NODE_ENV: "production",
-      OLLAMA_BASE_URL: "https://sample-temporary.trycloudflare.com",
-    },
-    fetcher: (async () => {
-      fetchCalls += 1;
-      return Response.json({ models: [{ name: "llama3.1:8b" }] });
-    }) as typeof fetch,
-  });
-  assert.equal(temporaryTunnel.status, "invalid-url");
-  assert.equal(temporaryTunnel.endpointType, "quick-tunnel");
-  assert.match(temporaryTunnel.error ?? "", /not accepted for production/);
-  assert.equal(fetchCalls, 0);
-});
-
-test("Ollama readiness reports API path failures separately", async () => {
-  const result = await checkBlogLlmReadiness({
+  assert.match(timeout.error ?? "", /timed out/);
+  const dns = await checkBlogLlmReadiness({
     env,
-    fetcher: (async (input) => {
-      assert.equal(String(input), "https://ollama-proxy.example.test/api/tags");
-      return new Response("not found", { status: 404 });
+    fetcher: (async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
     }) as typeof fetch,
   });
-  assert.equal(result.status, "unreachable");
-  assert.match(result.error ?? "", /API-path failure: GET \/api\/tags returned HTTP 404/);
+  assert.match(dns.error ?? "", /DNS lookup failed \(ENOTFOUND\)/);
 });
 
-test("Ollama article generation posts authenticated JSON chat requests and parses content", async () => {
-  const result = await generateBlogJson("system", "user", {
+test("Gemini generation uses the documented generateContent REST shape and parses JSON", async () => {
+  let requests = 0;
+  const result = await generateBlogJson("system prompt", "user prompt", {
     env,
+    sleep: async () => undefined,
     fetcher: (async (input, init) => {
-      assert.equal(String(input), "https://ollama-proxy.example.test/api/chat");
-      assert.equal(init?.method, "POST");
-      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer mock-secret");
-      const body = JSON.parse(String(init?.body)) as {
-        model: string;
-        format: string;
-        stream: boolean;
-        messages: Array<{ content: string }>;
-      };
-      assert.equal(body.model, "llama3.1:8b");
-      assert.equal(body.format, "json");
-      assert.equal(body.stream, false);
-      assert.deepEqual(
-        body.messages.map(({ content }) => content),
-        ["system", "user"],
+      requests += 1;
+      assert.equal(
+        String(input),
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
       );
-      return Response.json({ message: { content: '{"title":"A guide"}' } });
+      assert.equal(init?.method, "POST");
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("x-goog-api-key"), env.GEMINI_API_KEY);
+      assert.equal(headers.get("content-type"), "application/json");
+      const body = JSON.parse(String(init?.body)) as {
+        systemInstruction: { parts: Array<{ text: string }> };
+        contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+        generationConfig: {
+          responseMimeType: string;
+          temperature: number;
+          maxOutputTokens: number;
+        };
+      };
+      assert.deepEqual(body.systemInstruction.parts, [{ text: "system prompt" }]);
+      assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: "user prompt" }] }]);
+      assert.equal(body.generationConfig.responseMimeType, "application/json");
+      assert.equal(body.generationConfig.temperature, 0.55);
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: '{"title":"A guide"}' }] } }],
+      });
     }) as typeof fetch,
   });
   assert.deepEqual(result, { title: "A guide" });
+  assert.equal(requests, 1);
 });
 
-test("Ollama auth failures are permanent and temporary failures remain retryable", async () => {
+test("Gemini invalid keys are permanent; rate limits retry with exponential delay", async () => {
   await assert.rejects(
     generateBlogJson("system", "user", {
       env,
@@ -178,24 +149,62 @@ test("Ollama auth failures are permanent and temporary failures remain retryable
     }),
     (error: unknown) => error instanceof BlogLlmAuthenticationError,
   );
-  await assert.rejects(
-    generateBlogJson("system", "user", {
-      env,
-      fetcher: (async () => new Response("Unavailable", { status: 503 })) as typeof fetch,
-    }),
-    (error: unknown) => error instanceof BlogLlmTransientError,
-  );
+  let calls = 0;
+  const delays: number[] = [];
+  const result = await generateBlogJson("system", "user", {
+    env,
+    sleep: async (ms) => void delays.push(ms),
+    fetcher: (async () => {
+      calls += 1;
+      if (calls < 3)
+        return new Response(
+          JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED" } }),
+          { status: 429 },
+        );
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: '{"title":"Recovered"}' }] } }],
+      });
+    }) as typeof fetch,
+  });
+  assert.deepEqual(result, { title: "Recovered" });
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [500, 1000]);
 });
 
-test("Ollama generation identifies a proxy that does not forward /api/chat", async () => {
+test("Gemini retries temporary network failures but rejects empty or malformed content safely", async () => {
+  let networkCalls = 0;
   await assert.rejects(
     generateBlogJson("system", "user", {
       env,
-      fetcher: (async (input) => {
-        assert.equal(String(input), "https://ollama-proxy.example.test/api/chat");
-        return new Response("not found", { status: 404 });
+      sleep: async () => undefined,
+      fetcher: (async () => {
+        networkCalls += 1;
+        throw new TypeError("fetch failed mock-secret-key");
       }) as typeof fetch,
     }),
-    /API-path failure: POST \/api\/chat returned HTTP 404/,
+    (error: unknown) =>
+      error instanceof BlogLlmTransientError && !error.message.includes(env.GEMINI_API_KEY),
+  );
+  assert.equal(networkCalls, 3);
+  await assert.rejects(
+    generateBlogJson("system", "user", {
+      env,
+      sleep: async () => undefined,
+      fetcher: (async () => Response.json({ candidates: [] })) as typeof fetch,
+    }),
+    (error: unknown) =>
+      error instanceof BlogLlmTransientError && /no article content/.test(error.message),
+  );
+  await assert.rejects(
+    generateBlogJson("system", "user", {
+      env,
+      sleep: async () => undefined,
+      fetcher: (async () =>
+        Response.json({
+          candidates: [{ content: { parts: [{ text: "not-json" }] } }],
+        })) as typeof fetch,
+    }),
+    (error: unknown) =>
+      error instanceof BlogLlmTransientError && /invalid JSON/.test(error.message),
   );
 });

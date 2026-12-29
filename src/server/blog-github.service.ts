@@ -30,7 +30,7 @@ type CommitFile = (blog: GitHubBlog) => Promise<GitHubCommitResult>;
 
 function safeGitHubError(error: unknown) {
   let message = error instanceof Error ? error.message : "Unknown GitHub error.";
-  for (const name of ["GITHUB_TOKEN", "OLLAMA_PROXY_TOKEN"]) {
+  for (const name of ["GITHUB_TOKEN", "GEMINI_API_KEY", "OLLAMA_PROXY_TOKEN"]) {
     const token = process.env[name]?.trim();
     if (token) message = message.replaceAll(token, "[redacted]");
   }

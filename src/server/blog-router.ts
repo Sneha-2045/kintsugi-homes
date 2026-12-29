@@ -189,8 +189,8 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
         };
       }),
       llm: {
-        provider: "ollama",
-        model: process.env["OLLAMA_MODEL"]?.trim() || "not configured",
+        provider: "gemini",
+        model: process.env["GEMINI_MODEL"]?.trim() || "not configured",
         configured: isBlogLlmConfigured(),
       },
       scheduler: {

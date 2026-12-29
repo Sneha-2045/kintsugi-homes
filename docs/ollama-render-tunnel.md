@@ -1,88 +1,104 @@
-# Secure Ollama access from Render
+# Rylestate Location Intelligence Ollama proxy
 
-The blog backend talks to Ollama using `GET /api/tags` for readiness and
-`POST /api/chat` for generation. Both requests include
-`Authorization: Bearer ${OLLAMA_PROXY_TOKEN}`. A MacBook's `localhost` and
-private LAN address are not reachable from a Render service. The Render
-endpoint must be an HTTPS hostname that routes to an authenticated proxy.
-Do not use a `trycloudflare.com` Quick Tunnel for production: its hostname is
-random, changes when a new quick tunnel is created, and only works while that
-connector process remains online ([Cloudflare Quick Tunnel limits](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)). Use a named tunnel and a published hostname on a domain in Cloudflare ([named tunnel setup](https://developers.cloudflare.com/tunnel/get-started/)).
+Rylestate Location Intelligence reads `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and
+`OLLAMA_PROXY_TOKEN`. It performs authenticated `GET /api/tags` checks and
+`POST /api/chat` generation requests. The local proxy added in
+`scripts/ollama-auth-proxy.mjs` listens only on `127.0.0.1:11435`, validates
+the Bearer token, and forwards only those two paths to Ollama at
+`127.0.0.1:11434`. It also relays Ollama chat streaming responses.
 
-## MacBook with Cloudflare Tunnel and Caddy
+## Start Ollama
 
-This keeps Ollama bound to loopback, opens no inbound router ports, adds HTTPS
-at Cloudflare's tunnel edge, and requires the existing bearer token at a local
-reverse proxy before forwarding either supported API path.
+Keep Ollama on loopback and confirm the expected model is present:
 
-1. Keep Ollama bound to the Mac only:
+```sh
+OLLAMA_HOST=127.0.0.1:11434 ollama serve
+ollama pull llama3.1:8b
+curl -sS http://127.0.0.1:11434/api/tags
+```
 
-   ```sh
-   OLLAMA_HOST=127.0.0.1:11434 ollama serve
-   ollama pull llama3.1:8b
-   ```
+The `curl` request is local only. Ollama's port `11434` must not be published
+through Cloudflare or opened on the router.
 
-2. Install Caddy and `cloudflared` on the Mac. Create a named Cloudflare Tunnel
-   in the Cloudflare dashboard and choose a hostname on a domain in that
-   account, such as `ollama.example.com`.
+## Start the Rylestate proxy
 
-3. Create a long random bearer token (for example, `openssl rand -hex 32`).
-   Store the same value as `OLLAMA_PROXY_TOKEN` in the Render backend and in
-   the Mac process environment used to start Caddy. Do not put it in Git, a
-   Caddyfile, a URL, or a command argument.
+`OLLAMA_PROXY_TOKEN` must be a strong random value of at least 32 characters;
+use a 64-character value from `openssl rand -hex 32`. Configure the same value
+in Render and in the local proxy process. Do not commit it or include it in a
+command argument.
 
-4. Save this Caddy configuration as `Caddyfile` on the Mac:
+In a macOS zsh terminal, enter the token without echoing it, then start the
+proxy:
 
-   ```caddyfile
-   http://127.0.0.1:8787 {
-       @authorized {
-           path /api/tags /api/chat
-           header Authorization "Bearer {$OLLAMA_PROXY_TOKEN}"
-       }
-       handle @authorized {
-           reverse_proxy 127.0.0.1:11434
-       }
-       handle /api/* {
-           respond "Unauthorized" 401
-       }
-       handle {
-           respond "Not found" 404
-       }
-   }
-   ```
+```zsh
+read -r -s "OLLAMA_PROXY_TOKEN?Enter the same secret configured in Render: "
+print
+export OLLAMA_PROXY_TOKEN
+npm run ollama:proxy
+```
 
-   Validate it locally with `caddy validate --config ./Caddyfile`, then run
-   Caddy with `OLLAMA_PROXY_TOKEN` in its environment. Confirm an unauthenticated
-   request to local `/api/tags` returns 401 and the authenticated request
-   returns the Ollama model list.
+The proxy refuses to start if the token is missing or shorter than 32
+characters. It logs only its loopback address, never the token. Leave this
+terminal open. In another terminal, use `caffeinate -dimsu` while the proxy and
+tunnel are running to prevent macOS sleep. Stop it with Ctrl-C. For reliable
+daily scheduling, keep the Mac powered, awake, and connected; a dedicated
+always-on host is preferable to a laptop.
 
-5. In the named Tunnel's published application route, map
-   `ollama.example.com` to `http://127.0.0.1:8787`. Run the tunnel connector on
-   the Mac. Cloudflare's tunnel maps a public hostname to the local service;
-   Caddy still rejects requests without the bearer token. Do not add a direct
-   route to port `11434`.
+The local health check also requires Bearer authentication and performs a real
+Ollama `GET /api/tags` request:
 
-6. Configure these server-only Render values:
+```zsh
+read -r -s "OLLAMA_PROXY_TOKEN?Enter the same secret configured in Render: "
+print
+curl -sS http://127.0.0.1:11435/healthz \
+  -H "Authorization: Bearer ${OLLAMA_PROXY_TOKEN}"
+unset OLLAMA_PROXY_TOKEN
+```
 
-   ```text
-   OLLAMA_BASE_URL=https://ollama.example.com
-   OLLAMA_MODEL=llama3.1:8b
-   OLLAMA_PROXY_TOKEN=<the same random token, entered through Render's secret UI>
-   ```
+Expected result: `{"ok":true,"upstream":"ollama"}`. An unauthenticated
+request returns 401. The proxy returns 502 when Ollama is unavailable and 504
+when an upstream request times out.
 
-7. Redeploy/restart the Render service after setting the values, then use the
-   admin read-only Ollama check. It must report `status=ready`, model
-   `llama3.1:8b`, and an endpoint host matching the tunnel hostname. That check
-   verifies `/api/tags` and model presence. Only after it passes should an
-   approved end-to-end article test exercise `/api/chat`, Replicate, Cloudinary,
-   MongoDB, and GitHub.
+## Cloudflare Tunnel
 
-Keep the Mac awake and both Ollama and the tunnel connector running. A MacBook
-that sleeps or disconnects makes the endpoint unavailable. For durable
-production scheduling, the safer long-term host is an always-on private VM or
-managed machine with the same authenticated HTTPS proxy contract.
+For a temporary local test, the exact command targets the proxy port:
 
-The readiness endpoint returns only the endpoint host and coarse endpoint
-classification (`loopback`, `private-ip`, `public-ip`, `hostname`, `quick-tunnel`,
-`invalid`, or `not-configured`). Production readiness rejects loopback and
-Quick Tunnel endpoints. It never returns the bearer token.
+```sh
+cloudflared tunnel --url http://127.0.0.1:11435
+```
+
+This creates a Quick Tunnel. Cloudflare says Quick Tunnel hostnames are random,
+change when a new tunnel is created, and are for testing/development rather
+than production. The Rylestate production readiness check intentionally rejects
+`trycloudflare.com` hosts. [Cloudflare Quick Tunnel limits](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+
+For production, create a **named Cloudflare Tunnel** and a published
+application route for a stable hostname on a domain in your Cloudflare account.
+Set its local service to `http://127.0.0.1:11435`, then run the connector with
+the command Cloudflare provides (typically `cloudflared tunnel run <TUNNEL_NAME>`).
+Do not publish port `11434`. Cloudflare documents named tunnels and published
+routes in its [tunnel setup guide](https://developers.cloudflare.com/tunnel/get-started/).
+
+The proxy itself enforces the Bearer token on `/healthz`, `/api/tags`, and
+`/api/chat`; only those two API paths are forwarded upstream. This remains
+necessary even though the tunnel gives the service an HTTPS hostname.
+
+## Render configuration
+
+After the named tunnel is running, set these backend-only Render variables:
+
+```text
+OLLAMA_BASE_URL=https://<stable-cloudflare-hostname>
+OLLAMA_MODEL=llama3.1:8b
+OLLAMA_PROXY_TOKEN=<same random token entered in the local proxy terminal>
+```
+
+Redeploy/restart the Render backend after changing the endpoint. These
+variables configure Location Intelligence only. Blog automation now uses
+Gemini and its readiness action does not inspect this Ollama tunnel. Verify the
+Location Intelligence integration with its own authenticated test request
+before relying on it.
+
+The proxy does not store or log credentials, and its upstream is fixed to
+`http://127.0.0.1:11434`. It accepts only a GET to `/api/tags` and a POST to
+`/api/chat`; unsupported methods and paths are rejected.

@@ -1057,7 +1057,7 @@ const blogSchema = new Schema(
       index: true,
     },
     publishedAt: { type: Date },
-    generationMethod: { type: String, default: "ollama:llama3.1:8b" },
+    generationMethod: { type: String, default: "gemini:gemini-4-hydrogen" },
     topicKey: { type: String, index: true },
     scheduledKey: { type: String },
     generationError: { type: String, maxlength: 1000 },
