@@ -372,7 +372,7 @@ function BlogAutomation() {
                   role="status"
                 >
                   Image checks at {new Date(testImage.data.checkedAt).toLocaleString()}:{" "}
-                  {testImage.data.provider} {testImage.data.providerConnection}; Pexels fallback{" "}
+                  {testImage.data.provider} {testImage.data.providerConnection}; Pixabay fallback{" "}
                   {testImage.data.fallbackProvider
                     ? `${testImage.data.fallbackConnection}${testImage.data.fallbackConfigured ? "" : " (not configured)"}`
                     : "not enabled"}

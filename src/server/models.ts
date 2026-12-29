@@ -1041,7 +1041,7 @@ const blogSchema = new Schema(
     featuredImageHeight: { type: Number, min: 1 },
     featuredImageBytes: { type: Number, min: 1 },
     featuredImageFormat: { type: String, trim: true, maxlength: 20 },
-    imageFallbackProvider: { type: String, enum: ["pexels"], default: null },
+    imageFallbackProvider: { type: String, enum: ["pexels", "pixabay"], default: null },
     contentValidatedAt: { type: Date },
     imageStatus: {
       type: String,

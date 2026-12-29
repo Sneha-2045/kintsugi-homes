@@ -12,11 +12,11 @@ Gemini is instructed to write original, evergreen housing education. It avoids u
 
 ## Images and publishing
 
-After article validation and duplicate checks, the backend requests one 16:9 WebP image from Replicate `black-forest-labs/flux-schnell`. On HTTP 402 it does not retry Replicate; it searches the configured Pexels API fallback and optimizes a matching landscape photo to WebP with `sharp`. The Pexels photographer, profile, photo page, and license links are stored with the image and shown on the article page. Both providers upload through the existing signed Cloudinary flow. Deterministic per-blog Cloudinary IDs let retries recover the same asset. Image URL, provider/model, source attribution, Cloudinary IDs, dimensions, byte size, format, description, and alt text are saved to MongoDB before publication. Image failures keep the article unpublished and preserve eligible generated text for retry. If Pexels fails transiently after a Replicate 402, the failed record remembers to resume on Pexels, so recovery does not repeatedly call Replicate.
+After article validation and duplicate checks, the backend searches the official Pixabay API using the article title and category. It selects only a relevant landscape photo with valid Pixabay source and contributor URLs and adequate image dimensions, downloads the image to the backend, validates and converts it to 16:9 WebP with `sharp`, then uploads it through the existing signed Cloudinary flow. Pixabay requires users of its API to show where images came from; the contributor, profile, Pixabay photo page, and license links are stored with the image and shown on the article page. Cloudinary's deterministic per-blog IDs let retries recover the same asset. Image URL, provider/model, source attribution, Cloudinary IDs, dimensions, byte size, format, description, and alt text are saved to MongoDB before publication. Image failures keep the article unpublished and preserve eligible generated text for retry. Pixabay is the primary provider, so Replicate HTTP 402 cannot block article-image generation.
 
 GitHub synchronization creates `src/content/blogs/<slug>.md` on the configured branch and never overwrites an existing file. An identical file can be recovered after a lost API response; different content at that path is left untouched. GitHub sync retries without regenerating the article. Vercel deploys through the existing GitHub integration; the optional dashboard deployment check only reads deployment metadata.
 
-Scheduled recovery resumes a draft with `contentValidatedAt` and a complete body without requesting Gemini again. A persisted Replicate HTTP 402 or Pexels fallback marker sends the image stage directly to Pexels. Failed fallback drafts remain eligible for recovery while their slot is in its 24-hour retry window and the fallback is configured. Interrupted `running` slots are considered only after the stale-run interval; recovery also requires both the slot lease and global generation lease to be expired, followed by the normal atomic lease acquisition. The unique scheduled-key and slug indexes remain the final duplicate guards.
+Scheduled recovery resumes a draft with `contentValidatedAt` and a complete body without requesting Gemini again. A persisted Replicate HTTP 402 or legacy Pexels/Pixabay fallback marker sends image work directly to Pixabay. Failed stock-provider drafts remain eligible for recovery while their slot is in its 24-hour retry window and Pixabay is configured. Interrupted `running` slots are considered only after the stale-run interval; recovery also requires both the slot lease and global generation lease to be expired, followed by the normal atomic lease acquisition. The unique scheduled-key and slug indexes remain the final duplicate guards.
 
 ## Render backend environment
 
@@ -30,11 +30,9 @@ BLOG_AUTOMATION_ENABLED=true
 BLOG_DAILY_LIMIT=3
 BLOG_TIMEZONE=Asia/Kolkata
 BLOG_SCHEDULE_TIMES=09:00,14:00,19:00
-BLOG_IMAGE_PROVIDER=replicate
-BLOG_IMAGE_FALLBACK_PROVIDER=pexels
+BLOG_IMAGE_PROVIDER=pixabay
 BLOG_IMAGE_MODEL=black-forest-labs/flux-schnell
-REPLICATE_API_TOKEN=<Replicate API token>
-PEXELS_API_KEY=<Pexels API key>
+PIXABAY_API_KEY=<Pixabay API key>
 CLOUDINARY_CLOUD_NAME=<Cloudinary cloud name>
 CLOUDINARY_API_KEY=<Cloudinary API key>
 CLOUDINARY_API_SECRET=<Cloudinary API secret>
@@ -44,7 +42,7 @@ GITHUB_REPO=kintsugi-homes
 GITHUB_BRANCH=main
 ```
 
-`GEMINI_API_KEY`, `REPLICATE_API_TOKEN`, `PEXELS_API_KEY`, and Cloudinary credentials must be configured in Render as secrets. A local `.env` value or a declared `sync: false` manifest entry does not prove production configuration. The fallback readiness check makes a read-only Pexels search; it does not download or upload a photo. Keep scheduled automation in its existing state until the Gemini, primary and fallback image, Cloudinary, and isolated end-to-end checks pass.
+`GEMINI_API_KEY`, `PIXABAY_API_KEY`, and Cloudinary credentials must be configured in Render as secrets. A local `.env` value or a declared `sync: false` manifest entry does not prove production configuration. The Pixabay readiness check makes a read-only API search; it does not download or upload a photo. `BLOG_IMAGE_PROVIDER=pixabay` keeps Replicate out of the primary image path; the old Replicate token is not required for this configuration.
 
 `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and `OLLAMA_PROXY_TOKEN` remain for the separate Location Intelligence integration; blog automation does not read them.
 
@@ -53,7 +51,7 @@ GITHUB_BRANCH=main
 Open `/admin/blogs` to view daily counts, schedule slot status, Gemini readiness, image-provider status, GitHub configuration, Vercel deployment status, recent runs, and errors. The existing admin-only route name is retained for compatibility:
 
 - `GET /api/blogs/admin/test-llm` — read-only Gemini model metadata check. No content is generated.
-- `GET /api/blogs/admin/test-image` — read-only Replicate, configured Pexels fallback, and Cloudinary checks; no image is generated or uploaded.
+- `GET /api/blogs/admin/test-image` — read-only Pixabay and Cloudinary checks; no image is downloaded or uploaded.
 - `GET /api/blogs/admin/deployment` — read-only latest Vercel production deployment check.
 - `GET /api/blogs/admin/stats` — schedule, slot and automation status.
 - `POST /api/blogs/generate` and `/api/blogs/generate-bulk` — admin-only generation operations.

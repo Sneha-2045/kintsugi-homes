@@ -160,13 +160,14 @@ test("recovery reuses a validated article but does not trust the in-progress pla
   assert.equal(hasResumableValidatedBlogContent({ content: "Generation in progress." }), false);
 });
 
-test("a failed Replicate 402 or marked fallback draft resumes directly with Pexels", () => {
+test("a failed Replicate 402 or marked fallback draft resumes directly with Pixabay", () => {
   assert.equal(
     shouldPreferBlogImageFallback({
       generationError: "Replicate image generation returned HTTP 402.",
     }),
     true,
   );
+  assert.equal(shouldPreferBlogImageFallback({ imageFallbackProvider: "pixabay" }), true);
   assert.equal(shouldPreferBlogImageFallback({ imageFallbackProvider: "pexels" }), true);
   assert.equal(shouldPreferBlogImageFallback({ generationError: "Gemini timed out." }), false);
 });
@@ -199,31 +200,31 @@ test("legacy provider and slug failures recover within the slot's persisted 24-h
   );
 });
 
-test("Replicate HTTP 402 slots become recoverable only after the configured Pexels fallback exists", () => {
+test("Replicate HTTP 402 slots become recoverable only after Pixabay is configured", () => {
   const slot = "2026-12-29:09:00";
   const error = "Replicate image generation returned HTTP 402.";
   const now = new Date("2026-12-29T17:30:00.000Z");
   assert.equal(canRecoverLegacyScheduledFailure(slot, error, now, {}), false);
   assert.equal(
     canRecoverLegacyScheduledFailure(slot, error, now, {
-      BLOG_IMAGE_FALLBACK_PROVIDER: "pexels",
+      BLOG_IMAGE_PROVIDER: "pixabay",
     }),
     false,
   );
   assert.equal(
     canRecoverLegacyScheduledFailure(slot, error, now, {
-      BLOG_IMAGE_FALLBACK_PROVIDER: "pexels",
-      PEXELS_API_KEY: "test-key",
+      BLOG_IMAGE_PROVIDER: "pixabay",
+      PIXABAY_API_KEY: "test-key",
     }),
     true,
   );
   assert.equal(
     canRecoverLegacyScheduledFailure(
       slot,
-      "Pexels fallback failed: unauthorized",
+      "Pixabay fallback failed: unauthorized",
       now,
-      { BLOG_IMAGE_FALLBACK_PROVIDER: "pexels", PEXELS_API_KEY: "test-key" },
-      "pexels",
+      { BLOG_IMAGE_PROVIDER: "pixabay", PIXABAY_API_KEY: "test-key" },
+      "pixabay",
     ),
     true,
   );
@@ -302,7 +303,7 @@ for (const trigger of ["startup", "scheduled"] as const) {
     assert.equal(recoveryCalls, 0);
   });
 
-  test(`${trigger} recovery proceeds only after Gemini, Replicate and Cloudinary readiness pass`, async () => {
+  test(`${trigger} recovery proceeds only after Gemini, Pixabay and Cloudinary readiness pass`, async () => {
     let recoveryCalls = 0;
     const result = await runBlogSlotRecovery(
       trigger,
@@ -321,10 +322,10 @@ for (const trigger of ["startup", "scheduled"] as const) {
         }),
         checkImage: async () => ({
           configured: true,
-          provider: "replicate",
-          model: "black-forest-labs/flux-schnell",
+          provider: "pixabay",
+          model: "pixabay",
           providerConnection: "verified" as const,
-          fallbackConnection: "failed" as const,
+          fallbackConnection: "not-configured" as const,
           storageConnection: "verified" as const,
           uploadVerified: false,
           usable: true,
@@ -337,7 +338,7 @@ for (const trigger of ["startup", "scheduled"] as const) {
     assert.equal(recoveryCalls, 1);
   });
 
-  test(`${trigger} recovery proceeds when Replicate is unavailable but verified Pexels fallback and Cloudinary are ready`, async () => {
+  test(`${trigger} recovery proceeds when Pixabay and Cloudinary are ready`, async () => {
     let recoveryCalls = 0;
     const result = await runBlogSlotRecovery(
       trigger,
@@ -356,17 +357,17 @@ for (const trigger of ["startup", "scheduled"] as const) {
         }),
         checkImage: async () => ({
           configured: true,
-          provider: "replicate",
-          model: "black-forest-labs/flux-schnell",
-          fallbackProvider: "pexels",
+          provider: "pixabay",
+          model: "pixabay",
+          fallbackProvider: null,
           fallbackConfigured: true,
-          providerConnection: "failed" as const,
-          fallbackConnection: "verified" as const,
+          providerConnection: "verified" as const,
+          fallbackConnection: "not-configured" as const,
           storageConnection: "verified" as const,
           uploadVerified: false,
           usable: true,
           checkedAt: new Date(0).toISOString(),
-          error: "Replicate model check returned HTTP 402; Pexels fallback is ready.",
+          error: null,
         }),
       },
     );

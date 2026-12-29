@@ -152,6 +152,7 @@ function safeErrorMessage(error: unknown, limit = 500) {
   return [
     "GEMINI_API_KEY",
     "PEXELS_API_KEY",
+    "PIXABAY_API_KEY",
     "OLLAMA_PROXY_TOKEN",
     "GITHUB_TOKEN",
     "REPLICATE_API_TOKEN",
@@ -592,6 +593,7 @@ export function shouldPreferBlogImageFallback(
     { imageFallbackProvider?: string | null; generationError?: string | null } | null | undefined,
 ) {
   return (
+    draft?.imageFallbackProvider === "pixabay" ||
     draft?.imageFallbackProvider === "pexels" ||
     /Replicate image generation returned HTTP 402/i.test(draft?.generationError ?? "")
   );
@@ -1010,12 +1012,16 @@ export function canRecoverLegacyScheduledFailure(
     return false;
   }
   const replicatePaymentFailure = /Replicate image generation returned HTTP 402/i.test(error ?? "");
-  const fallbackConfigured =
-    env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim().toLowerCase() === "pexels" &&
-    Boolean(env["PEXELS_API_KEY"]?.trim());
+  const stockProviderConfigured =
+    Boolean(env["PIXABAY_API_KEY"]?.trim()) &&
+    (env["BLOG_IMAGE_PROVIDER"]?.trim().toLowerCase() === "pixabay" ||
+      ["pixabay", "pexels"].includes(
+        env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim().toLowerCase() ?? "",
+      ));
   return (
     withinRetryWindow &&
-    ((replicatePaymentFailure || fallbackProvider === "pexels") && fallbackConfigured
+    ((replicatePaymentFailure || fallbackProvider === "pixabay" || fallbackProvider === "pexels") &&
+    stockProviderConfigured
       ? true
       : /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
           error ?? "",
@@ -1285,7 +1291,7 @@ async function processDueSlots(trigger: "startup" | "scheduled") {
     .lean();
   const fallbackDrafts = await Blog.find({
     status: "failed",
-    imageFallbackProvider: "pexels",
+    imageFallbackProvider: { $in: ["pixabay", "pexels"] },
     contentValidatedAt: { $ne: null },
   })
     .select("scheduledKey")

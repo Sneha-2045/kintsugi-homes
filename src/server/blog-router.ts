@@ -214,21 +214,26 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
       githubConfigured: isGitHubConfigured(),
       image: {
         configured: Boolean(
-          ((process.env["BLOG_IMAGE_PROVIDER"] ?? "replicate") === "replicate"
+          ((process.env["BLOG_IMAGE_PROVIDER"] ?? "pixabay") === "replicate"
             ? process.env["REPLICATE_API_TOKEN"]?.trim() && process.env["BLOG_IMAGE_MODEL"]?.trim()
-            : process.env["BLOG_IMAGE_PROVIDER"] === "pexels"
-              ? process.env["PEXELS_API_KEY"]?.trim()
+            : process.env["BLOG_IMAGE_PROVIDER"] === "pixabay"
+              ? process.env["PIXABAY_API_KEY"]?.trim()
               : false) &&
           (!process.env["BLOG_IMAGE_FALLBACK_PROVIDER"] ||
-            (process.env["BLOG_IMAGE_FALLBACK_PROVIDER"] === "pexels" &&
-              process.env["PEXELS_API_KEY"]?.trim())) &&
+            (["pixabay", "pexels"].includes(process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]) &&
+              process.env["PIXABAY_API_KEY"]?.trim())) &&
           process.env["CLOUDINARY_CLOUD_NAME"]?.trim() &&
           process.env["CLOUDINARY_API_KEY"]?.trim() &&
           process.env["CLOUDINARY_API_SECRET"]?.trim(),
         ),
-        provider: process.env["BLOG_IMAGE_PROVIDER"]?.trim() || "replicate",
+        provider: process.env["BLOG_IMAGE_PROVIDER"]?.trim() || "pixabay",
         model: process.env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
-        fallbackProvider: process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim() || null,
+        fallbackProvider:
+          process.env["BLOG_IMAGE_PROVIDER"] === "pixabay"
+            ? null
+            : process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim() === "pexels"
+              ? "pixabay"
+              : process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim() || null,
       },
       vercel: {
         configured: Boolean(

@@ -96,6 +96,7 @@ function safeBackfillError(error: unknown) {
   for (const name of [
     "GEMINI_API_KEY",
     "PEXELS_API_KEY",
+    "PIXABAY_API_KEY",
     "OLLAMA_PROXY_TOKEN",
     "REPLICATE_API_TOKEN",
     "CLOUDINARY_API_KEY",
