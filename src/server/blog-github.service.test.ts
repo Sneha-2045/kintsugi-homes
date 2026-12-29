@@ -23,6 +23,14 @@ const sampleBlog = {
   featuredImage: "https://res.cloudinary.com/test-cloud/image/upload/rylestate/blog/blog-1.webp",
   featuredImageDescription: "A renter comparing home details in a bright living space.",
   imageAlt: "A renter comparing home details in a bright living space.",
+  featuredImageAttribution: {
+    provider: "Pexels",
+    photographer: "A. Photographer",
+    photographerUrl: "https://www.pexels.com/@a-photographer/",
+    sourceUrl: "https://www.pexels.com/photo/sample-home-123/",
+    license: "Pexels License",
+    licenseUrl: "https://www.pexels.com/license/",
+  },
 };
 
 test("scheduled slots use the Asia/Kolkata wall clock at all three times", () => {
@@ -45,12 +53,15 @@ test("GitHub Markdown includes SEO and existing static blog frontmatter", () => 
     "image:",
     "imageAlt:",
     "featuredImageDescription:",
+    "featuredImageAttribution:",
     "readMinutes:",
   ])
     assert.ok(content.includes(field));
   assert.ok(content.includes(sampleBlog.content));
   assert.ok(content.includes(sampleBlog.featuredImage));
   assert.ok(content.includes(sampleBlog.imageAlt));
+  assert.ok(content.includes("A. Photographer"));
+  assert.ok(content.includes(sampleBlog.featuredImageAttribution.sourceUrl));
 });
 
 test("GitHub Markdown refuses missing or non-HTTPS images", () => {

@@ -18,9 +18,11 @@ import { Blog, BlogAutomationRun, BlogAutomationSettings, JobLease } from "./mod
 import { connectMongo } from "./mongo.ts";
 import {
   assertBlogImageConfiguration,
+  BlogImageFallbackError,
   BlogImageTransientError,
   checkBlogImageReadiness,
   generateAndStoreBlogImage,
+  type ImageAttribution,
 } from "./blog-images.service.ts";
 import {
   isGitHubConfigured,
@@ -148,6 +150,7 @@ function safeErrorMessage(error: unknown, limit = 500) {
   const raw = error instanceof Error ? error.message : "Unknown error";
   return [
     "GEMINI_API_KEY",
+    "PEXELS_API_KEY",
     "OLLAMA_PROXY_TOKEN",
     "GITHUB_TOKEN",
     "REPLICATE_API_TOKEN",
@@ -644,7 +647,9 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
               featuredImage: null,
               featuredImageDescription: null,
               featuredImageProvider: null,
+              featuredImageAttribution: null,
               featuredImagePublicId: null,
+              imageFallbackProvider: null,
               featuredImageAssetId: null,
               imageStatus: "pending",
               contentValidatedAt: null,
@@ -741,6 +746,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
             status: "generating",
             contentValidatedAt: new Date(),
             imageStatus: "pending",
+            imageFallbackProvider: null,
             featuredImage: null,
             generationError: null,
           },
@@ -757,8 +763,11 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
     let image =
       persisted?.imageStatus === "ready" && typeof persisted.featuredImage === "string"
         ? {
-            provider: persisted.featuredImageProvider ?? "replicate",
-            model: process.env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
+            provider: persisted.featuredImageProvider?.split(":", 1)[0] ?? "replicate",
+            model:
+              persisted.featuredImageProvider?.split(":").slice(1).join(":") ||
+              process.env["BLOG_IMAGE_MODEL"]?.trim() ||
+              "black-forest-labs/flux-schnell",
             storage: "cloudinary",
             publicId: persisted.featuredImagePublicId ?? "",
             ...(persisted.featuredImageAssetId ? { assetId: persisted.featuredImageAssetId } : {}),
@@ -768,6 +777,9 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
             height: persisted.featuredImageHeight ?? 0,
             bytes: persisted.featuredImageBytes ?? 0,
             format: persisted.featuredImageFormat ?? "webp",
+            ...(persisted.featuredImageAttribution
+              ? { attribution: persisted.featuredImageAttribution as ImageAttribution }
+              : {}),
           }
         : null;
     if (!image) {
@@ -779,6 +791,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
         category: article.category,
         description: article.featuredImageDescription,
         altText: article.imageAlt,
+        preferFallback: existingDraft?.imageFallbackProvider === "pexels",
       });
       const imageSaved = await Blog.updateOne(
         { _id: draft._id },
@@ -788,6 +801,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
             featuredImageDescription: article.featuredImageDescription,
             imageAlt: image.altText,
             featuredImageProvider: `${image.provider}:${image.model}`,
+            featuredImageAttribution: image.attribution ?? null,
             featuredImagePublicId: image.publicId,
             featuredImageAssetId: image.assetId,
             featuredImageWidth: image.width,
@@ -796,6 +810,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
             featuredImageFormat: image.format,
             imageStatus: "ready",
           },
+          $unset: { imageFallbackProvider: 1 },
           $push: {
             generationLog: `${new Date().toISOString()} unique featured image stored in Cloudinary`,
           },
@@ -829,6 +844,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
           featuredImageDescription: article.featuredImageDescription,
           imageAlt: image.altText,
           featuredImageProvider: `${image.provider}:${image.model}`,
+          featuredImageAttribution: image.attribution ?? null,
           featuredImagePublicId: image.publicId,
           featuredImageAssetId: image.assetId,
           featuredImageWidth: image.width,
@@ -919,6 +935,12 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
     return { skipped: false, blog: published };
   } catch (error) {
     const message = safeErrorMessage(error, 900);
+    const fallbackProvider =
+      error instanceof BlogImageTransientError
+        ? error.fallbackProvider
+        : error instanceof BlogImageFallbackError
+          ? error.fallbackProvider
+          : undefined;
     await Blog.updateOne(
       { _id: draft._id },
       {
@@ -926,6 +948,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
           status: "failed",
           generationError: message,
           ...(storedImageReady ? {} : { imageStatus: "failed" }),
+          ...(fallbackProvider ? { imageFallbackProvider: fallbackProvider } : {}),
         },
         $unset: { publishedAt: 1 },
         $push: { generationLog: `${new Date().toISOString()} failed: ${message}` },
@@ -962,6 +985,7 @@ export function canRecoverLegacyScheduledFailure(
   scheduledKey: string,
   error?: string | null,
   now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
 ) {
   let withinRetryWindow = false;
   try {
@@ -969,11 +993,17 @@ export function canRecoverLegacyScheduledFailure(
   } catch {
     return false;
   }
+  const replicatePaymentFailure = /Replicate image generation returned HTTP 402/i.test(error ?? "");
+  const fallbackConfigured =
+    env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim().toLowerCase() === "pexels" &&
+    Boolean(env["PEXELS_API_KEY"]?.trim());
   return (
     withinRetryWindow &&
-    /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
-      error ?? "",
-    )
+    (replicatePaymentFailure && fallbackConfigured
+      ? true
+      : /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
+          error ?? "",
+        ))
   );
 }
 
@@ -1160,7 +1190,9 @@ type BlogRecoveryReadiness = {
   llmStatus: string;
   llmError: string | null;
   imageProvider: string;
+  imageFallback: string;
   imageStorage: string;
+  imageUsable: boolean;
   imageError: string | null;
 };
 
@@ -1182,14 +1214,12 @@ export async function runBlogSlotRecovery(
     llmStatus: llm.status,
     llmError: llm.error,
     imageProvider: image.providerConnection,
+    imageFallback: image.fallbackConnection,
     imageStorage: image.storageConnection,
+    imageUsable: image.usable,
     imageError: image.error,
   };
-  if (
-    !readiness.llmReady ||
-    readiness.imageProvider !== "verified" ||
-    readiness.imageStorage !== "verified"
-  ) {
+  if (!readiness.llmReady || !readiness.imageUsable) {
     (dependencies.logError ?? ((message, detail) => console.error(message, detail)))(
       `[blog-automation] ${trigger === "startup" ? "Startup recovery" : "Scheduled slot recovery"} is waiting for provider readiness`,
       readiness,

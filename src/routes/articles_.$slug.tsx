@@ -143,6 +143,37 @@ function BlogArticlePage() {
               className="aspect-[16/9] w-full object-cover"
               fetchPriority="high"
             />
+            {generated?.featuredImageAttribution ? (
+              <figcaption className="px-3 py-2 text-xs text-muted-foreground">
+                Photo by{" "}
+                <a
+                  href={generated.featuredImageAttribution.photographerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  {generated.featuredImageAttribution.photographer}
+                </a>{" "}
+                on{" "}
+                <a
+                  href={generated.featuredImageAttribution.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  {generated.featuredImageAttribution.provider}
+                </a>
+                {" · "}
+                <a
+                  href={generated.featuredImageAttribution.licenseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  {generated.featuredImageAttribution.license}
+                </a>
+              </figcaption>
+            ) : null}
           </figure>
         ) : null}
 

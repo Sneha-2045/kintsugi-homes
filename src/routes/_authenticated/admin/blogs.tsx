@@ -75,7 +75,12 @@ type Stats = {
       githubCommitUrl?: string;
     };
   };
-  image: { configured: boolean; provider: string; model: string };
+  image: {
+    configured: boolean;
+    provider: string;
+    model: string;
+    fallbackProvider: string | null;
+  };
   vercel: { configured: boolean };
 };
 type GenerationResult = {
@@ -177,6 +182,9 @@ function BlogAutomation() {
         model: string;
         providerConnection: string;
         storageConnection: string;
+        fallbackProvider: string | null;
+        fallbackConfigured: boolean;
+        fallbackConnection: string;
         uploadVerified: boolean;
         checkedAt: string;
         error: string | null;
@@ -335,6 +343,9 @@ function BlogAutomation() {
                 <p>
                   Featured images: {stats.image.configured ? "configured" : "not fully configured"}{" "}
                   · {stats.image.provider} / {stats.image.model}
+                  {stats.image.fallbackProvider
+                    ? ` · fallback: ${stats.image.fallbackProvider}`
+                    : ""}
                 </p>
                 <p>
                   Vercel status API:{" "}
@@ -360,9 +371,12 @@ function BlogAutomation() {
                   className={`mt-2 text-sm ${testImage.data.error ? "text-destructive" : "text-muted-foreground"}`}
                   role="status"
                 >
-                  Image checks at {new Date(testImage.data.checkedAt).toLocaleString()}: Replicate{" "}
-                  {testImage.data.providerConnection}; Cloudinary {testImage.data.storageConnection}
-                  ; upload not exercised.
+                  Image checks at {new Date(testImage.data.checkedAt).toLocaleString()}:{" "}
+                  {testImage.data.provider} {testImage.data.providerConnection}; Pexels fallback{" "}
+                  {testImage.data.fallbackProvider
+                    ? `${testImage.data.fallbackConnection}${testImage.data.fallbackConfigured ? "" : " (not configured)"}`
+                    : "not enabled"}
+                  ; Cloudinary {testImage.data.storageConnection}; upload not exercised.
                   {testImage.data.error
                     ? ` ${testImage.data.error}`
                     : " Credentials and read access verified; no image was generated or uploaded."}

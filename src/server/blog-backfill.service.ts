@@ -95,6 +95,7 @@ function safeBackfillError(error: unknown) {
   let message = error instanceof Error ? error.message : "Unknown backfill failure.";
   for (const name of [
     "GEMINI_API_KEY",
+    "PEXELS_API_KEY",
     "OLLAMA_PROXY_TOKEN",
     "REPLICATE_API_TOKEN",
     "CLOUDINARY_API_KEY",

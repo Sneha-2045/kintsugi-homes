@@ -60,9 +60,13 @@ services:
         value: 09:00,14:00,19:00
       - key: BLOG_IMAGE_PROVIDER
         value: replicate
+      - key: BLOG_IMAGE_FALLBACK_PROVIDER
+        value: pexels
       - key: BLOG_IMAGE_MODEL
         value: black-forest-labs/flux-schnell
       - key: REPLICATE_API_TOKEN
+        sync: false
+      - key: PEXELS_API_KEY
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false

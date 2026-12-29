@@ -168,6 +168,26 @@ test("legacy provider and slug failures recover within the slot's persisted 24-h
   );
 });
 
+test("Replicate HTTP 402 slots become recoverable only after the configured Pexels fallback exists", () => {
+  const slot = "2026-12-29:09:00";
+  const error = "Replicate image generation returned HTTP 402.";
+  const now = new Date("2026-12-29T17:30:00.000Z");
+  assert.equal(canRecoverLegacyScheduledFailure(slot, error, now, {}), false);
+  assert.equal(
+    canRecoverLegacyScheduledFailure(slot, error, now, {
+      BLOG_IMAGE_FALLBACK_PROVIDER: "pexels",
+    }),
+    false,
+  );
+  assert.equal(
+    canRecoverLegacyScheduledFailure(slot, error, now, {
+      BLOG_IMAGE_FALLBACK_PROVIDER: "pexels",
+      PEXELS_API_KEY: "test-key",
+    }),
+    true,
+  );
+});
+
 for (const trigger of ["startup", "scheduled"] as const) {
   test(`${trigger} recovery blocks publishing when Gemini is not configured or reachable`, async () => {
     let recoveryCalls = 0;
@@ -191,8 +211,10 @@ for (const trigger of ["startup", "scheduled"] as const) {
           provider: "replicate",
           model: "black-forest-labs/flux-schnell",
           providerConnection: "verified" as const,
+          fallbackConnection: "verified" as const,
           storageConnection: "verified" as const,
           uploadVerified: false,
+          usable: true,
           checkedAt: new Date(0).toISOString(),
           error: null,
         }),
@@ -225,8 +247,10 @@ for (const trigger of ["startup", "scheduled"] as const) {
           provider: "replicate",
           model: "black-forest-labs/flux-schnell",
           providerConnection: "failed" as const,
+          fallbackConnection: "failed" as const,
           storageConnection: "verified" as const,
           uploadVerified: false,
+          usable: false,
           checkedAt: new Date(0).toISOString(),
           error: "Replicate model check returned HTTP 503.",
         }),
@@ -259,10 +283,49 @@ for (const trigger of ["startup", "scheduled"] as const) {
           provider: "replicate",
           model: "black-forest-labs/flux-schnell",
           providerConnection: "verified" as const,
+          fallbackConnection: "failed" as const,
           storageConnection: "verified" as const,
           uploadVerified: false,
+          usable: true,
           checkedAt: new Date(0).toISOString(),
           error: null,
+        }),
+      },
+    );
+    assert.equal(result.ready, true);
+    assert.equal(recoveryCalls, 1);
+  });
+
+  test(`${trigger} recovery proceeds when Replicate is unavailable but verified Pexels fallback and Cloudinary are ready`, async () => {
+    let recoveryCalls = 0;
+    const result = await runBlogSlotRecovery(
+      trigger,
+      async () => {
+        recoveryCalls += 1;
+      },
+      {
+        checkLlm: async () => ({
+          ok: true,
+          provider: "gemini" as const,
+          model: "gemini-4-hydrogen",
+          status: "ready" as const,
+          checkedAt: new Date(0).toISOString(),
+          latencyMs: 1,
+          error: null,
+        }),
+        checkImage: async () => ({
+          configured: true,
+          provider: "replicate",
+          model: "black-forest-labs/flux-schnell",
+          fallbackProvider: "pexels",
+          fallbackConfigured: true,
+          providerConnection: "failed" as const,
+          fallbackConnection: "verified" as const,
+          storageConnection: "verified" as const,
+          uploadVerified: false,
+          usable: true,
+          checkedAt: new Date(0).toISOString(),
+          error: "Replicate model check returned HTTP 402; Pexels fallback is ready.",
         }),
       },
     );

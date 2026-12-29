@@ -110,12 +110,14 @@ test("blog image metadata is persisted and new image URLs do not default to plac
     null,
   );
   assert.ok(Blog.schema.path("featuredImageProvider"));
+  assert.ok(Blog.schema.path("featuredImageAttribution"));
   assert.ok(Blog.schema.path("featuredImagePublicId"));
   assert.ok(Blog.schema.path("featuredImageAssetId"));
   assert.ok(Blog.schema.path("featuredImageWidth"));
   assert.ok(Blog.schema.path("featuredImageHeight"));
   assert.ok(Blog.schema.path("featuredImageBytes"));
   assert.ok(Blog.schema.path("featuredImageFormat"));
+  assert.ok(Blog.schema.path("imageFallbackProvider"));
   assert.ok(Blog.schema.path("contentValidatedAt"));
   assert.deepEqual(Blog.schema.path("imageStatus").options["enum"], [
     "pending",

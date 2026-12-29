@@ -2,19 +2,54 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   assertBlogImageConfiguration,
+  BlogImageFallbackError,
+  BlogImagePaymentRequiredError,
   BlogImageTransientError,
   checkBlogImageReadiness,
   generateAndStoreBlogImage,
 } from "./blog-images.service.ts";
+import sharp from "sharp";
 
 const config = {
   BLOG_IMAGE_PROVIDER: "replicate",
+  BLOG_IMAGE_FALLBACK_PROVIDER: "pexels",
   BLOG_IMAGE_MODEL: "black-forest-labs/flux-schnell",
   REPLICATE_API_TOKEN: "replicate-test-secret",
+  PEXELS_API_KEY: "pexels-test-secret",
   CLOUDINARY_CLOUD_NAME: "test-cloud",
   CLOUDINARY_API_KEY: "cloud-test-key",
   CLOUDINARY_API_SECRET: "cloud-test-secret",
 } as NodeJS.ProcessEnv;
+
+async function pexelsJpeg() {
+  return sharp({
+    create: { width: 1200, height: 675, channels: 3, background: { r: 120, g: 140, b: 120 } },
+  })
+    .jpeg()
+    .toBuffer();
+}
+
+function pexelsSearch(photoId = 123) {
+  return Response.json({
+    photos: [
+      {
+        id: photoId,
+        width: 2400,
+        height: 1350,
+        url: `https://www.pexels.com/photo/real-estate-home-${photoId}/`,
+        photographer: "A. Photographer",
+        photographer_url: "https://www.pexels.com/@a-photographer/",
+        src: { large2x: `https://images.pexels.com/photos/${photoId}/sample.jpeg` },
+      },
+    ],
+  });
+}
+
+async function pexelsImageResponse() {
+  return new Response(new Uint8Array(await pexelsJpeg()), {
+    headers: { "content-type": "image/jpeg" },
+  });
+}
 
 function cloudinaryAsset(publicId: string) {
   return {
@@ -199,13 +234,223 @@ test("readiness check verifies provider and storage connections without generati
       requests.push(`${init?.method ?? "GET"} ${String(input)}`);
       if (String(input).includes("api.replicate.com"))
         return Response.json({ name: "flux-schnell" });
+      if (String(input).includes("api.pexels.com")) return pexelsSearch();
       return Response.json({ resources: [] });
     }) as typeof fetch,
   });
   assert.equal(result.configured, true);
   assert.equal(result.providerConnection, "verified");
+  assert.equal(result.fallbackConnection, "verified");
   assert.equal(result.storageConnection, "verified");
   assert.equal(result.uploadVerified, false);
-  assert.equal(requests.length, 2);
+  assert.equal(result.usable, true);
+  assert.equal(requests.length, 3);
   assert.ok(requests.every((request) => request.startsWith("GET ")));
+});
+
+test("readiness remains usable when Replicate returns HTTP 402 but Pexels and Cloudinary are verified", async () => {
+  const result = await checkBlogImageReadiness({
+    env: config,
+    fetcher: (async (input) => {
+      if (String(input).includes("api.replicate.com"))
+        return new Response("payment required", { status: 402 });
+      if (String(input).includes("api.pexels.com")) return pexelsSearch();
+      return Response.json({ resources: [] });
+    }) as typeof fetch,
+  });
+  assert.equal(result.providerConnection, "failed");
+  assert.equal(result.fallbackConnection, "verified");
+  assert.equal(result.storageConnection, "verified");
+  assert.equal(result.usable, true);
+});
+
+test("Replicate HTTP 402 does not retry and stores a relevant attributed Pexels fallback in Cloudinary", async () => {
+  const calls: string[] = [];
+  const sourceBytes = await pexelsJpeg();
+  const fetcher = (async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    calls.push(`${method} ${url}`);
+    if (method === "GET" && url.includes("api.cloudinary.com"))
+      return new Response("missing", { status: 404 });
+    if (method === "POST" && url.includes("api.replicate.com"))
+      return new Response(JSON.stringify({ detail: "payment required" }), { status: 402 });
+    if (method === "GET" && url.includes("api.pexels.com")) {
+      assert.equal(new Headers(init?.headers).get("authorization"), "pexels-test-secret");
+      assert.match(new URL(url).searchParams.get("query") ?? "", /specific housing article/i);
+      return pexelsSearch(451);
+    }
+    if (method === "GET" && url.includes("images.pexels.com"))
+      return new Response(new Uint8Array(sourceBytes), {
+        headers: { "content-type": "image/jpeg" },
+      });
+    if (method === "POST" && url.includes("api.cloudinary.com")) {
+      const form = init?.body as FormData;
+      const file = form.get("file");
+      assert.ok(file instanceof Blob);
+      assert.equal(file.type, "image/webp");
+      const context = String(form.get("context"));
+      const custom = Object.fromEntries(
+        context.split("|").map((entry) => {
+          const [key, ...values] = entry.split("=");
+          return [key, values.join("=")];
+        }),
+      );
+      assert.equal(custom["source"], "pexels");
+      return Response.json({
+        ...cloudinaryAsset(String(form.get("public_id"))),
+        context: { custom },
+      });
+    }
+    if (method === "HEAD" && url.includes("res.cloudinary.com"))
+      return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
+    throw new Error(`Unexpected request ${method} ${url}`);
+  }) as typeof fetch;
+  const image = await generateAndStoreBlogImage(
+    {
+      blogId: "payment-fallback",
+      title: "A relevant home guide",
+      category: "Housing Insights",
+      description: "specific housing article showing a family home interior",
+      altText: "A bright home interior for a housing guide.",
+    },
+    { env: config, fetcher, sleep: async () => undefined },
+  );
+  assert.equal(calls.filter((call) => call.includes("POST https://api.replicate.com")).length, 1);
+  assert.equal(image.provider, "pexels");
+  assert.equal(image.model, "pexels:451");
+  assert.equal(image.attribution?.photographer, "A. Photographer");
+  assert.equal(image.attribution?.sourceUrl, "https://www.pexels.com/photo/real-estate-home-451/");
+  assert.equal(image.attribution?.licenseUrl, "https://www.pexels.com/license/");
+  assert.equal(image.format, "webp");
+  assert.equal(image.width, 1344);
+  assert.equal(image.height, 768);
+});
+
+test("Replicate HTTP 402 is not automatically retried when no Pexels fallback is enabled", async () => {
+  let replicateCalls = 0;
+  const noFallback = { ...config, BLOG_IMAGE_FALLBACK_PROVIDER: "" };
+  await assert.rejects(
+    generateAndStoreBlogImage(
+      {
+        blogId: "payment-no-fallback",
+        title: "A relevant home guide",
+        category: "Housing Insights",
+        description: "A home guide.",
+        altText: "A bright home for a housing guide.",
+      },
+      {
+        env: noFallback,
+        fetcher: (async (input, init) => {
+          const url = String(input);
+          if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
+          if (url.includes("api.replicate.com")) {
+            replicateCalls += 1;
+            return new Response("payment required", { status: 402 });
+          }
+          throw new Error(`Unexpected request ${String(init?.method)} ${url}`);
+        }) as typeof fetch,
+      },
+    ),
+    (error: unknown) => error instanceof BlogImagePaymentRequiredError,
+  );
+  assert.equal(replicateCalls, 1);
+});
+
+test("transient Pexels fallback failures back off, persist the fallback choice, and recover without another Replicate call", async () => {
+  let replicateCalls = 0;
+  let pexelsCalls = 0;
+  let succeedOnPexelsSearch = false;
+  const delays: number[] = [];
+  const fetcher = (async (input, init) => {
+    const url = String(input);
+    if (url.includes("api.cloudinary.com") && init?.method === "GET")
+      return new Response("missing", { status: 404 });
+    if (url.includes("api.replicate.com")) {
+      replicateCalls += 1;
+      return new Response("payment required", { status: 402 });
+    }
+    if (url.includes("api.pexels.com")) {
+      pexelsCalls += 1;
+      return succeedOnPexelsSearch
+        ? pexelsSearch(900)
+        : new Response("temporarily unavailable", { status: 503 });
+    }
+    if (url.includes("images.pexels.com")) return await pexelsImageResponse();
+    if (url.includes("api.cloudinary.com") && init?.method === "POST") {
+      const form = init.body as FormData;
+      const context = String(form.get("context"));
+      const custom = Object.fromEntries(
+        context.split("|").map((entry) => {
+          const [key, ...values] = entry.split("=");
+          return [key, values.join("=")];
+        }),
+      );
+      return Response.json({
+        ...cloudinaryAsset(String(form.get("public_id"))),
+        context: { custom },
+      });
+    }
+    if (init?.method === "HEAD" && url.includes("res.cloudinary.com"))
+      return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
+    throw new Error(`Unexpected request ${String(init?.method)} ${url}`);
+  }) as typeof fetch;
+  const input = {
+    blogId: "recover-fallback",
+    title: "A relevant home guide",
+    category: "Housing Insights",
+    description: "A specific housing guide image.",
+    altText: "A bright home for a housing guide.",
+  };
+  await assert.rejects(
+    generateAndStoreBlogImage(input, {
+      env: config,
+      fetcher,
+      sleep: async (delay) => void delays.push(delay),
+    }),
+    (error: unknown) =>
+      error instanceof BlogImageTransientError && error.fallbackProvider === "pexels",
+  );
+  assert.equal(replicateCalls, 1);
+  assert.equal(pexelsCalls, 3);
+  assert.deepEqual(delays, [500, 1000]);
+  succeedOnPexelsSearch = true;
+  const recovered = await generateAndStoreBlogImage(
+    { ...input, preferFallback: true },
+    { env: config, fetcher, sleep: async () => undefined },
+  );
+  assert.equal(replicateCalls, 1);
+  assert.equal(recovered.provider, "pexels");
+  assert.equal(pexelsCalls, 4);
+});
+
+test("a permanent Pexels fallback failure remains recoverable and does not retry the paid provider", async () => {
+  let replicateCalls = 0;
+  await assert.rejects(
+    generateAndStoreBlogImage(
+      {
+        blogId: "permanent-fallback-error",
+        title: "A housing article",
+        category: "Housing Insights",
+        description: "A relevant home photo.",
+        altText: "A relevant home photo.",
+      },
+      {
+        env: config,
+        fetcher: (async (input) => {
+          const url = String(input);
+          if (url.includes("api.cloudinary.com")) return new Response("missing", { status: 404 });
+          if (url.includes("api.replicate.com")) {
+            replicateCalls += 1;
+            return new Response("payment required", { status: 402 });
+          }
+          if (url.includes("api.pexels.com")) return new Response("unauthorized", { status: 401 });
+          throw new Error(`Unexpected request ${url}`);
+        }) as typeof fetch,
+      },
+    ),
+    (error: unknown) =>
+      error instanceof BlogImageFallbackError && error.fallbackProvider === "pexels",
+  );
+  assert.equal(replicateCalls, 1);
 });

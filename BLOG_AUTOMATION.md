@@ -12,7 +12,7 @@ Gemini is instructed to write original, evergreen housing education. It avoids u
 
 ## Images and publishing
 
-After article validation and duplicate checks, the backend requests one 16:9 WebP image from Replicate `black-forest-labs/flux-schnell`, then uploads it to Cloudinary using a server-side signed upload. Deterministic per-blog Cloudinary IDs let retries recover the same asset. Image URL, provider/model, Cloudinary IDs, dimensions, byte size, format, description, and alt text are saved to MongoDB before publication. Image failures keep the article unpublished and preserve eligible generated text for retry.
+After article validation and duplicate checks, the backend requests one 16:9 WebP image from Replicate `black-forest-labs/flux-schnell`. On HTTP 402 it does not retry Replicate; it searches the configured Pexels API fallback and optimizes a matching landscape photo to WebP with `sharp`. The Pexels photographer, profile, photo page, and license links are stored with the image and shown on the article page. Both providers upload through the existing signed Cloudinary flow. Deterministic per-blog Cloudinary IDs let retries recover the same asset. Image URL, provider/model, source attribution, Cloudinary IDs, dimensions, byte size, format, description, and alt text are saved to MongoDB before publication. Image failures keep the article unpublished and preserve eligible generated text for retry. If Pexels fails transiently after a Replicate 402, the failed record remembers to resume on Pexels, so recovery does not repeatedly call Replicate.
 
 GitHub synchronization creates `src/content/blogs/<slug>.md` on the configured branch and never overwrites an existing file. An identical file can be recovered after a lost API response; different content at that path is left untouched. GitHub sync retries without regenerating the article. Vercel deploys through the existing GitHub integration; the optional dashboard deployment check only reads deployment metadata.
 
@@ -29,8 +29,10 @@ BLOG_DAILY_LIMIT=3
 BLOG_TIMEZONE=Asia/Kolkata
 BLOG_SCHEDULE_TIMES=09:00,14:00,19:00
 BLOG_IMAGE_PROVIDER=replicate
+BLOG_IMAGE_FALLBACK_PROVIDER=pexels
 BLOG_IMAGE_MODEL=black-forest-labs/flux-schnell
 REPLICATE_API_TOKEN=<Replicate API token>
+PEXELS_API_KEY=<Pexels API key>
 CLOUDINARY_CLOUD_NAME=<Cloudinary cloud name>
 CLOUDINARY_API_KEY=<Cloudinary API key>
 CLOUDINARY_API_SECRET=<Cloudinary API secret>
@@ -40,7 +42,7 @@ GITHUB_REPO=kintsugi-homes
 GITHUB_BRANCH=main
 ```
 
-`GEMINI_API_KEY` must be created/configured in Render as a secret. A local `.env` value or a declared `sync: false` manifest entry does not prove production configuration. Keep scheduled automation in its existing state; do not enable it until the read-only Gemini check, Replicate check, Cloudinary check, and isolated end-to-end run pass. The read-only image check does not generate or upload an image.
+`GEMINI_API_KEY`, `REPLICATE_API_TOKEN`, `PEXELS_API_KEY`, and Cloudinary credentials must be configured in Render as secrets. A local `.env` value or a declared `sync: false` manifest entry does not prove production configuration. The fallback readiness check makes a read-only Pexels search; it does not download or upload a photo. Keep scheduled automation in its existing state until the Gemini, primary and fallback image, Cloudinary, and isolated end-to-end checks pass.
 
 `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and `OLLAMA_PROXY_TOKEN` remain for the separate Location Intelligence integration; blog automation does not read them.
 

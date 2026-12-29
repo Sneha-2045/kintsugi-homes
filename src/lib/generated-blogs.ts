@@ -15,6 +15,14 @@ export type GeneratedBlog = {
   featuredImage: string;
   featuredImageDescription?: string;
   imageAlt: string;
+  featuredImageAttribution?: {
+    provider: string;
+    photographer: string;
+    photographerUrl: string;
+    sourceUrl: string;
+    license: string;
+    licenseUrl: string;
+  } | null;
   faqs: Array<{ question: string; answer: string }>;
   schema: Record<string, unknown>;
   sources: string[];

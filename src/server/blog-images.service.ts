@@ -1,9 +1,37 @@
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 
-export class BlogImageTransientError extends Error {}
+export class BlogImageTransientError extends Error {
+  constructor(
+    message: string,
+    readonly fallbackProvider?: "pexels",
+  ) {
+    super(message);
+  }
+}
+
+export class BlogImagePaymentRequiredError extends Error {}
+
+export class BlogImageFallbackError extends Error {
+  constructor(
+    message: string,
+    readonly fallbackProvider: "pexels" = "pexels",
+  ) {
+    super(message);
+  }
+}
+
+export type ImageAttribution = {
+  provider: "Pexels";
+  photographer: string;
+  photographerUrl: string;
+  sourceUrl: string;
+  license: "Pexels License";
+  licenseUrl: string;
+};
 
 export type StoredBlogImage = {
-  provider: "replicate";
+  provider: "replicate" | "pexels";
   model: string;
   storage: "cloudinary";
   publicId: string;
@@ -14,23 +42,33 @@ export type StoredBlogImage = {
   height: number;
   bytes: number;
   format: string;
+  attribution?: ImageAttribution;
 };
 
 type ImageConfig = {
   provider: string;
+  fallbackProvider: string;
   replicateToken: string;
+  pexelsApiKey: string;
   model: string;
   cloudName: string;
   cloudinaryApiKey: string;
   cloudinaryApiSecret: string;
 };
 
-type ImageDependencies = { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch; now?: () => number };
+type ImageDependencies = {
+  env?: NodeJS.ProcessEnv;
+  fetcher?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+};
 
 function configFrom(env: NodeJS.ProcessEnv): ImageConfig {
   return {
     provider: env["BLOG_IMAGE_PROVIDER"]?.trim() || "replicate",
+    fallbackProvider: env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim().toLowerCase() || "",
     replicateToken: env["REPLICATE_API_TOKEN"]?.trim() || "",
+    pexelsApiKey: env["PEXELS_API_KEY"]?.trim() || "",
     model: env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
     cloudName: env["CLOUDINARY_CLOUD_NAME"]?.trim() || "",
     cloudinaryApiKey: env["CLOUDINARY_API_KEY"]?.trim() || "",
@@ -39,10 +77,20 @@ function configFrom(env: NodeJS.ProcessEnv): ImageConfig {
 }
 
 function validateConfig(config: ImageConfig) {
-  if (config.provider !== "replicate") throw new Error("BLOG_IMAGE_PROVIDER must be replicate.");
-  if (!config.replicateToken) throw new Error("REPLICATE_API_TOKEN is missing on the backend.");
-  if (!/^[a-z0-9-]+\/[a-z0-9-]+$/i.test(config.model))
+  if (!["replicate", "pexels"].includes(config.provider))
+    throw new Error("BLOG_IMAGE_PROVIDER must be replicate or pexels.");
+  if (config.provider === "replicate" && !config.replicateToken)
+    throw new Error("REPLICATE_API_TOKEN is missing on the backend.");
+  if (config.provider === "replicate" && !/^[a-z0-9-]+\/[a-z0-9-]+$/i.test(config.model))
     throw new Error("BLOG_IMAGE_MODEL must use the Replicate owner/model format.");
+  if (config.provider === "pexels" && !config.pexelsApiKey)
+    throw new Error("PEXELS_API_KEY is missing on the backend.");
+  if (config.fallbackProvider && config.fallbackProvider !== "pexels")
+    throw new Error("BLOG_IMAGE_FALLBACK_PROVIDER must be empty or pexels.");
+  if (config.provider === config.fallbackProvider)
+    throw new Error("BLOG_IMAGE_FALLBACK_PROVIDER must differ from BLOG_IMAGE_PROVIDER.");
+  if (config.fallbackProvider === "pexels" && !config.pexelsApiKey)
+    throw new Error("PEXELS_API_KEY is required when BLOG_IMAGE_FALLBACK_PROVIDER=pexels.");
   if (!config.cloudName || !config.cloudinaryApiKey || !config.cloudinaryApiSecret)
     throw new Error("Cloudinary credentials are incomplete on the backend.");
 }
@@ -53,6 +101,8 @@ export function assertBlogImageConfiguration(env: NodeJS.ProcessEnv = process.en
 
 function responseFailure(stage: string, status: number) {
   const message = `${stage} returned HTTP ${status}.`;
+  if (stage === "Replicate image generation" && status === 402)
+    return new BlogImagePaymentRequiredError(message);
   return status === 408 ||
     status === 425 ||
     status === 429 ||
@@ -119,18 +169,16 @@ function asImageRecord(
   if (!Number.isFinite(bytes) || bytes < 1000 || bytes > 12 * 1024 * 1024) return null;
   const format = typeof asset["format"] === "string" ? asset["format"].toLowerCase() : "";
   if (format !== "webp") return null;
+  const custom =
+    asset["context"] && typeof asset["context"] === "object"
+      ? (asset["context"] as Record<string, unknown>)["custom"]
+      : null;
+  const context = custom && typeof custom === "object" ? (custom as Record<string, unknown>) : {};
+  const model = decodeContextString(context["model"]);
+  const attribution = parseAttribution(context);
   return {
-    provider: "replicate",
-    model:
-      typeof asset["context"] === "object" &&
-      asset["context"] &&
-      typeof (asset["context"] as Record<string, unknown>)["custom"] === "object"
-        ? String(
-            ((asset["context"] as Record<string, unknown>)["custom"] as Record<string, unknown>)[
-              "model"
-            ] ?? "black-forest-labs/flux-schnell",
-          )
-        : "black-forest-labs/flux-schnell",
+    provider: model.startsWith("pexels:") ? "pexels" : "replicate",
+    model: model || "black-forest-labs/flux-schnell",
     storage: "cloudinary",
     publicId: expectedPublicId,
     ...(typeof asset["asset_id"] === "string" ? { assetId: asset["asset_id"] } : {}),
@@ -140,6 +188,32 @@ function asImageRecord(
     height,
     bytes,
     format,
+    ...(attribution ? { attribution } : {}),
+  };
+}
+
+function decodeContextString(value: unknown) {
+  if (typeof value !== "string") return "";
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
+}
+
+function parseAttribution(context: Record<string, unknown>): ImageAttribution | undefined {
+  if (context["source"] !== "pexels") return undefined;
+  const photographer = decodeContextString(context["photographer"]);
+  const photographerUrl = safeUrl(context["photographer_url"], "pexels.com");
+  const sourceUrl = safeUrl(context["source_url"], "pexels.com");
+  if (!photographer || !photographerUrl || !sourceUrl) return undefined;
+  return {
+    provider: "Pexels",
+    photographer,
+    photographerUrl: photographerUrl.toString(),
+    sourceUrl: sourceUrl.toString(),
+    license: "Pexels License",
+    licenseUrl: "https://www.pexels.com/license/",
   };
 }
 
@@ -268,6 +342,138 @@ async function generateImage(
   };
 }
 
+function pexelsPhotoFrom(value: unknown) {
+  if (!value || typeof value !== "object") return null;
+  const photo = value as Record<string, unknown>;
+  const src = photo["src"];
+  const sources = src && typeof src === "object" ? (src as Record<string, unknown>) : {};
+  const imageUrl = safeUrl(sources["large2x"] ?? sources["large"], "images.pexels.com");
+  const sourceUrl = safeUrl(photo["url"], "pexels.com");
+  const photographerUrl = safeUrl(photo["photographer_url"], "pexels.com");
+  const id = typeof photo["id"] === "number" ? String(photo["id"]) : "";
+  const photographer =
+    typeof photo["photographer"] === "string" ? photo["photographer"].trim() : "";
+  const width = Number(photo["width"]);
+  const height = Number(photo["height"]);
+  if (
+    !/^\d+$/.test(id) ||
+    !photographer ||
+    !imageUrl ||
+    !sourceUrl ||
+    !photographerUrl ||
+    width < 1000 ||
+    height < 560 ||
+    width / height < 1.55
+  )
+    return null;
+  return {
+    id,
+    imageUrl,
+    attribution: {
+      provider: "Pexels" as const,
+      photographer,
+      photographerUrl: photographerUrl.toString(),
+      sourceUrl: sourceUrl.toString(),
+      license: "Pexels License" as const,
+      licenseUrl: "https://www.pexels.com/license/",
+    },
+  };
+}
+
+async function downloadPexelsPhoto(url: URL, fetcher: typeof fetch) {
+  const response = await request(
+    fetcher,
+    url,
+    { method: "GET", redirect: "error", signal: AbortSignal.timeout(30_000) },
+    "Pexels photo download",
+  );
+  if (!response.ok) throw responseFailure("Pexels photo download", response.status);
+  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (!contentType || !["image/jpeg", "image/png", "image/webp"].includes(contentType))
+    throw new Error("Pexels photo URL did not serve a supported image format.");
+  const advertisedLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(advertisedLength) && advertisedLength > 12 * 1024 * 1024)
+    throw new Error("Pexels photo exceeds the 12 MB source size limit.");
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Pexels photo response had no body.");
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > 12 * 1024 * 1024) {
+      await reader.cancel();
+      throw new Error("Pexels photo exceeds the 12 MB source size limit.");
+    }
+    chunks.push(value);
+  }
+  if (totalBytes < 1000) throw new Error("Pexels photo has an invalid file size.");
+  const source = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    source.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const output = await sharp(source, { limitInputPixels: 40_000_000 })
+      .rotate()
+      .resize(1600, 900, { fit: "cover", position: "attention" })
+      .webp({ quality: 85 })
+      .toBuffer();
+    if (output.byteLength < 1000 || output.byteLength > 12 * 1024 * 1024)
+      throw new Error("Optimized Pexels photo has an invalid file size.");
+    return new Uint8Array(output);
+  } catch {
+    throw new Error("Pexels photo could not be validated and optimized as WebP.");
+  }
+}
+
+async function generatePexelsImage(
+  description: string,
+  apiKey: string,
+  fetcher: typeof fetch,
+  sleep: (ms: number) => Promise<void>,
+) {
+  const query = description.replace(/\s+/g, " ").trim().slice(0, 100);
+  if (!query) throw new Error("Pexels image search requires a relevant article description.");
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const searchUrl = new URL("https://api.pexels.com/v1/search");
+      searchUrl.searchParams.set("query", query);
+      searchUrl.searchParams.set("orientation", "landscape");
+      searchUrl.searchParams.set("size", "large");
+      searchUrl.searchParams.set("per_page", "15");
+      const response = await request(
+        fetcher,
+        searchUrl,
+        {
+          method: "GET",
+          headers: { Authorization: apiKey },
+          signal: AbortSignal.timeout(15_000),
+        },
+        "Pexels image search",
+      );
+      if (!response.ok) throw responseFailure("Pexels image search", response.status);
+      const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+      const photos = Array.isArray(body?.["photos"]) ? body["photos"] : [];
+      const photo = photos.map(pexelsPhotoFrom).find((candidate) => candidate !== null);
+      if (!photo) throw new Error("Pexels returned no valid relevant landscape photos.");
+      return {
+        bytes: await downloadPexelsPhoto(photo.imageUrl, fetcher),
+        model: `pexels:${photo.id}`,
+        attribution: photo.attribution,
+      };
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof BlogImageTransientError) || attempt === 3) throw error;
+      await sleep(500 * 2 ** (attempt - 1));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Pexels image search failed.");
+}
+
 async function downloadGeneratedImage(url: URL, fetcher: typeof fetch) {
   const response = await request(
     fetcher,
@@ -317,13 +523,23 @@ async function uploadImage(
   bytes: Uint8Array,
   publicId: string,
   model: string,
+  attribution: ImageAttribution | undefined,
   config: ImageConfig,
   now: number,
   fetcher: typeof fetch,
 ) {
   const timestamp = String(Math.floor(now / 1000));
+  const context = attribution
+    ? [
+        `model=${encodeURIComponent(model)}`,
+        "source=pexels",
+        `photographer=${encodeURIComponent(attribution.photographer)}`,
+        `photographer_url=${encodeURIComponent(attribution.photographerUrl)}`,
+        `source_url=${encodeURIComponent(attribution.sourceUrl)}`,
+      ].join("|")
+    : `model=${encodeURIComponent(model)}|source=blog-automation`;
   const parameters = {
-    context: `model=${model}|source=blog-automation`,
+    context,
     overwrite: "false",
     public_id: publicId,
     timestamp,
@@ -361,7 +577,14 @@ async function uploadImage(
 }
 
 export async function generateAndStoreBlogImage(
-  input: { blogId: string; title: string; category: string; description: string; altText: string },
+  input: {
+    blogId: string;
+    title: string;
+    category: string;
+    description: string;
+    altText: string;
+    preferFallback?: boolean;
+  },
   dependencies: ImageDependencies = {},
 ): Promise<StoredBlogImage> {
   const config = configFrom(dependencies.env ?? process.env);
@@ -373,30 +596,112 @@ export async function generateAndStoreBlogImage(
   if (!altText) throw new Error("Generated blog image alt text is missing.");
   const existing = await findCloudinaryAsset(config, publicId, altText, fetcher);
   if (existing) return { ...existing, altText };
-  const generated = await generateImage(
-    `${input.title}. Category: ${input.category}. Image direction: ${input.description}`,
-    config.model,
-    config.replicateToken,
-    fetcher,
-  );
-  const bytes = await downloadGeneratedImage(generated.url, fetcher);
-  const uploaded = await uploadImage(
-    bytes,
-    publicId,
-    config.model,
-    config,
-    dependencies.now?.() ?? Date.now(),
-    fetcher,
-  );
-  return { ...uploaded, altText, model: config.model };
+  const description = `${input.title}. Category: ${input.category}. Image direction: ${input.description}`;
+  const sleep =
+    dependencies.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let bytes: Uint8Array;
+  let imageModel: string;
+  let attribution: ImageAttribution | undefined;
+  let fallbackInUse = false;
+  const usePexels = input.preferFallback || config.provider === "pexels";
+  if (usePexels) {
+    fallbackInUse = true;
+    if (!config.pexelsApiKey)
+      throw new BlogImageFallbackError(
+        "Pexels fallback is selected but PEXELS_API_KEY is missing.",
+      );
+    try {
+      const generated = await generatePexelsImage(description, config.pexelsApiKey, fetcher, sleep);
+      bytes = generated.bytes;
+      imageModel = generated.model;
+      attribution = generated.attribution;
+    } catch (error) {
+      if (input.preferFallback) {
+        if (error instanceof BlogImageTransientError)
+          throw new BlogImageTransientError(
+            `Pexels fallback failed temporarily: ${error.message}`,
+            "pexels",
+          );
+        throw new BlogImageFallbackError(
+          `Pexels fallback failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
+        );
+      }
+      throw error;
+    }
+  } else {
+    try {
+      const generated = await generateImage(
+        description,
+        config.model,
+        config.replicateToken,
+        fetcher,
+      );
+      bytes = await downloadGeneratedImage(generated.url, fetcher);
+      imageModel = config.model;
+    } catch (error) {
+      if (!(error instanceof BlogImagePaymentRequiredError)) throw error;
+      if (config.fallbackProvider !== "pexels" || !config.pexelsApiKey) throw error;
+      try {
+        fallbackInUse = true;
+        const generated = await generatePexelsImage(
+          description,
+          config.pexelsApiKey,
+          fetcher,
+          sleep,
+        );
+        bytes = generated.bytes;
+        imageModel = generated.model;
+        attribution = generated.attribution;
+      } catch (fallbackError) {
+        if (fallbackError instanceof BlogImageTransientError)
+          throw new BlogImageTransientError(
+            `Replicate returned HTTP 402; Pexels fallback failed temporarily: ${fallbackError.message}`,
+            "pexels",
+          );
+        throw new BlogImageFallbackError(
+          `Replicate returned HTTP 402; Pexels fallback failed: ${fallbackError instanceof Error ? fallbackError.message : "image unavailable"}.`,
+        );
+      }
+    }
+  }
+  let uploaded: StoredBlogImage;
+  try {
+    uploaded = await uploadImage(
+      bytes,
+      publicId,
+      imageModel,
+      attribution,
+      config,
+      dependencies.now?.() ?? Date.now(),
+      fetcher,
+    );
+  } catch (error) {
+    if (fallbackInUse && error instanceof BlogImageTransientError)
+      throw new BlogImageTransientError(error.message, "pexels");
+    if (fallbackInUse)
+      throw new BlogImageFallbackError(
+        `Pexels image storage failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
+      );
+    throw error;
+  }
+  return { ...uploaded, altText, model: imageModel, ...(attribution ? { attribution } : {}) };
 }
 
 export async function checkBlogImageReadiness(dependencies: ImageDependencies = {}) {
   const config = configFrom(dependencies.env ?? process.env);
+  const primaryConfigured =
+    config.provider === "replicate"
+      ? Boolean(config.replicateToken && /^[a-z0-9-]+\/[a-z0-9-]+$/i.test(config.model))
+      : config.provider === "pexels"
+        ? Boolean(config.pexelsApiKey)
+        : false;
+  const fallbackConfigured =
+    !config.fallbackProvider ||
+    (config.fallbackProvider === "pexels" && Boolean(config.pexelsApiKey));
   const configured = Boolean(
-    config.provider === "replicate" &&
-    config.replicateToken &&
-    config.model &&
+    primaryConfigured &&
+    fallbackConfigured &&
+    config.provider !== config.fallbackProvider &&
     config.cloudName &&
     config.cloudinaryApiKey &&
     config.cloudinaryApiSecret,
@@ -405,9 +710,14 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     configured,
     provider: config.provider,
     model: config.model,
+    fallbackProvider: config.fallbackProvider || null,
+    fallbackConfigured,
     providerConnection: "not-checked" as "not-checked" | "verified" | "failed",
+    fallbackConnection: (config.fallbackProvider ? "not-checked" : "not-configured") as
+      "not-configured" | "not-checked" | "verified" | "failed",
     storageConnection: "not-checked" as "not-checked" | "verified" | "failed",
     uploadVerified: false,
+    usable: false,
     checkedAt: new Date(dependencies.now?.() ?? Date.now()).toISOString(),
     error: null as string | null,
   };
@@ -416,25 +726,68 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     return result;
   }
   const fetcher = dependencies.fetcher ?? fetch;
-  try {
-    const provider = await request(
+  const checkPexels = async () => {
+    const url = new URL("https://api.pexels.com/v1/search");
+    url.searchParams.set("query", "real estate home interior exterior");
+    url.searchParams.set("orientation", "landscape");
+    url.searchParams.set("per_page", "1");
+    const response = await request(
       fetcher,
-      `https://api.replicate.com/v1/models/${config.model.split("/").map(encodeURIComponent).join("/")}`,
+      url,
       {
         method: "GET",
-        headers: { Authorization: `Bearer ${config.replicateToken}` },
+        headers: { Authorization: config.pexelsApiKey },
         signal: AbortSignal.timeout(12_000),
       },
-      "Replicate model check",
+      "Pexels readiness check",
     );
-    if (!provider.ok) throw responseFailure("Replicate model check", provider.status);
-    const model = (await provider.json()) as Record<string, unknown>;
-    if (typeof model["url"] !== "string" && typeof model["name"] !== "string")
-      throw new Error("Replicate returned an invalid model response.");
-    result.providerConnection = "verified";
-  } catch (error) {
-    result.providerConnection = "failed";
-    result.error = error instanceof Error ? error.message : "Replicate connection failed.";
+    if (!response.ok) throw responseFailure("Pexels readiness check", response.status);
+    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    if (
+      !Array.isArray(body?.["photos"]) ||
+      !body["photos"].map(pexelsPhotoFrom).some((photo) => photo !== null)
+    )
+      throw new Error("Pexels returned no photos during its readiness check.");
+  };
+  if (config.provider === "replicate") {
+    try {
+      const provider = await request(
+        fetcher,
+        `https://api.replicate.com/v1/models/${config.model.split("/").map(encodeURIComponent).join("/")}`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${config.replicateToken}` },
+          signal: AbortSignal.timeout(12_000),
+        },
+        "Replicate model check",
+      );
+      if (!provider.ok) throw responseFailure("Replicate model check", provider.status);
+      const model = (await provider.json()) as Record<string, unknown>;
+      if (typeof model["url"] !== "string" && typeof model["name"] !== "string")
+        throw new Error("Replicate returned an invalid model response.");
+      result.providerConnection = "verified";
+    } catch (error) {
+      result.providerConnection = "failed";
+      result.error = error instanceof Error ? error.message : "Replicate connection failed.";
+    }
+  } else {
+    try {
+      await checkPexels();
+      result.providerConnection = "verified";
+    } catch (error) {
+      result.providerConnection = "failed";
+      result.error = error instanceof Error ? error.message : "Pexels connection failed.";
+    }
+  }
+  if (config.fallbackProvider === "pexels") {
+    try {
+      await checkPexels();
+      result.fallbackConnection = "verified";
+    } catch (error) {
+      result.fallbackConnection = "failed";
+      result.error ??=
+        error instanceof Error ? error.message : "Pexels fallback connection failed.";
+    }
   }
   try {
     const response = await request(
@@ -456,5 +809,8 @@ export async function checkBlogImageReadiness(dependencies: ImageDependencies = 
     result.storageConnection = "failed";
     result.error ??= error instanceof Error ? error.message : "Cloudinary connection failed.";
   }
+  result.usable =
+    result.storageConnection === "verified" &&
+    (result.providerConnection === "verified" || result.fallbackConnection === "verified");
   return result;
 }

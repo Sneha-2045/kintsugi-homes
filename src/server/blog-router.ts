@@ -63,6 +63,7 @@ function publicBlog(blog: Record<string, unknown>, includeAdminFields = false) {
     imageAlt: blog["imageAlt"],
     imageStatus: blog["imageStatus"] ?? "legacy",
     featuredImageProvider: blog["featuredImageProvider"],
+    featuredImageAttribution: blog["featuredImageAttribution"] ?? null,
     featuredImagePublicId: blog["featuredImagePublicId"],
     featuredImageAssetId: blog["featuredImageAssetId"],
     featuredImageWidth: blog["featuredImageWidth"],
@@ -213,14 +214,21 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
       githubConfigured: isGitHubConfigured(),
       image: {
         configured: Boolean(
-          (process.env["BLOG_IMAGE_PROVIDER"] ?? "replicate") === "replicate" &&
-          process.env["REPLICATE_API_TOKEN"]?.trim() &&
+          ((process.env["BLOG_IMAGE_PROVIDER"] ?? "replicate") === "replicate"
+            ? process.env["REPLICATE_API_TOKEN"]?.trim() && process.env["BLOG_IMAGE_MODEL"]?.trim()
+            : process.env["BLOG_IMAGE_PROVIDER"] === "pexels"
+              ? process.env["PEXELS_API_KEY"]?.trim()
+              : false) &&
+          (!process.env["BLOG_IMAGE_FALLBACK_PROVIDER"] ||
+            (process.env["BLOG_IMAGE_FALLBACK_PROVIDER"] === "pexels" &&
+              process.env["PEXELS_API_KEY"]?.trim())) &&
           process.env["CLOUDINARY_CLOUD_NAME"]?.trim() &&
           process.env["CLOUDINARY_API_KEY"]?.trim() &&
           process.env["CLOUDINARY_API_SECRET"]?.trim(),
         ),
         provider: process.env["BLOG_IMAGE_PROVIDER"]?.trim() || "replicate",
         model: process.env["BLOG_IMAGE_MODEL"]?.trim() || "black-forest-labs/flux-schnell",
+        fallbackProvider: process.env["BLOG_IMAGE_FALLBACK_PROVIDER"]?.trim() || null,
       },
       vercel: {
         configured: Boolean(

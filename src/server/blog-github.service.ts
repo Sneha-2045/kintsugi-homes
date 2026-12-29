@@ -17,6 +17,14 @@ type GitHubBlog = {
   featuredImage?: string;
   featuredImageDescription?: string;
   imageAlt?: string;
+  featuredImageAttribution?: {
+    provider: string;
+    photographer: string;
+    photographerUrl: string;
+    sourceUrl: string;
+    license: string;
+    licenseUrl: string;
+  } | null;
   scheduledKey?: string;
   githubCommitStatus?: string;
   githubCommitAttempts?: number;
@@ -96,6 +104,7 @@ export function buildBlogMarkdownFile(blog: GitHubBlog) {
     `image: ${yamlString(blog.featuredImage)}`,
     `imageAlt: ${yamlString(blog.imageAlt)}`,
     `featuredImageDescription: ${yamlString(blog.featuredImageDescription || "")}`,
+    `featuredImageAttribution: ${yamlString(JSON.stringify(blog.featuredImageAttribution ?? null))}`,
     `readMinutes: ${readMinutes}`,
     "---",
     "",
