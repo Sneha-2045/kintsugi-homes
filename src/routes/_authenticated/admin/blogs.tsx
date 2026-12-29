@@ -55,7 +55,7 @@ type Stats = {
     blogSlug?: string | null;
     githubCommitStatus?: string | null;
   }>;
-  modelConfigured: boolean;
+  llm: { provider: string; model: string; configured: boolean };
   githubConfigured: boolean;
   scheduler: {
     running: boolean;
@@ -74,13 +74,6 @@ type Stats = {
       githubCommitSha?: string;
       githubCommitUrl?: string;
     };
-  };
-  ollama: {
-    configured: boolean;
-    lastCheckAt?: string;
-    lastCheckStatus: "reachable" | "unreachable" | "unknown";
-    lastCheckError?: string;
-    lastCheckLatencyMs?: number;
   };
   image: { configured: boolean; provider: string; model: string };
   vercel: { configured: boolean };
@@ -164,7 +157,7 @@ function BlogAutomation() {
       api("/api/blogs/admin/automation", { method: "PUT", body: JSON.stringify({ enabled }) }),
     onSuccess: refresh,
   });
-  const testOllama = useMutation({
+  const testLlm = useMutation({
     mutationFn: () =>
       api<{
         ok: boolean;
@@ -172,7 +165,7 @@ function BlogAutomation() {
         checkedAt: string;
         latencyMs: number;
         error: string | null;
-      }>("/api/blogs/admin/test-ollama", { method: "GET" }),
+      }>("/api/blogs/admin/test-llm", { method: "GET" }),
   });
   const testImage = useMutation({
     mutationFn: () =>
@@ -257,26 +250,16 @@ function BlogAutomation() {
                 articles per day
               </p>
               <p className="mt-1 text-sm">
-                Ollama{" "}
-                {testOllama.data
-                  ? testOllama.data.ok
-                    ? `model listing verified (${testOllama.data.latencyMs} ms)`
-                    : `${testOllama.data.status}: ${testOllama.data.error}`
-                  : stats.modelConfigured
-                    ? "is configured; run the read-only check to verify model availability"
-                    : "is not fully configured"}
+                Article generation: {stats.llm.provider} / {stats.llm.model} —{" "}
+                {testLlm.data
+                  ? testLlm.data.ok
+                    ? `connection verified (${testLlm.data.latencyMs} ms)`
+                    : `${testLlm.data.status}: ${testLlm.data.error}`
+                  : stats.llm.configured
+                    ? "configured; live connection has not been verified"
+                    : "provider configuration is incomplete"}
                 .
               </p>
-              {stats.ollama.lastCheckAt ? (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Historical Ollama check: {new Date(stats.ollama.lastCheckAt).toLocaleString()}
-                </p>
-              ) : null}
-              {stats.ollama.lastCheckError ? (
-                <p role="status" className="mt-1 text-sm text-destructive">
-                  {stats.ollama.lastCheckError}
-                </p>
-              ) : null}
               <p className="mt-1 text-sm">
                 GitHub publishing{" "}
                 {stats.githubConfigured
@@ -388,10 +371,10 @@ function BlogAutomation() {
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
-                disabled={testOllama.isPending}
-                onClick={() => testOllama.mutate()}
+                disabled={testLlm.isPending}
+                onClick={() => testLlm.mutate()}
               >
-                {testOllama.isPending ? "Checking Ollama…" : "Test Ollama connection"}
+                {testLlm.isPending ? "Checking LLM…" : "Check LLM readiness"}
               </Button>
               <Button
                 variant="outline"
@@ -430,7 +413,7 @@ function BlogAutomation() {
       ) : null}
       {generate.error ||
       toggle.error ||
-      testOllama.error ||
+      testLlm.error ||
       testImage.error ||
       checkDeployment.error ||
       update.error ||
@@ -444,7 +427,7 @@ function BlogAutomation() {
             (
               generate.error ||
               toggle.error ||
-              testOllama.error ||
+              testLlm.error ||
               testImage.error ||
               checkDeployment.error ||
               update.error ||

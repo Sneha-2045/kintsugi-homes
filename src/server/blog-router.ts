@@ -12,11 +12,12 @@ import {
   BlogGenerationInProgressError,
   publishExistingBlog,
   blogAutomationCategories,
-  checkOllamaConnection,
+  checkBlogLlmConnection,
   getBlogSchedulerStatus,
   generateManualBlogs,
   localDateTimeToInstant,
 } from "./blog-automation.service.ts";
+import { isBlogLlmConfigured } from "./blog-llm.service.ts";
 import { isGitHubConfigured } from "./blog-github.service.ts";
 import { checkBlogImageReadiness } from "./blog-images.service.ts";
 import { checkVercelDeploymentStatus } from "./blog-deployment.service.ts";
@@ -187,21 +188,10 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
           githubCommitStatus: run?.githubCommitStatus ?? null,
         };
       }),
-      modelConfigured: Boolean(
-        process.env["OLLAMA_BASE_URL"] &&
-        process.env["OLLAMA_MODEL"] &&
-        process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
-      ),
-      ollama: {
-        configured: Boolean(
-          process.env["OLLAMA_BASE_URL"] &&
-          process.env["OLLAMA_MODEL"] &&
-          process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
-        ),
-        lastCheckAt: settings?.lastOllamaCheckAt,
-        lastCheckStatus: settings?.lastOllamaCheckStatus ?? "unknown",
-        lastCheckError: settings?.lastOllamaCheckError,
-        lastCheckLatencyMs: settings?.lastOllamaLatencyMs,
+      llm: {
+        provider: process.env["BLOG_LLM_PROVIDER"]?.trim() || "openai",
+        model: process.env["BLOG_LLM_MODEL"]?.trim() || "gpt-4.1-mini",
+        configured: isBlogLlmConfigured(),
       },
       scheduler: {
         ...getBlogSchedulerStatus(),
@@ -256,9 +246,9 @@ router.get("/admin/deployment", ...admin, async (_request, response) => {
   return response.json(result);
 });
 
-router.get("/admin/test-ollama", ...admin, async (_request, response, next) => {
+router.get("/admin/test-llm", ...admin, async (_request, response, next) => {
   try {
-    const result = await checkOllamaConnection();
+    const result = await checkBlogLlmConnection();
     response.setHeader("Cache-Control", "no-store");
     return response.json(result);
   } catch (error) {

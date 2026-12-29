@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import cron, { type ScheduledTask } from "node-cron";
-import { describeOllamaConnectionFailure, OllamaTransientError } from "./blog-ollama.ts";
+import {
+  BlogLlmTransientError,
+  checkBlogLlmReadiness,
+  generateBlogJson,
+} from "./blog-llm.service.ts";
 import {
   BLOG_RETRY_POLICY_VERSION,
   blogRetryDeadline,
@@ -8,7 +12,7 @@ import {
   isBlogRetryDue,
   createBlogScheduleJobs,
 } from "./blog-retry-policy.ts";
-export { checkOllamaConnection } from "./blog-ollama.ts";
+export { checkBlogLlmReadiness as checkBlogLlmConnection } from "./blog-llm.service.ts";
 import { Blog, BlogAutomationRun, BlogAutomationSettings, JobLease } from "./models.ts";
 import { connectMongo } from "./mongo.ts";
 import {
@@ -141,7 +145,7 @@ function setting(name: string, fallback: string) {
 function safeErrorMessage(error: unknown, limit = 500) {
   const raw = error instanceof Error ? error.message : "Unknown error";
   return [
-    "OLLAMA_PROXY_TOKEN",
+    "OPENAI_API_KEY",
     "GITHUB_TOKEN",
     "REPLICATE_API_TOKEN",
     "CLOUDINARY_API_KEY",
@@ -164,6 +168,12 @@ function safeSlug(value: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 180);
+}
+
+export function scheduledBlogSlug(value: string, scheduledKey: string) {
+  const match = /^(\d{4}-\d{2}-\d{2}):(\d{2}):(\d{2})$/.exec(scheduledKey);
+  if (!match) throw new Error("Invalid scheduled blog key for slug generation.");
+  return `${safeSlug(value).slice(0, 160)}-${match[1]}-${match[2]}${match[3]}`;
 }
 
 function wordCount(value: string) {
@@ -223,7 +233,7 @@ export function assertPublishableBlogImage(image: { url?: unknown; altText?: unk
 
 export function validateGeneratedArticle(value: unknown): GeneratedArticle {
   if (!value || typeof value !== "object")
-    throw new Error("Ollama returned an invalid article object.");
+    throw new Error("The LLM returned an invalid article object.");
   const article = value as Record<string, unknown>;
   const requiredString = (key: string, max: number) => {
     const field = article[key];
@@ -300,8 +310,8 @@ export function validateGeneratedArticle(value: unknown): GeneratedArticle {
   };
 }
 
-class OllamaAuthenticationError extends Error {}
 export class BlogGenerationInProgressError extends Error {}
+export class BlogGitHubSyncError extends Error {}
 export class BlogDailyLimitReachedError extends Error {}
 
 let activeSchedulerJobs: ScheduledTask[] | null = null;
@@ -366,90 +376,31 @@ function withInternalLinks(content: string, category: string) {
     .join("\n")}`;
 }
 
-export async function ollamaGenerate(
+export async function generateArticleWithLlm(
   topic: string,
   category: string,
   priorTopics: string[],
   logStage?: GenerationStageLogger,
+  dependencies?: Parameters<typeof generateBlogJson>[2],
 ) {
-  const baseUrl = setting("OLLAMA_BASE_URL", "").replace(/\/$/, "");
-  const model = setting("OLLAMA_MODEL", "");
-  const proxyToken = process.env["OLLAMA_PROXY_TOKEN"]?.trim();
-  if (!baseUrl || !model) {
-    await logStage?.("Ollama request blocked: URL or model is not configured");
-    throw new Error("Ollama is not configured. Set OLLAMA_BASE_URL and OLLAMA_MODEL.");
-  }
-  if (!proxyToken) {
-    await logStage?.("Ollama request blocked: OLLAMA_PROXY_TOKEN is missing");
-    throw new Error(
-      "Ollama proxy authentication is not configured. Set OLLAMA_PROXY_TOKEN on the backend.",
-    );
-  }
-  const payload = {
-    model,
-    stream: false,
-    format: "json",
-    options: { temperature: 0.55, num_ctx: 8192 },
-    messages: [
-      {
-        role: "system",
-        content:
-          "You write careful, original, evergreen educational housing articles for Rylestate. Return only valid JSON. Never state rental statistics, property prices, market trends, mortgage rates, current events, laws, legal rules, deadlines, financial facts, or exact numerical requirements. Do not include digits, percentages, currency amounts, years, or external URLs. Do not present legal, tax, mortgage, or investment advice. Clearly label any hypothetical scenario as illustrative and assumption-based. No guaranteed savings or returns. Use Markdown with ## H2 and ### H3 headings, an introduction, detailed sections, practical tips, a conclusion, and 5 to 7 FAQs in the JSON field. Do not include an H1 in content because the page renders the title as H1. Aim for 1000 to 1300 article words.",
-      },
-      {
-        role: "user",
-        content: `Create a unique article. Category: ${category}. Topic: ${topic}. Avoid repeating these recent topics: ${priorTopics.join("; ")}. Contextual Rylestate routes may be linked only when useful and existing: /properties, /us-properties, /tools/rental-affordability-calculator, /tools/rental-yield-calculator, /tools/property-roi-calculator, /tools/mortgage-calculator, /rent-rewards, /articles. Return JSON with title, slug, content, excerpt, category, tags, metaTitle, metaDescription, keywords, featuredImageDescription, imageAlt, faqs [{question,answer}], sources [verified https URL]. Do not invent source URLs.`,
-      },
-    ],
-  };
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      await logStage?.(`Ollama request started (attempt ${attempt})`);
-      const response = await fetch(`${baseUrl}/api/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${proxyToken}`,
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(300_000),
-      });
-      if (response.status === 401 || response.status === 403)
-        throw new OllamaAuthenticationError(
-          `Ollama proxy authentication failed (HTTP ${response.status}). Check OLLAMA_PROXY_TOKEN and proxy authorization configuration.`,
-        );
-      if ([429, 500, 502, 503, 504].includes(response.status))
-        throw new OllamaTransientError(`Ollama returned HTTP ${response.status}.`);
-      if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`);
-      const envelope = (await response.json()) as { message?: { content?: unknown } };
-      if (typeof envelope.message?.content !== "string" || !envelope.message.content.trim())
-        throw new Error("Ollama returned no article content.");
-      const article = validateGeneratedArticle(JSON.parse(envelope.message.content.trim()));
-      await logStage?.(`Ollama request succeeded and response validated (attempt ${attempt})`);
-      return article;
-    } catch (error) {
-      const failure =
-        error instanceof TypeError ||
-        (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
-          ? new OllamaTransientError(describeOllamaConnectionFailure(error))
-          : error;
-      const safeMessage = safeErrorMessage(failure);
-      await logStage?.(`Ollama request failed (attempt ${attempt}): ${safeMessage}`);
-      if (failure instanceof OllamaAuthenticationError) throw failure;
-      lastError = failure;
-      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error("Ollama article generation failed.");
+  await logStage?.("OpenAI article request started");
+  const response = await generateBlogJson(
+    "You write careful, original, evergreen educational housing articles for Rylestate. Return only valid JSON. Never state rental statistics, property prices, market trends, mortgage rates, current events, laws, legal rules, deadlines, financial facts, or exact numerical requirements. Do not include digits, percentages, currency amounts, years, or external URLs. Do not present legal, tax, mortgage, or investment advice. Clearly label hypothetical scenarios as illustrative and assumption-based. Do not promise savings or returns. Use Markdown with ## H2 and ### H3 headings, an introduction, detailed sections, practical tips, a conclusion, and 5 to 7 FAQs in the JSON field. Do not include an H1 because the page renders the title as H1. Aim for 1000 to 1300 article words.",
+    `Create a unique article. Category: ${category}. Topic: ${topic}. Avoid repeating these recent topics: ${priorTopics.join("; ")}. Existing Rylestate routes may be linked only when useful: /properties, /us-properties, /tools/rental-affordability-calculator, /tools/rental-yield-calculator, /tools/property-roi-calculator, /tools/mortgage-calculator, /rent-rewards, /articles. Return JSON with title, slug, content, excerpt, category, tags, metaTitle, metaDescription, keywords, featuredImageDescription, imageAlt, faqs [{question,answer}], and sources. Do not invent source URLs.`,
+    dependencies,
+  );
+  const article = validateGeneratedArticle(response);
+  await logStage?.("OpenAI article response validated");
+  return article;
 }
 
 async function chooseTopic(now: Date) {
-  const history = await Blog.find({
-    $or: [{ status: { $in: ["published", "generating"] } }, { contentValidatedAt: { $ne: null } }],
-  })
+  // Failed topic reservations are history too: reselecting one can collide with
+  // the unique slug index and make later slots fail before generation.
+  const history = await Blog.find({})
     .sort({ createdAt: -1 })
     .select("title topicKey")
+    .limit(300)
     .lean();
   const start = Math.floor(now.getTime() / (24 * 60 * 60 * 1000));
   for (let offset = 0; offset < categories.length; offset += 1) {
@@ -648,6 +599,11 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
   );
   let selected: Awaited<ReturnType<typeof chooseTopic>> | null = null;
   let draft = existingDraft;
+  const makeDraftSlug = (title: string) => {
+    return scheduledKey
+      ? scheduledBlogSlug(title, scheduledKey)
+      : `${safeSlug(title).slice(0, 160)}-${Date.now()}`;
+  };
   if (canResumeValidatedContent && existingDraft) {
     draft = await Blog.findByIdAndUpdate(
       existingDraft._id,
@@ -675,7 +631,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
           {
             $set: {
               title: selected.topic,
-              slug: `${safeSlug(selected.topic)}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`,
+              slug: makeDraftSlug(selected.topic),
               content: "Generation in progress.",
               excerpt: selected.topic,
               category: selected.category,
@@ -742,7 +698,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       });
     } else {
       if (!selected) throw new Error("Topic selection did not complete.");
-      article = await ollamaGenerate(
+      article = await generateArticleWithLlm(
         selected.topic,
         selected.category,
         selected.recentTopics,
@@ -855,10 +811,10 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       throw new Error("Generated featured image failed the publication requirements.");
     await recordGenerationStage(draft._id, "Featured image storage and metadata validation passed");
     const publishedSlug = scheduledKey
-      ? `${article.slug}-${dateKey(now, setting("BLOG_TIMEZONE", "Asia/Kolkata"))}`
+      ? scheduledBlogSlug(article.slug, scheduledKey)
       : article.slug;
     const canonicalUrl = `https://rylestate.com/articles/${publishedSlug}`;
-    const publishedAt = new Date();
+    const publishedAt = scheduledKey ? scheduledInstant(scheduledKey) : new Date();
     const blog = await Blog.findByIdAndUpdate(
       draft._id,
       {
@@ -902,64 +858,62 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
               : {}),
           },
           slug: publishedSlug,
-          status: "published",
+          status: "generating",
           publishedAt,
-          generationMethod: `ollama:${setting("OLLAMA_MODEL", "llama3.1:8b")}`,
+          generationMethod: `${setting("BLOG_LLM_PROVIDER", "openai")}:${setting("BLOG_LLM_MODEL", "gpt-4.1-mini")}`,
           generationError: null,
-          githubCommitStatus: "pending",
-          githubCommitAttempts: 0,
+          githubCommitStatus: existingDraft?.githubCommitStatus ?? "pending",
+          githubCommitAttempts: existingDraft?.githubCommitAttempts ?? 0,
           githubCommitPath: `src/content/blogs/${publishedSlug}.md`,
-          githubCommitError: null,
-          githubNextAttemptAt: null,
-          githubCommitSha: null,
-          githubCommitUrl: null,
-          githubCommittedAt: null,
+          githubCommitError: existingDraft?.githubCommitError ?? null,
+          githubNextAttemptAt: existingDraft?.githubNextAttemptAt ?? null,
+          githubCommitSha: existingDraft?.githubCommitSha ?? null,
+          githubCommitUrl: existingDraft?.githubCommitUrl ?? null,
+          githubCommittedAt: existingDraft?.githubCommittedAt ?? null,
         },
-        $push: { generationLog: `${publishedAt.toISOString()} validated and published` },
+        $push: { generationLog: `${publishedAt.toISOString()} validated; awaiting GitHub sync` },
       },
       { new: true, runValidators: true },
     ).lean();
-    if (!blog) throw new Error("Published blog record could not be loaded after save.");
-    await recordGenerationStage(blog._id, "MongoDB save and publishing complete");
-    console.info("[blog-automation] Article generated and published", {
+    if (!blog) throw new Error("Validated blog record could not be loaded after save.");
+    await recordGenerationStage(
+      blog._id,
+      "MongoDB article and verified image saved before publication",
+    );
+    console.info("[blog-automation] Article and image ready; synchronizing before publication", {
       blogId: String(blog._id),
       slug: blog.slug,
       scheduledKey,
     });
-    try {
-      const github = await syncPublishedBlogToGitHub(String(blog._id));
-      if (github.status === "committed") {
-        console.info("[blog-automation] GitHub publishing complete", {
-          blogId: String(blog._id),
-          sha: github.sha,
-          url: github.url,
-        });
-      } else if (github.status === "failed") {
-        console.error("[blog-automation] GitHub publishing failed; queued for retry", {
-          blogId: String(blog._id),
-          error: github.error,
-        });
-      }
-    } catch (githubError) {
-      const githubMessage = safeErrorMessage(githubError, 700);
-      console.error("[blog-automation] GitHub sync deferred to retry worker", {
-        blogId: String(blog._id),
-        error: githubMessage,
-      });
-    }
-    let finalBlog = blog;
-    try {
-      finalBlog = (await Blog.findById(blog._id).lean()) ?? blog;
-    } catch {
-      // Publishing is already durable; the GitHub retry worker can recover status later.
-    }
-    console.info("[blog-automation] MongoDB save and publishing complete", {
+    const github = await syncPublishedBlogToGitHub(String(blog._id), { allowPrepublication: true });
+    if (github.status !== "committed")
+      throw new BlogGitHubSyncError(
+        github.status === "failed"
+          ? `GitHub synchronization failed: ${github.error}`
+          : `GitHub synchronization did not complete (${github.status}).`,
+      );
+    const published = await Blog.findByIdAndUpdate(
+      blog._id,
+      {
+        $set: { status: "published", generationError: null },
+        $push: { generationLog: `${new Date().toISOString()} GitHub synced; article published` },
+      },
+      { new: true, runValidators: true },
+    ).lean();
+    if (!published)
+      throw new Error("MongoDB publication status could not be finalized after GitHub sync.");
+    console.info("[blog-automation] GitHub publishing complete", {
       blogId: String(blog._id),
-      title: blog.title,
-      slug: blog.slug,
-      status: blog.status,
+      sha: github.sha,
+      url: github.url,
     });
-    return { skipped: false, blog: finalBlog ?? blog };
+    console.info("[blog-automation] MongoDB save and publishing complete", {
+      blogId: String(published._id),
+      title: published.title,
+      slug: published.slug,
+      status: published.status,
+    });
+    return { skipped: false, blog: published };
   } catch (error) {
     const message = safeErrorMessage(error, 900);
     await Blog.updateOne(
@@ -970,6 +924,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
           generationError: message,
           ...(storedImageReady ? {} : { imageStatus: "failed" }),
         },
+        $unset: { publishedAt: 1 },
         $push: { generationLog: `${new Date().toISOString()} failed: ${message}` },
       },
     );
@@ -1000,6 +955,16 @@ function scheduledInstant(scheduledKey: string) {
   return localDateTimeToInstant(match[1]!, match[2]!, setting("BLOG_TIMEZONE", "Asia/Kolkata"));
 }
 
+function canRecoverLegacyScheduledFailure(scheduledKey: string, error?: string | null) {
+  const currentDate = dateKey(new Date(), setting("BLOG_TIMEZONE", "Asia/Kolkata"));
+  return (
+    scheduledKey.startsWith(`${currentDate}:`) &&
+    /ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1|OpenAI blog generation is not configured/i.test(
+      error ?? "",
+    )
+  );
+}
+
 async function runTrackedScheduledSlot(scheduledKey: string) {
   const scheduledAt = scheduledInstant(scheduledKey);
   const prior = await BlogAutomationRun.findOne({ scheduledKey }).lean();
@@ -1010,7 +975,12 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
   if (!prior && (await Blog.exists({ scheduledKey })))
     return { skipped: true, reason: "historical-blog-preserved" as const };
   // Never retry historical failed runs that predate the new policy.
-  if (prior && (prior.status === "failed" || prior.status === "running") && !isBlogRetryDue(prior))
+  if (
+    prior &&
+    (prior.status === "failed" || prior.status === "running") &&
+    !isBlogRetryDue(prior) &&
+    !canRecoverLegacyScheduledFailure(scheduledKey, prior.error)
+  )
     return { skipped: true, reason: "retry-not-due" as const };
 
   const settingDoc = await BlogAutomationSettings.findById("global").lean();
@@ -1078,11 +1048,6 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
     { upsert: true, new: true, setDefaultsOnInsert: false },
   );
   try {
-    if (!setting("OLLAMA_BASE_URL", ""))
-      throw new Error("OLLAMA_BASE_URL is missing on the backend.");
-    if (!setting("OLLAMA_MODEL", "")) throw new Error("OLLAMA_MODEL is missing on the backend.");
-    if (!process.env["OLLAMA_PROXY_TOKEN"]?.trim())
-      throw new Error("OLLAMA_PROXY_TOKEN is missing on the backend.");
     const result = await generateForSlot(scheduledKey);
     const blog = result.blog ?? (await Blog.findOne({ scheduledKey }).lean());
     const status = blog?.status === "published" ? "published" : "skipped";
@@ -1108,8 +1073,9 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
     const message = safeErrorMessage(error, 900);
     const current = await BlogAutomationRun.findOne({ scheduledKey }).lean();
     const nextRetryAt =
-      (error instanceof OllamaTransientError ||
+      (error instanceof BlogLlmTransientError ||
         error instanceof BlogImageTransientError ||
+        error instanceof BlogGitHubSyncError ||
         error instanceof BlogGenerationInProgressError) &&
       current?.retryUntil
         ? nextBlogRetryAt(current.attempts ?? 1, current.retryUntil)
@@ -1177,6 +1143,25 @@ async function processDueSlots() {
     ...times.filter((slot) => slot <= currentTime).map((time) => `${today}:${time}`),
     ...retries.map((run) => run.scheduledKey),
   ]);
+  if (keys.size === 0) return;
+  const [llmReadiness, imageReadiness] = await Promise.all([
+    checkBlogLlmReadiness(),
+    checkBlogImageReadiness(),
+  ]);
+  if (
+    !llmReadiness.ok ||
+    imageReadiness.providerConnection !== "verified" ||
+    imageReadiness.storageConnection !== "verified"
+  ) {
+    console.error("[blog-automation] Due slots are waiting for provider readiness", {
+      llm: llmReadiness.status,
+      llmError: llmReadiness.error,
+      imageProvider: imageReadiness.providerConnection,
+      imageStorage: imageReadiness.storageConnection,
+      imageError: imageReadiness.error,
+    });
+    return;
+  }
   for (const scheduledKey of keys) {
     const [state, execution] = await Promise.all([
       Blog.findOne({ scheduledKey }).select("status generationAttempts updatedAt").lean(),
@@ -1188,7 +1173,8 @@ async function processDueSlots() {
     if (
       execution &&
       ["failed", "running"].includes(execution.status) &&
-      !isBlogRetryDue(execution, now)
+      !isBlogRetryDue(execution, now) &&
+      !canRecoverLegacyScheduledFailure(scheduledKey, execution.error)
     )
       continue;
     // A legacy failed draft without a run must remain untouched.
@@ -1344,12 +1330,9 @@ export async function startBlogAutomation() {
   console.info("[blog-automation] Scheduler started", {
     times,
     timeZone,
-    model: setting("OLLAMA_MODEL", "not configured"),
-    ollamaConfigured: Boolean(
-      setting("OLLAMA_BASE_URL", "") &&
-      setting("OLLAMA_MODEL", "") &&
-      process.env["OLLAMA_PROXY_TOKEN"]?.trim(),
-    ),
+    provider: setting("BLOG_LLM_PROVIDER", "openai"),
+    model: setting("BLOG_LLM_MODEL", "gpt-4.1-mini"),
+    llmConfigured: (await checkBlogLlmReadiness()).ok,
     githubConfigured: isGitHubConfigured(),
   });
   activeSchedulerJobs = jobs;

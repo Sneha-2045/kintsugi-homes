@@ -275,7 +275,10 @@ async function acquireGithubLease(key: string) {
   }
 }
 
-export async function syncPublishedBlogToGitHub(blogId: string) {
+export async function syncPublishedBlogToGitHub(
+  blogId: string,
+  options: { allowPrepublication?: boolean } = {},
+) {
   await connectMongo();
   const leaseKey = `blog-github-commit-${blogId}`;
   const owner = await acquireGithubLease(leaseKey);
@@ -283,12 +286,21 @@ export async function syncPublishedBlogToGitHub(blogId: string) {
   try {
     const blog = (await Blog.findById(blogId).lean()) as GitHubBlog | null;
     if (!blog) return { status: "missing" as const };
-    if (blog.status !== "published") return { status: "not-published" as const };
-    const result = await runGitHubCommitForPublishedBlog(blog, {
+    if (
+      blog.status !== "published" &&
+      !(options.allowPrepublication && blog.status === "generating")
+    )
+      return { status: "not-published" as const };
+    const commitRecord = blog.status === "published" ? blog : { ...blog, status: "published" };
+    const result = await runGitHubCommitForPublishedBlog(commitRecord, {
       updateBlog: (id, update) => Blog.updateOne({ _id: id }, update),
       commitFile: (record) => commitBlogMarkdownToGitHub(record),
     });
-    if (blog.scheduledKey && (result.status === "committed" || result.status === "failed")) {
+    if (
+      !options.allowPrepublication &&
+      blog.scheduledKey &&
+      (result.status === "committed" || result.status === "failed")
+    ) {
       await BlogAutomationRun.updateOne(
         { scheduledKey: blog.scheduledKey },
         {

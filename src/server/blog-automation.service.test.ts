@@ -4,11 +4,12 @@ import {
   assertRequiredBlogSchedule,
   assertDailyPublicationCapacity,
   assertPublishableBlogImage,
-  checkOllamaConnection,
+  checkBlogLlmConnection,
   getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
+  scheduledBlogSlug,
   BlogDailyLimitReachedError,
-  ollamaGenerate,
+  generateArticleWithLlm,
   validateGeneratedArticle,
 } from "./blog-automation.service.ts";
 import { BlogAutomationRun } from "./models.ts";
@@ -127,49 +128,13 @@ test("next scheduled run reports the next Asia/Kolkata wall-clock slot", () => {
   assert.equal(getNextScheduledBlogAt(now)?.toISOString(), "2026-12-18T08:30:00.000Z");
 });
 
-test("readiness checks the model listing without inference", async () => {
-  const result = await checkOllamaConnection({
-    env: {
-      OLLAMA_BASE_URL: "https://ollama.example/",
-      OLLAMA_MODEL: "llama3.1:8b",
-      OLLAMA_PROXY_TOKEN: "test-token",
-    },
-    fetcher: (async (input, init) => {
-      assert.equal(String(input), "https://ollama.example/api/tags");
-      assert.equal(init?.method, "GET");
-      return Response.json({ models: [{ name: "llama3.1:8b" }] });
-    }) as typeof fetch,
-  });
-  assert.equal(result.status, "ready");
-  assert.equal(result.ok, true);
-});
-
-test("readiness distinguishes missing models, invalid responses and network failures", async () => {
-  const env = {
-    OLLAMA_BASE_URL: "https://ollama.example",
-    OLLAMA_MODEL: "llama3.1:8b",
-    OLLAMA_PROXY_TOKEN: "test-token",
-  };
-  const missing = await checkOllamaConnection({
-    env,
-    fetcher: (async () => Response.json({ models: [] })) as typeof fetch,
-  });
-  assert.equal(missing.status, "model-missing");
-  const invalid = await checkOllamaConnection({
-    env,
-    fetcher: (async () => Response.json({ unexpected: true })) as typeof fetch,
-  });
-  assert.equal(invalid.status, "invalid-response");
-  const unreachable = await checkOllamaConnection({
-    env,
-    fetcher: (async () => {
-      throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
-    }) as typeof fetch,
-  });
-  assert.equal(unreachable.status, "unreachable");
-  assert.match(unreachable.error ?? "", /ECONNREFUSED/);
-  const unconfigured = await checkOllamaConnection({ env: {} });
-  assert.equal(unconfigured.status, "unconfigured");
+test("scheduled slugs are unique across the three slots on one date", () => {
+  const morning = scheduledBlogSlug("A practical housing guide", "2026-12-29:09:00");
+  const afternoon = scheduledBlogSlug("A practical housing guide", "2026-12-29:14:00");
+  const evening = scheduledBlogSlug("A practical housing guide", "2026-12-29:19:00");
+  assert.equal(new Set([morning, afternoon, evening]).size, 3);
+  assert.match(morning, /-2026-12-29-0900$/);
+  assert.throws(() => scheduledBlogSlug("A topic", "bad-slot"), /Invalid scheduled blog key/);
 });
 
 test("persistent scheduler execution schema records schedule state and retries", async () => {
@@ -178,85 +143,55 @@ test("persistent scheduler execution schema records schedule state and retries",
     scheduledAt: new Date("2026-12-18T03:30:00Z"),
     status: "failed",
     attempts: 2,
-    error: "Ollama endpoint unavailable",
+    error: "LLM provider unavailable",
   });
   await run.validate();
   assert.equal(run.collection.collectionName, "blogAutomationRuns");
 });
 
-test("Ollama chat requests require the proxy token and do not retry authentication failures", async () => {
-  const previous = {
-    baseUrl: process.env["OLLAMA_BASE_URL"],
-    model: process.env["OLLAMA_MODEL"],
-    token: process.env["OLLAMA_PROXY_TOKEN"],
-  };
-  const originalFetch = globalThis.fetch;
-  process.env["OLLAMA_BASE_URL"] = "https://ollama-proxy.example";
-  process.env["OLLAMA_MODEL"] = "llama3.1";
-  process.env["OLLAMA_PROXY_TOKEN"] = "test-secret-token";
-  let requests = 0;
-  const stages: string[] = [];
-  globalThis.fetch = (async (input, init) => {
-    requests += 1;
-    assert.equal(String(input), "https://ollama-proxy.example/api/chat");
-    assert.equal(init?.method, "POST");
-    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
-    const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    assert.equal(payload["model"], "llama3.1");
-    assert.equal(payload["stream"], false);
-    assert.ok(Array.isArray(payload["messages"]));
-    return new Response("Unauthorized", { status: 401 });
-  }) as typeof fetch;
-
-  try {
-    await assert.rejects(
-      ollamaGenerate("A topic", "Renting Guides", [], async (stage) => void stages.push(stage)),
-      (error: Error) => {
-        assert.match(error.message, /authentication failed \(HTTP 401\)/);
-        assert.equal(error.message.includes("test-secret-token"), false);
-        return true;
-      },
-    );
-    assert.equal(requests, 1);
-    assert.ok(stages.some((stage) => stage.includes("Ollama request started")));
-    assert.ok(stages.some((stage) => stage.includes("Ollama request failed")));
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (previous.baseUrl === undefined) delete process.env["OLLAMA_BASE_URL"];
-    else process.env["OLLAMA_BASE_URL"] = previous.baseUrl;
-    if (previous.model === undefined) delete process.env["OLLAMA_MODEL"];
-    else process.env["OLLAMA_MODEL"] = previous.model;
-    if (previous.token === undefined) delete process.env["OLLAMA_PROXY_TOKEN"];
-    else process.env["OLLAMA_PROXY_TOKEN"] = previous.token;
-  }
+test("OpenAI readiness verifies configured model without generating content", async () => {
+  const result = await checkBlogLlmConnection({
+    env: {
+      BLOG_LLM_PROVIDER: "openai",
+      BLOG_LLM_MODEL: "gpt-4.1-mini",
+      OPENAI_API_KEY: "test-secret-token",
+    },
+    fetcher: (async (input, init) => {
+      assert.equal(String(input), "https://api.openai.com/v1/models/gpt-4.1-mini");
+      assert.equal(init?.method, "GET");
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
+      return Response.json({ id: "gpt-4.1-mini" });
+    }) as typeof fetch,
+  });
+  assert.equal(result.status, "ready");
+  assert.equal(result.ok, true);
 });
 
-test("Ollama generation fails before making a request when the proxy token is empty", async () => {
-  const previous = {
-    baseUrl: process.env["OLLAMA_BASE_URL"],
-    model: process.env["OLLAMA_MODEL"],
-    token: process.env["OLLAMA_PROXY_TOKEN"],
-  };
-  const originalFetch = globalThis.fetch;
-  process.env["OLLAMA_BASE_URL"] = "https://ollama-proxy.example";
-  process.env["OLLAMA_MODEL"] = "llama3.1";
-  delete process.env["OLLAMA_PROXY_TOKEN"];
-  globalThis.fetch = (async () => {
-    throw new Error("fetch should not be called without the proxy token");
-  }) as typeof fetch;
-
-  try {
-    await assert.rejects(
-      ollamaGenerate("A topic", "Renting Guides", []),
-      /Set OLLAMA_PROXY_TOKEN on the backend/,
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (previous.baseUrl === undefined) delete process.env["OLLAMA_BASE_URL"];
-    else process.env["OLLAMA_BASE_URL"] = previous.baseUrl;
-    if (previous.model === undefined) delete process.env["OLLAMA_MODEL"];
-    else process.env["OLLAMA_MODEL"] = previous.model;
-    if (previous.token === undefined) delete process.env["OLLAMA_PROXY_TOKEN"];
-    else process.env["OLLAMA_PROXY_TOKEN"] = previous.token;
-  }
+test("OpenAI article generation validates returned content and records stages", async () => {
+  const stages: string[] = [];
+  const article = await generateArticleWithLlm(
+    "A topic",
+    "Renting Guides",
+    ["Recent topic"],
+    async (stage) => void stages.push(stage),
+    {
+      env: {
+        BLOG_LLM_PROVIDER: "openai",
+        BLOG_LLM_MODEL: "gpt-4.1-mini",
+        OPENAI_API_KEY: "test-secret-token",
+      },
+      fetcher: (async (input, init) => {
+        assert.equal(String(input), "https://api.openai.com/v1/chat/completions");
+        assert.equal(init?.method, "POST");
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
+        const body = JSON.parse(String(init?.body)) as { model: string; response_format: unknown };
+        assert.equal(body.model, "gpt-4.1-mini");
+        assert.deepEqual(body.response_format, { type: "json_object" });
+        return Response.json({ choices: [{ message: { content: JSON.stringify(validDraft()) } }] });
+      }) as typeof fetch,
+    },
+  );
+  assert.equal(article.slug, "compare-rental-listings-carefully");
+  assert.ok(stages.some((stage) => stage.includes("OpenAI article request started")));
+  assert.ok(stages.some((stage) => stage.includes("OpenAI article response validated")));
 });
