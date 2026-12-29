@@ -3,7 +3,7 @@ export class BlogLlmAuthenticationError extends Error {}
 
 export type BlogLlmReadiness = {
   ok: boolean;
-  provider: string;
+  provider: "ollama";
   model: string;
   status: "ready" | "unconfigured" | "unreachable" | "model-missing" | "invalid-response";
   checkedAt: string;
@@ -15,25 +15,29 @@ type Dependencies = { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch; now?: () 
 
 function config(env: NodeJS.ProcessEnv) {
   return {
-    provider: env["BLOG_LLM_PROVIDER"]?.trim() || "openai",
-    model: env["BLOG_LLM_MODEL"]?.trim() || "gpt-4.1-mini",
-    apiKey: env["OPENAI_API_KEY"]?.trim() || "",
+    baseUrl: env["OLLAMA_BASE_URL"]?.trim().replace(/\/+$/, "") || "",
+    model: env["OLLAMA_MODEL"]?.trim() || "",
+    proxyToken: env["OLLAMA_PROXY_TOKEN"]?.trim() || "",
   };
 }
 
 export function isBlogLlmConfigured(env: NodeJS.ProcessEnv = process.env) {
   const current = config(env);
-  return current.provider === "openai" && Boolean(current.model && current.apiKey);
+  return Boolean(current.baseUrl && current.model && current.proxyToken);
 }
 
-function safeError(error: unknown) {
-  const message = error instanceof Error ? error.message : "Unknown provider error.";
-  const configuredKey = process.env["OPENAI_API_KEY"]?.trim();
-  return (configuredKey ? message.replaceAll(configuredKey, "[redacted]") : message)
-    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
-    .slice(0, 500);
+function safeError(error: unknown, env: NodeJS.ProcessEnv) {
+  let message = error instanceof Error ? error.message : "Ollama request failed.";
+  const token = env["OLLAMA_PROXY_TOKEN"]?.trim();
+  if (token) message = message.replaceAll(token, "[redacted]");
+  return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
 }
 
+function modelName(name: string) {
+  return name.includes(":") ? name : `${name}:latest`;
+}
+
+/** Read-only model discovery. This GET does not run inference. */
 export async function checkBlogLlmReadiness(
   dependencies: Dependencies = {},
 ): Promise<BlogLlmReadiness> {
@@ -42,41 +46,54 @@ export async function checkBlogLlmReadiness(
   const now = dependencies.now ?? Date.now;
   const current = config(env);
   const start = now();
-  const finish = (status: BlogLlmReadiness["status"], error: string | null = null) => ({
+  const finish = (
+    status: BlogLlmReadiness["status"],
+    error: string | null = null,
+  ): BlogLlmReadiness => ({
     ok: status === "ready",
-    provider: current.provider,
+    provider: "ollama",
     model: current.model,
     status,
     checkedAt: new Date(now()).toISOString(),
     latencyMs: Math.max(0, now() - start),
     error,
   });
-  if (current.provider !== "openai" || !current.apiKey || !current.model)
+
+  if (!current.baseUrl || !current.model || !current.proxyToken)
     return finish(
       "unconfigured",
-      "OpenAI provider, model, and API key must be configured on the backend.",
+      "OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN are required.",
     );
+
   try {
-    const response = await fetcher(
-      `https://api.openai.com/v1/models/${encodeURIComponent(current.model)}`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${current.apiKey}` },
-        signal: AbortSignal.timeout(12_000),
-      },
-    );
+    const response = await fetcher(`${current.baseUrl}/api/tags`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${current.proxyToken}` },
+      signal: AbortSignal.timeout(15_000),
+    });
     if (response.status === 401 || response.status === 403)
-      return finish("unreachable", `OpenAI authentication failed (HTTP ${response.status}).`);
-    if (response.status === 404)
-      return finish("model-missing", "Configured OpenAI model was not found.");
+      return finish("unreachable", `Ollama proxy authentication failed (HTTP ${response.status}).`);
     if (!response.ok)
-      return finish("unreachable", `OpenAI model check returned HTTP ${response.status}.`);
-    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-    if (body?.["id"] !== current.model)
-      return finish("invalid-response", "OpenAI returned an invalid model response.");
+      return finish("unreachable", `Ollama model listing returned HTTP ${response.status}.`);
+    const body: unknown = await response.json().catch(() => null);
+    if (!body || typeof body !== "object" || !("models" in body) || !Array.isArray(body.models))
+      return finish("invalid-response", "Ollama returned an invalid model listing.");
+    const available = body.models.some((entry: unknown) => {
+      if (!entry || typeof entry !== "object") return false;
+      return ["name", "model"].some((key) => {
+        const value = (entry as Record<string, unknown>)[key];
+        return typeof value === "string" && modelName(value) === modelName(current.model);
+      });
+    });
+    if (!available)
+      return finish("model-missing", "Configured model was not found in Ollama's model listing.");
     return finish("ready");
   } catch (error) {
-    return finish("unreachable", safeError(error));
+    const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
+    return finish(
+      "unreachable",
+      timeout ? "Ollama readiness request timed out." : safeError(error, env),
+    );
   }
 }
 
@@ -88,50 +105,53 @@ export async function generateBlogJson(
   const env = dependencies.env ?? process.env;
   const fetcher = dependencies.fetcher ?? fetch;
   const current = config(env);
-  if (current.provider !== "openai" || !current.model || !current.apiKey)
-    throw new Error("OpenAI blog generation is not configured on the backend.");
+  if (!current.baseUrl || !current.model || !current.proxyToken)
+    throw new Error(
+      "Ollama blog generation is not configured. Set OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN on the backend.",
+    );
   try {
-    const response = await fetcher("https://api.openai.com/v1/chat/completions", {
+    const response = await fetcher(`${current.baseUrl}/api/chat`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${current.apiKey}`,
+        Authorization: `Bearer ${current.proxyToken}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         model: current.model,
-        temperature: 0.55,
-        response_format: { type: "json_object" },
+        stream: false,
+        format: "json",
+        options: { temperature: 0.55, num_ctx: 8192 },
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
       }),
-      signal: AbortSignal.timeout(180_000),
+      signal: AbortSignal.timeout(300_000),
     });
     if (response.status === 401 || response.status === 403)
       throw new BlogLlmAuthenticationError(
-        `OpenAI authentication failed (HTTP ${response.status}).`,
+        `Ollama proxy authentication failed (HTTP ${response.status}). Check OLLAMA_PROXY_TOKEN and proxy authorization configuration.`,
       );
     if ([408, 425, 429, 500, 502, 503, 504].includes(response.status))
-      throw new BlogLlmTransientError(`OpenAI returned HTTP ${response.status}.`);
-    if (!response.ok) throw new Error(`OpenAI returned HTTP ${response.status}.`);
-    const envelope = (await response.json()) as {
-      choices?: Array<{ message?: { content?: unknown } }>;
-    };
-    const content = envelope.choices?.[0]?.message?.content;
+      throw new BlogLlmTransientError(`Ollama returned HTTP ${response.status}.`);
+    if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`);
+    const envelope = (await response.json()) as { message?: { content?: unknown } };
+    const content = envelope.message?.content;
     if (typeof content !== "string" || !content.trim())
-      throw new Error("OpenAI returned no article content.");
+      throw new BlogLlmTransientError("Ollama returned no article content.");
     try {
       return JSON.parse(content) as unknown;
     } catch {
-      throw new BlogLlmTransientError("OpenAI returned invalid JSON article content.");
+      throw new BlogLlmTransientError("Ollama returned invalid JSON article content.");
     }
   } catch (error) {
+    if (error instanceof BlogLlmAuthenticationError || error instanceof BlogLlmTransientError)
+      throw error;
     if (
       error instanceof TypeError ||
       (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
     )
-      throw new BlogLlmTransientError("OpenAI request failed or timed out.");
+      throw new BlogLlmTransientError(safeError(error, env));
     throw error;
   }
 }

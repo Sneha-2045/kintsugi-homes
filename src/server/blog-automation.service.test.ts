@@ -178,8 +178,8 @@ for (const trigger of ["startup", "scheduled"] as const) {
       {
         checkLlm: async () => ({
           ok: true,
-          provider: "openai",
-          model: "gpt-4.1-mini",
+          provider: "ollama" as const,
+          model: "llama3.1:8b",
           status: "ready",
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
@@ -202,7 +202,7 @@ for (const trigger of ["startup", "scheduled"] as const) {
     assert.equal(recoveryCalls, 0);
   });
 
-  test(`${trigger} recovery proceeds only after OpenAI, Replicate and Cloudinary readiness pass`, async () => {
+  test(`${trigger} recovery proceeds only after Ollama, Replicate and Cloudinary readiness pass`, async () => {
     let recoveryCalls = 0;
     const result = await runBlogSlotRecovery(
       trigger,
@@ -212,8 +212,8 @@ for (const trigger of ["startup", "scheduled"] as const) {
       {
         checkLlm: async () => ({
           ok: true,
-          provider: "openai",
-          model: "gpt-4.1-mini",
+          provider: "ollama" as const,
+          model: "llama3.1:8b",
           status: "ready",
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
@@ -248,25 +248,26 @@ test("persistent scheduler execution schema records schedule state and retries",
   assert.equal(run.collection.collectionName, "blogAutomationRuns");
 });
 
-test("OpenAI readiness verifies configured model without generating content", async () => {
+test("Ollama readiness verifies configured model without generating content", async () => {
   const result = await checkBlogLlmConnection({
     env: {
-      BLOG_LLM_PROVIDER: "openai",
-      BLOG_LLM_MODEL: "gpt-4.1-mini",
-      OPENAI_API_KEY: "test-secret-token",
+      OLLAMA_BASE_URL: "https://proxy.example.test",
+      OLLAMA_MODEL: "llama3.1:8b",
+      OLLAMA_PROXY_TOKEN: "test-secret-token",
     },
     fetcher: (async (input, init) => {
-      assert.equal(String(input), "https://api.openai.com/v1/models/gpt-4.1-mini");
+      assert.equal(String(input), "https://proxy.example.test/api/tags");
       assert.equal(init?.method, "GET");
       assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
-      return Response.json({ id: "gpt-4.1-mini" });
+      return Response.json({ models: [{ name: "llama3.1:8b" }] });
     }) as typeof fetch,
   });
   assert.equal(result.status, "ready");
   assert.equal(result.ok, true);
+  assert.equal(result.provider, "ollama");
 });
 
-test("OpenAI article generation validates returned content and records stages", async () => {
+test("Ollama article generation validates returned content and records stages", async () => {
   const stages: string[] = [];
   const article = await generateArticleWithLlm(
     "A topic",
@@ -275,22 +276,22 @@ test("OpenAI article generation validates returned content and records stages", 
     async (stage) => void stages.push(stage),
     {
       env: {
-        BLOG_LLM_PROVIDER: "openai",
-        BLOG_LLM_MODEL: "gpt-4.1-mini",
-        OPENAI_API_KEY: "test-secret-token",
+        OLLAMA_BASE_URL: "https://proxy.example.test",
+        OLLAMA_MODEL: "llama3.1:8b",
+        OLLAMA_PROXY_TOKEN: "test-secret-token",
       },
       fetcher: (async (input, init) => {
-        assert.equal(String(input), "https://api.openai.com/v1/chat/completions");
+        assert.equal(String(input), "https://proxy.example.test/api/chat");
         assert.equal(init?.method, "POST");
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-secret-token");
-        const body = JSON.parse(String(init?.body)) as { model: string; response_format: unknown };
-        assert.equal(body.model, "gpt-4.1-mini");
-        assert.deepEqual(body.response_format, { type: "json_object" });
-        return Response.json({ choices: [{ message: { content: JSON.stringify(validDraft()) } }] });
+        const body = JSON.parse(String(init?.body)) as { model: string; format: string };
+        assert.equal(body.model, "llama3.1:8b");
+        assert.equal(body.format, "json");
+        return Response.json({ message: { content: JSON.stringify(validDraft()) } });
       }) as typeof fetch,
     },
   );
   assert.equal(article.slug, "compare-rental-listings-carefully");
-  assert.ok(stages.some((stage) => stage.includes("OpenAI article request started")));
-  assert.ok(stages.some((stage) => stage.includes("OpenAI article response validated")));
+  assert.ok(stages.some((stage) => stage.includes("Ollama article request started")));
+  assert.ok(stages.some((stage) => stage.includes("Ollama article response validated")));
 });

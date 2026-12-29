@@ -94,7 +94,7 @@ function retryTime(attempts: number, now = new Date()) {
 function safeBackfillError(error: unknown) {
   let message = error instanceof Error ? error.message : "Unknown backfill failure.";
   for (const name of [
-    "OPENAI_API_KEY",
+    "OLLAMA_PROXY_TOKEN",
     "REPLICATE_API_TOKEN",
     "CLOUDINARY_API_KEY",
     "CLOUDINARY_API_SECRET",

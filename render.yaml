@@ -36,7 +36,7 @@ services:
         sync: false
       - key: MORTGAGE_RATE_REFRESH_HOURS
         value: "24"
-      # Ollama remains configured for Location Intelligence; blogs use OpenAI below.
+      # Ollama is the blog automation LLM provider and requires a reachable backend endpoint.
       - key: OLLAMA_BASE_URL
         sync: false
       - key: OLLAMA_PROXY_TOKEN
@@ -51,12 +51,6 @@ services:
         value: Asia/Kolkata
       - key: BLOG_SCHEDULE_TIMES
         value: 09:00,14:00,19:00
-      - key: BLOG_LLM_PROVIDER
-        value: openai
-      - key: BLOG_LLM_MODEL
-        value: gpt-4.1-mini
-      - key: OPENAI_API_KEY
-        sync: false
       - key: BLOG_IMAGE_PROVIDER
         value: replicate
       - key: BLOG_IMAGE_MODEL

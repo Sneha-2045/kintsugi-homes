@@ -189,8 +189,8 @@ router.get("/admin/stats", ...admin, async (_request, response, next) => {
         };
       }),
       llm: {
-        provider: process.env["BLOG_LLM_PROVIDER"]?.trim() || "openai",
-        model: process.env["BLOG_LLM_MODEL"]?.trim() || "gpt-4.1-mini",
+        provider: "ollama",
+        model: process.env["OLLAMA_MODEL"]?.trim() || "not configured",
         configured: isBlogLlmConfigured(),
       },
       scheduler: {
