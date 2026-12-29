@@ -165,6 +165,8 @@ function BlogAutomation() {
         checkedAt: string;
         latencyMs: number;
         error: string | null;
+        endpointHost: string | null;
+        endpointType: string;
       }>("/api/blogs/admin/test-llm", { method: "GET" }),
   });
   const testImage = useMutation({
@@ -259,6 +261,9 @@ function BlogAutomation() {
                     ? "configured; live connection has not been verified"
                     : "provider configuration is incomplete"}
                 .
+                {testLlm.data?.endpointHost
+                  ? ` Endpoint: ${testLlm.data.endpointHost} (${testLlm.data.endpointType}).`
+                  : ""}
               </p>
               <p className="mt-1 text-sm">
                 GitHub publishing{" "}

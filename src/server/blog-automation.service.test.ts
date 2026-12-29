@@ -9,6 +9,7 @@ import {
   getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
   runBlogSlotRecovery,
+  runScheduledBlogWhenReady,
   scheduledBlogSlug,
   BlogDailyLimitReachedError,
   generateArticleWithLlm,
@@ -184,6 +185,8 @@ for (const trigger of ["startup", "scheduled"] as const) {
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
           error: "OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN are required.",
+          endpointHost: null,
+          endpointType: "not-configured" as const,
         }),
         checkImage: async () => ({
           configured: true,
@@ -214,10 +217,12 @@ for (const trigger of ["startup", "scheduled"] as const) {
           ok: true,
           provider: "ollama" as const,
           model: "llama3.1:8b",
-          status: "ready",
+          status: "ready" as const,
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
           error: null,
+          endpointHost: "proxy.example.test",
+          endpointType: "hostname" as const,
         }),
         checkImage: async () => ({
           configured: true,
@@ -248,10 +253,12 @@ for (const trigger of ["startup", "scheduled"] as const) {
           ok: true,
           provider: "ollama" as const,
           model: "llama3.1:8b",
-          status: "ready",
+          status: "ready" as const,
           checkedAt: new Date(0).toISOString(),
           latencyMs: 1,
           error: null,
+          endpointHost: "proxy.example.test",
+          endpointType: "hostname" as const,
         }),
         checkImage: async () => ({
           configured: true,
@@ -269,6 +276,60 @@ for (const trigger of ["startup", "scheduled"] as const) {
     assert.equal(recoveryCalls, 1);
   });
 }
+
+test("scheduled publishing does not invoke generation while Ollama readiness is false", async () => {
+  let publishCalls = 0;
+  let loggedHost: string | null = null;
+  const result = await runScheduledBlogWhenReady(
+    async () => {
+      publishCalls += 1;
+    },
+    {
+      checkLlm: async () => ({
+        ok: false,
+        provider: "ollama" as const,
+        model: "llama3.1:8b",
+        status: "unreachable" as const,
+        checkedAt: new Date(0).toISOString(),
+        latencyMs: 1,
+        error: "Ollama DNS lookup failed (ENOTFOUND); check the endpoint hostname and DNS.",
+        endpointHost: "ollama.example.test",
+        endpointType: "hostname" as const,
+      }),
+      logError: (detail) => {
+        loggedHost = detail.endpointHost;
+      },
+    },
+  );
+  assert.deepEqual(result, { ready: false });
+  assert.equal(publishCalls, 0);
+  assert.equal(loggedHost, "ollama.example.test");
+});
+
+test("scheduled publishing resumes only after Ollama's real readiness check succeeds", async () => {
+  let publishCalls = 0;
+  const result = await runScheduledBlogWhenReady(
+    async () => {
+      publishCalls += 1;
+      return "article-stage-entered";
+    },
+    {
+      checkLlm: async () => ({
+        ok: true,
+        provider: "ollama" as const,
+        model: "llama3.1:8b",
+        status: "ready" as const,
+        checkedAt: new Date(0).toISOString(),
+        latencyMs: 1,
+        error: null,
+        endpointHost: "ollama.example.test",
+        endpointType: "hostname" as const,
+      }),
+    },
+  );
+  assert.deepEqual(result, { ready: true, result: "article-stage-entered" });
+  assert.equal(publishCalls, 1);
+});
 
 test("persistent scheduler execution schema records schedule state and retries", async () => {
   const run = new BlogAutomationRun({

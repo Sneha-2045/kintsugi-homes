@@ -19,6 +19,8 @@ OLLAMA_HOST=127.0.0.1:11434 ollama serve
 
 Keep the Ollama port private. For a separate host, connect it through a private network or a TLS reverse proxy restricted to the Render service. The backend requires `OLLAMA_PROXY_TOKEN` and sends it as a Bearer token. Do not expose unauthenticated Ollama on the public internet.
 
+For a MacBook Ollama instance, use the [Render Ollama tunnel guide](docs/ollama-render-tunnel.md) for a loopback-only Ollama listener, a bearer-authenticated Caddy proxy, and a Cloudflare Tunnel HTTPS hostname. The scheduler and recovery worker both hold scheduled generation until the live `/api/tags` check succeeds. Readiness errors include a sanitized endpoint host/class and common DNS, refusal, timeout, or reset causes; they never include the proxy token.
+
 ## Render configuration
 
 Set these server-only environment variables on the existing Render web service:

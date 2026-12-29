@@ -1112,23 +1112,54 @@ export async function generateScheduledBlog(now = new Date()) {
     .map((value) => value.trim());
   const scheduledKey = getScheduledBlogSlot(now, timeZone, times);
   if (!scheduledKey) return { skipped: true, reason: "not-a-scheduled-slot" };
-  const leaseKey = `blog-generation-${scheduledKey}`;
-  const owner = await acquireLease(leaseKey);
-  if (!owner) return { skipped: true, reason: "slot-locked-or-complete" };
-  try {
-    return await runTrackedScheduledSlot(scheduledKey);
-  } finally {
-    await JobLease.updateOne(
-      { _id: leaseKey, owner },
-      { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
-    );
+  const gated = await runScheduledBlogWhenReady(async () => {
+    const leaseKey = `blog-generation-${scheduledKey}`;
+    const owner = await acquireLease(leaseKey);
+    if (!owner) return { skipped: true, reason: "slot-locked-or-complete" } as const;
+    try {
+      return await runTrackedScheduledSlot(scheduledKey);
+    } finally {
+      await JobLease.updateOne(
+        { _id: leaseKey, owner },
+        { $set: { lockedUntil: new Date(0) }, $unset: { owner: 1 } },
+      );
+    }
+  });
+  return gated.ready ? gated.result : { skipped: true, reason: "ollama-not-ready" };
+}
+
+export async function runScheduledBlogWhenReady<T>(
+  run: () => Promise<T>,
+  dependencies: {
+    checkLlm?: typeof checkBlogLlmReadiness;
+    logError?: (detail: Awaited<ReturnType<typeof checkBlogLlmReadiness>>) => void;
+  } = {},
+): Promise<{ ready: false } | { ready: true; result: T }> {
+  const llm = await (dependencies.checkLlm ?? checkBlogLlmReadiness)();
+  if (!llm.ok) {
+    (
+      dependencies.logError ??
+      ((detail) =>
+        console.error("[blog-automation] Scheduled publication is blocked until Ollama is ready", {
+          provider: detail.provider,
+          model: detail.model,
+          status: detail.status,
+          error: detail.error,
+          endpointHost: detail.endpointHost,
+          endpointType: detail.endpointType,
+        }))
+    )(llm);
+    return { ready: false };
   }
+  return { ready: true, result: await run() };
 }
 
 type BlogRecoveryReadiness = {
   llmReady: boolean;
   llmStatus: string;
   llmError: string | null;
+  llmEndpointHost: string | null;
+  llmEndpointType: string;
   imageProvider: string;
   imageStorage: string;
   imageError: string | null;
@@ -1151,6 +1182,8 @@ export async function runBlogSlotRecovery(
     llmReady: llm.ok,
     llmStatus: llm.status,
     llmError: llm.error,
+    llmEndpointHost: llm.endpointHost,
+    llmEndpointType: llm.endpointType,
     imageProvider: image.providerConnection,
     imageStorage: image.storageConnection,
     imageError: image.error,
@@ -1386,6 +1419,8 @@ export async function startBlogAutomation() {
     llmStatus: llmReadiness.status,
     llmError: llmReadiness.error,
     llmLatencyMs: llmReadiness.latencyMs,
+    llmEndpointHost: llmReadiness.endpointHost,
+    llmEndpointType: llmReadiness.endpointType,
     githubConfigured: isGitHubConfigured(),
   });
   activeSchedulerJobs = jobs;

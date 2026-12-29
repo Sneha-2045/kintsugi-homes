@@ -68,6 +68,41 @@ test("Ollama readiness catches missing models, malformed responses and network f
   });
   assert.equal(unreachable.status, "unreachable");
   assert.equal(unreachable.error?.includes(env.OLLAMA_PROXY_TOKEN), false);
+  assert.equal(unreachable.endpointHost, "ollama-proxy.example.test");
+  const dnsFailure = await checkBlogLlmReadiness({
+    env,
+    fetcher: (async () => {
+      throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } });
+    }) as typeof fetch,
+  });
+  assert.match(dnsFailure.error ?? "", /DNS lookup failed \(ENOTFOUND\)/);
+  const timeout = await checkBlogLlmReadiness({
+    env,
+    fetcher: (async () => {
+      throw new DOMException("timed out", "TimeoutError");
+    }) as typeof fetch,
+  });
+  assert.match(timeout.error ?? "", /timed out while checking \/api\/tags/);
+});
+
+test("Ollama readiness diagnoses invalid URLs and blocks Render localhost endpoints", async () => {
+  const invalid = await checkBlogLlmReadiness({ env: { ...env, OLLAMA_BASE_URL: "not a URL" } });
+  assert.equal(invalid.status, "invalid-url");
+  assert.equal(invalid.endpointType, "invalid");
+
+  let fetchCalls = 0;
+  const loopback = await checkBlogLlmReadiness({
+    env: { ...env, NODE_ENV: "production", OLLAMA_BASE_URL: "http://127.0.0.1:11434" },
+    fetcher: (async () => {
+      fetchCalls += 1;
+      return Response.json({ models: [{ name: "llama3.1:8b" }] });
+    }) as typeof fetch,
+  });
+  assert.equal(loopback.status, "invalid-url");
+  assert.equal(loopback.endpointHost, "127.0.0.1:11434");
+  assert.equal(loopback.endpointType, "loopback");
+  assert.match(loopback.error ?? "", /cannot reach Ollama through localhost/);
+  assert.equal(fetchCalls, 0);
 });
 
 test("Ollama article generation posts authenticated JSON chat requests and parses content", async () => {

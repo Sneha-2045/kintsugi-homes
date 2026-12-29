@@ -1,14 +1,22 @@
+import { isIP } from "node:net";
+
 export class BlogLlmTransientError extends Error {}
 export class BlogLlmAuthenticationError extends Error {}
+
+export type OllamaEndpointType =
+  "not-configured" | "invalid" | "loopback" | "private-ip" | "public-ip" | "hostname";
 
 export type BlogLlmReadiness = {
   ok: boolean;
   provider: "ollama";
   model: string;
-  status: "ready" | "unconfigured" | "unreachable" | "model-missing" | "invalid-response";
+  status:
+    "ready" | "unconfigured" | "unreachable" | "model-missing" | "invalid-response" | "invalid-url";
   checkedAt: string;
   latencyMs: number;
   error: string | null;
+  endpointHost: string | null;
+  endpointType: OllamaEndpointType;
 };
 
 type Dependencies = { env?: NodeJS.ProcessEnv; fetcher?: typeof fetch; now?: () => number };
@@ -19,6 +27,43 @@ function config(env: NodeJS.ProcessEnv) {
     model: env["OLLAMA_MODEL"]?.trim() || "",
     proxyToken: env["OLLAMA_PROXY_TOKEN"]?.trim() || "",
   };
+}
+
+function inspectEndpoint(baseUrl: string): {
+  url: URL | null;
+  endpointHost: string | null;
+  endpointType: OllamaEndpointType;
+} {
+  if (!baseUrl) return { url: null, endpointHost: null, endpointType: "not-configured" };
+  try {
+    const url = new URL(baseUrl);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      return { url: null, endpointHost: null, endpointType: "invalid" };
+    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    let endpointType: OllamaEndpointType = "hostname";
+    if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "::1") {
+      endpointType = "loopback";
+    } else if (isIP(hostname) === 4) {
+      const octets = hostname.split(".").map(Number);
+      const isPrivate =
+        octets[0] === 10 ||
+        (octets[0] === 192 && octets[1] === 168) ||
+        (octets[0] === 172 && octets[1]! >= 16 && octets[1]! <= 31) ||
+        (octets[0] === 169 && octets[1] === 254);
+      endpointType = octets[0] === 127 ? "loopback" : isPrivate ? "private-ip" : "public-ip";
+    } else if (isIP(hostname) === 6) {
+      endpointType = /^(fc|fd|fe80)/i.test(hostname) ? "private-ip" : "public-ip";
+    }
+    return { url, endpointHost: url.host, endpointType };
+  } catch {
+    return { url: null, endpointHost: null, endpointType: "invalid" };
+  }
 }
 
 export function isBlogLlmConfigured(env: NodeJS.ProcessEnv = process.env) {
@@ -33,6 +78,24 @@ function safeError(error: unknown, env: NodeJS.ProcessEnv) {
   return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
 }
 
+function describeNetworkFailure(error: unknown, env: NodeJS.ProcessEnv) {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code =
+    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : null;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN")
+    return `Ollama DNS lookup failed (${code}); check the endpoint hostname and DNS.`;
+  if (code === "ECONNREFUSED")
+    return "Ollama connection was refused; check that the tunnel and authenticated proxy are running.";
+  if (code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT")
+    return "Ollama connection timed out; check Render egress, tunnel health, and proxy reachability.";
+  if (code === "ECONNRESET") return "Ollama connection was reset by the proxy or tunnel.";
+  if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
+    return "Ollama readiness request timed out while checking /api/tags.";
+  return `Ollama request failed: ${safeError(error, env)} Verify HTTPS, DNS, tunnel health, and proxy authentication.`;
+}
+
 function modelName(name: string) {
   return name.includes(":") ? name : `${name}:latest`;
 }
@@ -45,6 +108,7 @@ export async function checkBlogLlmReadiness(
   const fetcher = dependencies.fetcher ?? fetch;
   const now = dependencies.now ?? Date.now;
   const current = config(env);
+  const endpoint = inspectEndpoint(current.baseUrl);
   const start = now();
   const finish = (
     status: BlogLlmReadiness["status"],
@@ -57,6 +121,8 @@ export async function checkBlogLlmReadiness(
     checkedAt: new Date(now()).toISOString(),
     latencyMs: Math.max(0, now() - start),
     error,
+    endpointHost: endpoint.endpointHost,
+    endpointType: endpoint.endpointType,
   });
 
   if (!current.baseUrl || !current.model || !current.proxyToken)
@@ -64,6 +130,18 @@ export async function checkBlogLlmReadiness(
       "unconfigured",
       "OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN are required.",
     );
+  if (!endpoint.url)
+    return finish(
+      "invalid-url",
+      "OLLAMA_BASE_URL must be a valid HTTP or HTTPS base URL without embedded credentials or query parameters.",
+    );
+  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "loopback")
+    return finish(
+      "invalid-url",
+      "Render cannot reach Ollama through localhost on a developer Mac; use a reachable HTTPS tunnel or hosted proxy.",
+    );
+  if (env["NODE_ENV"] === "production" && endpoint.url.protocol !== "https:")
+    return finish("invalid-url", "Production OLLAMA_BASE_URL must use HTTPS.");
 
   try {
     const response = await fetcher(`${current.baseUrl}/api/tags`, {
@@ -89,11 +167,7 @@ export async function checkBlogLlmReadiness(
       return finish("model-missing", "Configured model was not found in Ollama's model listing.");
     return finish("ready");
   } catch (error) {
-    const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
-    return finish(
-      "unreachable",
-      timeout ? "Ollama readiness request timed out." : safeError(error, env),
-    );
+    return finish("unreachable", describeNetworkFailure(error, env));
   }
 }
 
@@ -105,10 +179,21 @@ export async function generateBlogJson(
   const env = dependencies.env ?? process.env;
   const fetcher = dependencies.fetcher ?? fetch;
   const current = config(env);
+  const endpoint = inspectEndpoint(current.baseUrl);
   if (!current.baseUrl || !current.model || !current.proxyToken)
     throw new Error(
       "Ollama blog generation is not configured. Set OLLAMA_BASE_URL, OLLAMA_MODEL, and OLLAMA_PROXY_TOKEN on the backend.",
     );
+  if (!endpoint.url)
+    throw new Error(
+      "OLLAMA_BASE_URL must be a valid HTTP or HTTPS base URL without embedded credentials or query parameters.",
+    );
+  if (env["NODE_ENV"] === "production" && endpoint.endpointType === "loopback")
+    throw new Error(
+      "Render cannot reach Ollama through localhost on a developer Mac; use a reachable HTTPS tunnel or hosted proxy.",
+    );
+  if (env["NODE_ENV"] === "production" && endpoint.url.protocol !== "https:")
+    throw new Error("Production OLLAMA_BASE_URL must use HTTPS.");
   try {
     const response = await fetcher(`${current.baseUrl}/api/chat`, {
       method: "POST",
@@ -151,7 +236,7 @@ export async function generateBlogJson(
       error instanceof TypeError ||
       (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
     )
-      throw new BlogLlmTransientError(safeError(error, env));
+      throw new BlogLlmTransientError(describeNetworkFailure(error, env));
     throw error;
   }
 }
