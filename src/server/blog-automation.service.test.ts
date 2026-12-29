@@ -4,6 +4,7 @@ import {
   assertRequiredBlogSchedule,
   assertDailyPublicationCapacity,
   assertPublishableBlogImage,
+  canRecoverLegacyScheduledFailure,
   checkBlogLlmConnection,
   getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
@@ -135,6 +136,34 @@ test("scheduled slugs are unique across the three slots on one date", () => {
   assert.equal(new Set([morning, afternoon, evening]).size, 3);
   assert.match(morning, /-2026-12-29-0900$/);
   assert.throws(() => scheduledBlogSlug("A topic", "bad-slot"), /Invalid scheduled blog key/);
+});
+
+test("legacy Ollama and slug failures recover within the slot's persisted 24-hour window", () => {
+  const error = "E11000 duplicate key error collection: rylestate.blogs index: slug_1";
+  assert.equal(
+    canRecoverLegacyScheduledFailure(
+      "2026-12-29:09:00",
+      error,
+      new Date("2026-12-29T17:30:00.000Z"),
+    ),
+    true,
+  );
+  assert.equal(
+    canRecoverLegacyScheduledFailure(
+      "2026-12-29:09:00",
+      error,
+      new Date("2026-12-30T03:29:00.000Z"),
+    ),
+    true,
+  );
+  assert.equal(
+    canRecoverLegacyScheduledFailure(
+      "2026-12-29:09:00",
+      error,
+      new Date("2026-12-30T03:30:00.000Z"),
+    ),
+    false,
+  );
 });
 
 test("persistent scheduler execution schema records schedule state and retries", async () => {

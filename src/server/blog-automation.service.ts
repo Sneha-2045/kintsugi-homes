@@ -955,10 +955,19 @@ function scheduledInstant(scheduledKey: string) {
   return localDateTimeToInstant(match[1]!, match[2]!, setting("BLOG_TIMEZONE", "Asia/Kolkata"));
 }
 
-function canRecoverLegacyScheduledFailure(scheduledKey: string, error?: string | null) {
-  const currentDate = dateKey(new Date(), setting("BLOG_TIMEZONE", "Asia/Kolkata"));
+export function canRecoverLegacyScheduledFailure(
+  scheduledKey: string,
+  error?: string | null,
+  now = new Date(),
+) {
+  let withinRetryWindow = false;
+  try {
+    withinRetryWindow = now.getTime() < scheduledInstant(scheduledKey).getTime() + 24 * 60 * 60_000;
+  } catch {
+    return false;
+  }
   return (
-    scheduledKey.startsWith(`${currentDate}:`) &&
+    withinRetryWindow &&
     /ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1|OpenAI blog generation is not configured/i.test(
       error ?? "",
     )
@@ -1139,9 +1148,19 @@ async function processDueSlots() {
   })
     .select("scheduledKey")
     .lean();
+  const legacyFailures = await BlogAutomationRun.find({
+    retryPolicyVersion: BLOG_RETRY_POLICY_VERSION,
+    retryUntil: { $gt: now },
+    status: "failed",
+  })
+    .select("scheduledKey error")
+    .lean();
   const keys = new Set([
     ...times.filter((slot) => slot <= currentTime).map((time) => `${today}:${time}`),
     ...retries.map((run) => run.scheduledKey),
+    ...legacyFailures
+      .filter((run) => canRecoverLegacyScheduledFailure(run.scheduledKey, run.error, now))
+      .map((run) => run.scheduledKey),
   ]);
   if (keys.size === 0) return;
   const [llmReadiness, imageReadiness] = await Promise.all([
