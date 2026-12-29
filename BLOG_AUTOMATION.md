@@ -16,6 +16,8 @@ After article validation and duplicate checks, the backend requests one 16:9 Web
 
 GitHub synchronization creates `src/content/blogs/<slug>.md` on the configured branch and never overwrites an existing file. An identical file can be recovered after a lost API response; different content at that path is left untouched. GitHub sync retries without regenerating the article. Vercel deploys through the existing GitHub integration; the optional dashboard deployment check only reads deployment metadata.
 
+Scheduled recovery resumes a draft with `contentValidatedAt` and a complete body without requesting Gemini again. A persisted Replicate HTTP 402 or Pexels fallback marker sends the image stage directly to Pexels. Failed fallback drafts remain eligible for recovery while their slot is in its 24-hour retry window and the fallback is configured. Interrupted `running` slots are considered only after the stale-run interval; recovery also requires both the slot lease and global generation lease to be expired, followed by the normal atomic lease acquisition. The unique scheduled-key and slug indexes remain the final duplicate guards.
+
 ## Render backend environment
 
 Configure these values on the existing Render backend. Keep API keys server-only; do not use `VITE_` prefixes.
@@ -51,7 +53,7 @@ GITHUB_BRANCH=main
 Open `/admin/blogs` to view daily counts, schedule slot status, Gemini readiness, image-provider status, GitHub configuration, Vercel deployment status, recent runs, and errors. The existing admin-only route name is retained for compatibility:
 
 - `GET /api/blogs/admin/test-llm` — read-only Gemini model metadata check. No content is generated.
-- `GET /api/blogs/admin/test-image` — read-only Replicate and Cloudinary checks; no image is generated or uploaded.
+- `GET /api/blogs/admin/test-image` — read-only Replicate, configured Pexels fallback, and Cloudinary checks; no image is generated or uploaded.
 - `GET /api/blogs/admin/deployment` — read-only latest Vercel production deployment check.
 - `GET /api/blogs/admin/stats` — schedule, slot and automation status.
 - `POST /api/blogs/generate` and `/api/blogs/generate-bulk` — admin-only generation operations.

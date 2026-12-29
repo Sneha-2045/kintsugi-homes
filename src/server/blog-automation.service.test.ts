@@ -8,6 +8,8 @@ import {
   checkBlogLlmConnection,
   getNextScheduledBlogAt,
   hasSimilarPublishedTopic,
+  hasResumableValidatedBlogContent,
+  shouldPreferBlogImageFallback,
   runBlogSlotRecovery,
   runScheduledBlogWhenReady,
   scheduledBlogSlug,
@@ -140,6 +142,35 @@ test("scheduled slugs are unique across the three slots on one date", () => {
   assert.throws(() => scheduledBlogSlug("A topic", "bad-slot"), /Invalid scheduled blog key/);
 });
 
+test("recovery reuses a validated article but does not trust the in-progress placeholder", () => {
+  assert.equal(
+    hasResumableValidatedBlogContent({
+      contentValidatedAt: new Date("2026-12-29T20:08:43.715Z"),
+      content: "x".repeat(8000),
+    }),
+    true,
+  );
+  assert.equal(
+    hasResumableValidatedBlogContent({
+      contentValidatedAt: new Date("2026-12-29T20:08:43.715Z"),
+      content: "x".repeat(799),
+    }),
+    false,
+  );
+  assert.equal(hasResumableValidatedBlogContent({ content: "Generation in progress." }), false);
+});
+
+test("a failed Replicate 402 or marked fallback draft resumes directly with Pexels", () => {
+  assert.equal(
+    shouldPreferBlogImageFallback({
+      generationError: "Replicate image generation returned HTTP 402.",
+    }),
+    true,
+  );
+  assert.equal(shouldPreferBlogImageFallback({ imageFallbackProvider: "pexels" }), true);
+  assert.equal(shouldPreferBlogImageFallback({ generationError: "Gemini timed out." }), false);
+});
+
 test("legacy provider and slug failures recover within the slot's persisted 24-hour window", () => {
   const error = "E11000 duplicate key error collection: rylestate.blogs index: slug_1";
   assert.equal(
@@ -184,6 +215,16 @@ test("Replicate HTTP 402 slots become recoverable only after the configured Pexe
       BLOG_IMAGE_FALLBACK_PROVIDER: "pexels",
       PEXELS_API_KEY: "test-key",
     }),
+    true,
+  );
+  assert.equal(
+    canRecoverLegacyScheduledFailure(
+      slot,
+      "Pexels fallback failed: unauthorized",
+      now,
+      { BLOG_IMAGE_FALLBACK_PROVIDER: "pexels", PEXELS_API_KEY: "test-key" },
+      "pexels",
+    ),
     true,
   );
 });

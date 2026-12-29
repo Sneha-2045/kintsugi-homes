@@ -5,6 +5,7 @@ import {
   ApiRateLimit,
   AgentSyncLog,
   Blog,
+  BlogAutomationRun,
   ChatSession,
   ChatMessage,
   ChatToolAudit,
@@ -125,6 +126,22 @@ test("blog image metadata is persisted and new image URLs do not default to plac
     "ready",
     "failed",
   ]);
+});
+
+test("scheduled blog recovery is protected by unique slot and slug indexes", () => {
+  assert.ok(
+    Blog.schema
+      .indexes()
+      .some(([keys, options]) => keys["scheduledKey"] === 1 && options.unique === true),
+  );
+  assert.ok(
+    Blog.schema.indexes().some(([keys, options]) => keys["slug"] === 1 && options.unique === true),
+  );
+  assert.ok(
+    BlogAutomationRun.schema
+      .indexes()
+      .some(([keys, options]) => keys["scheduledKey"] === 1 && options.unique === true),
+  );
 });
 
 test("property sync failures retain a resumable record reference", () => {

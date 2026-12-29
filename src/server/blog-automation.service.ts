@@ -11,6 +11,7 @@ import {
   blogRetryDeadline,
   nextBlogRetryAt,
   isBlogRetryDue,
+  isLeaseAvailable,
   createBlogScheduleJobs,
 } from "./blog-retry-policy.ts";
 export { checkBlogLlmReadiness as checkBlogLlmConnection } from "./blog-llm.service.ts";
@@ -578,6 +579,24 @@ export function assertDailyPublicationCapacity(
     );
 }
 
+export function hasResumableValidatedBlogContent(
+  draft: { contentValidatedAt?: Date | null; content?: unknown } | null | undefined,
+) {
+  return Boolean(
+    draft?.contentValidatedAt && typeof draft.content === "string" && draft.content.length >= 800,
+  );
+}
+
+export function shouldPreferBlogImageFallback(
+  draft:
+    { imageFallbackProvider?: string | null; generationError?: string | null } | null | undefined,
+) {
+  return (
+    draft?.imageFallbackProvider === "pexels" ||
+    /Replicate image generation returned HTTP 402/i.test(draft?.generationError ?? "")
+  );
+}
+
 async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
   const scheduledKey = slotKey || undefined;
   assertBlogImageConfiguration();
@@ -593,11 +612,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
       `The daily publishing limit of ${dailyLimit()} article(s) has been reached.`,
     );
   }
-  const canResumeValidatedContent = Boolean(
-    existingDraft?.contentValidatedAt &&
-    typeof existingDraft.content === "string" &&
-    existingDraft.content.length >= 800,
-  );
+  const canResumeValidatedContent = hasResumableValidatedBlogContent(existingDraft);
   let storedImageReady = Boolean(
     existingDraft?.imageStatus === "ready" &&
     typeof existingDraft.featuredImage === "string" &&
@@ -791,7 +806,7 @@ async function generateForSlotUnlocked(slotKey: string, createdBy?: string) {
         category: article.category,
         description: article.featuredImageDescription,
         altText: article.imageAlt,
-        preferFallback: existingDraft?.imageFallbackProvider === "pexels",
+        preferFallback: shouldPreferBlogImageFallback(existingDraft),
       });
       const imageSaved = await Blog.updateOne(
         { _id: draft._id },
@@ -986,6 +1001,7 @@ export function canRecoverLegacyScheduledFailure(
   error?: string | null,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
+  fallbackProvider?: string | null,
 ) {
   let withinRetryWindow = false;
   try {
@@ -999,7 +1015,7 @@ export function canRecoverLegacyScheduledFailure(
     Boolean(env["PEXELS_API_KEY"]?.trim());
   return (
     withinRetryWindow &&
-    (replicatePaymentFailure && fallbackConfigured
+    ((replicatePaymentFailure || fallbackProvider === "pexels") && fallbackConfigured
       ? true
       : /gemini|ollama|ENOTFOUND|duplicate key error collection: .*\.blogs index: slug_1/i.test(
           error ?? "",
@@ -1010,6 +1026,7 @@ export function canRecoverLegacyScheduledFailure(
 async function runTrackedScheduledSlot(scheduledKey: string) {
   const scheduledAt = scheduledInstant(scheduledKey);
   const prior = await BlogAutomationRun.findOne({ scheduledKey }).lean();
+  const existingDraft = await Blog.findOne({ scheduledKey }).select("imageFallbackProvider").lean();
   if (prior?.status === "published")
     return { skipped: true, reason: "slot-already-published" as const };
   if (prior && prior.retryPolicyVersion !== BLOG_RETRY_POLICY_VERSION)
@@ -1021,7 +1038,13 @@ async function runTrackedScheduledSlot(scheduledKey: string) {
     prior &&
     (prior.status === "failed" || prior.status === "running") &&
     !isBlogRetryDue(prior) &&
-    !canRecoverLegacyScheduledFailure(scheduledKey, prior.error)
+    !canRecoverLegacyScheduledFailure(
+      scheduledKey,
+      prior.error,
+      new Date(),
+      process.env,
+      existingDraft?.imageFallbackProvider,
+    )
   )
     return { skipped: true, reason: "retry-not-due" as const };
 
@@ -1260,18 +1283,28 @@ async function processDueSlots(trigger: "startup" | "scheduled") {
   })
     .select("scheduledKey error")
     .lean();
+  const fallbackDrafts = await Blog.find({
+    status: "failed",
+    imageFallbackProvider: "pexels",
+    contentValidatedAt: { $ne: null },
+  })
+    .select("scheduledKey")
+    .lean();
   const keys = new Set([
     ...times.filter((slot) => slot <= currentTime).map((time) => `${today}:${time}`),
     ...retries.map((run) => run.scheduledKey),
     ...legacyFailures
       .filter((run) => canRecoverLegacyScheduledFailure(run.scheduledKey, run.error, now))
       .map((run) => run.scheduledKey),
+    ...fallbackDrafts.map((blog) => blog.scheduledKey).filter((key): key is string => !!key),
   ]);
   if (keys.size === 0) return;
   await runBlogSlotRecovery(trigger, async () => {
     for (const scheduledKey of keys) {
       const [state, execution] = await Promise.all([
-        Blog.findOne({ scheduledKey }).select("status generationAttempts updatedAt").lean(),
+        Blog.findOne({ scheduledKey })
+          .select("status generationAttempts updatedAt imageFallbackProvider")
+          .lean(),
         BlogAutomationRun.findOne({ scheduledKey }).lean(),
       ]);
       if (state?.status === "published" || execution?.status === "published") continue;
@@ -1281,7 +1314,13 @@ async function processDueSlots(trigger: "startup" | "scheduled") {
         execution &&
         ["failed", "running"].includes(execution.status) &&
         !isBlogRetryDue(execution, now) &&
-        !canRecoverLegacyScheduledFailure(scheduledKey, execution.error)
+        !canRecoverLegacyScheduledFailure(
+          scheduledKey,
+          execution.error,
+          now,
+          process.env,
+          state?.imageFallbackProvider,
+        )
       )
         continue;
       // A legacy failed draft without a run must remain untouched.
@@ -1292,6 +1331,15 @@ async function processDueSlots(trigger: "startup" | "scheduled") {
         execution?.status === "running" &&
         execution.startedAt &&
         Date.now() - execution.startedAt.getTime() < 15 * 60_000
+      )
+        continue;
+      const [slotLease, globalLease] = await Promise.all([
+        JobLease.findById(`blog-generation-${scheduledKey}`).select("lockedUntil").lean(),
+        JobLease.findById("blog-generation-global").select("lockedUntil").lean(),
+      ]);
+      if (
+        !isLeaseAvailable(slotLease?.lockedUntil, now) ||
+        !isLeaseAvailable(globalLease?.lockedUntil, now)
       )
         continue;
       const owner = await acquireLease(`blog-generation-${scheduledKey}`);

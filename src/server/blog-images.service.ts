@@ -603,6 +603,7 @@ export async function generateAndStoreBlogImage(
   let imageModel: string;
   let attribution: ImageAttribution | undefined;
   let fallbackInUse = false;
+  let replicatePaymentRequired = Boolean(input.preferFallback);
   const usePexels = input.preferFallback || config.provider === "pexels";
   if (usePexels) {
     fallbackInUse = true;
@@ -617,13 +618,14 @@ export async function generateAndStoreBlogImage(
       attribution = generated.attribution;
     } catch (error) {
       if (input.preferFallback) {
+        const paymentContext = "Replicate image generation returned HTTP 402; ";
         if (error instanceof BlogImageTransientError)
           throw new BlogImageTransientError(
-            `Pexels fallback failed temporarily: ${error.message}`,
+            `${paymentContext}Pexels fallback failed temporarily: ${error.message}`,
             "pexels",
           );
         throw new BlogImageFallbackError(
-          `Pexels fallback failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
+          `${paymentContext}Pexels fallback failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
         );
       }
       throw error;
@@ -641,6 +643,7 @@ export async function generateAndStoreBlogImage(
     } catch (error) {
       if (!(error instanceof BlogImagePaymentRequiredError)) throw error;
       if (config.fallbackProvider !== "pexels" || !config.pexelsApiKey) throw error;
+      replicatePaymentRequired = true;
       try {
         fallbackInUse = true;
         const generated = await generatePexelsImage(
@@ -653,13 +656,16 @@ export async function generateAndStoreBlogImage(
         imageModel = generated.model;
         attribution = generated.attribution;
       } catch (fallbackError) {
+        const reason = replicatePaymentRequired
+          ? "Replicate image generation returned HTTP 402; "
+          : "";
         if (fallbackError instanceof BlogImageTransientError)
           throw new BlogImageTransientError(
-            `Replicate returned HTTP 402; Pexels fallback failed temporarily: ${fallbackError.message}`,
+            `${reason}Pexels fallback failed temporarily: ${fallbackError.message}`,
             "pexels",
           );
         throw new BlogImageFallbackError(
-          `Replicate returned HTTP 402; Pexels fallback failed: ${fallbackError instanceof Error ? fallbackError.message : "image unavailable"}.`,
+          `${reason}Pexels fallback failed: ${fallbackError instanceof Error ? fallbackError.message : "image unavailable"}.`,
         );
       }
     }
@@ -680,7 +686,7 @@ export async function generateAndStoreBlogImage(
       throw new BlogImageTransientError(error.message, "pexels");
     if (fallbackInUse)
       throw new BlogImageFallbackError(
-        `Pexels image storage failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
+        `${replicatePaymentRequired ? "Replicate image generation returned HTTP 402; " : ""}Pexels image storage failed: ${error instanceof Error ? error.message : "image unavailable"}.`,
       );
     throw error;
   }
